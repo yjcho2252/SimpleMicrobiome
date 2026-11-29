@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current source version: **v1.2.2**. See the [release notes](docs/releases/2026-11-28-v1.2.2.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.2.3**. See the [release notes](docs/releases/2026-11-29-v1.2.3.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -33,10 +33,12 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
   - Select, load, and download bundled example datasets
   - Link to the QZA converter
 - **Preprocessing**
-  - Filter by read count and select samples for downstream analysis. Modules that use rarefaction apply it internally.
+  - Filter by read count, select samples for downstream analysis, and set shared sample and group ordering.
+  - Optionally cap reads per sample. The cap is off by default and starts at 100,000 reads when enabled.
 - **Taxa Profiles**
-  - **Taxa Bar Plot** shows interactive sample and group-mean composition profiles. Samples above 2,000 reads are subsampled to that depth.
-  - **Taxa Comparison** shows group-wise abundance distributions and supports paired comparisons, p-value annotations, and plot-only outlier exclusion.
+  - **Taxa Bar Plot** shows interactive sample and group-mean composition profiles with overall or group-specific Top N selection, abundance thresholds, and an `Others` category. Samples above 2,000 reads are subsampled to that depth in this module.
+  - **Taxa Bubble Plot** compares mean relative abundance and prevalence across groups using bubble size and color.
+  - **Taxa Comparison** shows group-wise abundance distributions and supports regression trend lines, paired comparisons, q-value filtering, and plot-only outlier exclusion.
 - **Diversity**
   - **Alpha Diversity** compares richness and diversity indices, with within-subject pairing available.
   - **Beta Diversity** provides PCoA and NMDS, automatic rarefaction for Jaccard, sample color overlays, clustering, and EnvFit. The results include PERMDISP and a comparison of adjusted and unadjusted PERMANOVA on the same samples.
@@ -51,9 +53,17 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
   - **SPIEC-EASI** infers sparse networks of conditional associations between taxa.
   - Both modules support two-group network comparisons and export network plots, edge tables, and hub tables.
 - **Association**
-  - **Association Heatmap** shows abundance- or prevalence-based associations between taxa and continuous or categorical metadata. Heatmaps and association results can be exported as PNG and TSV.
+  - **Association Heatmap** shows abundance- or prevalence-based associations between taxa and metadata, with group and sample views, optional within-group sample clustering, and PNG and TSV exports.
+  - **Taxa Correlogram** displays pairwise correlations among selected taxa.
+  - **Core & Indicator Taxa** shows taxa shared across groups and tests indicator taxa for individual groups or group combinations. Plot selections link to the results table, with PNG and TSV exports.
 - **Citation**
   - SimpleMicrobiome publication and method/package references
+
+## v1.2.3 Highlights
+
+- Optional Pairwise PERMANOVA with Holm-adjusted p-values in Beta Diversity.
+- More efficient plot and data processing in Taxa Bar Plot, Taxa Comparison, and Association Heatmap.
+- Updated plot controls, IndVal references, and input documentation.
 
 ## How to Use
 
@@ -178,24 +188,20 @@ If startup fails, rerun `source("install.R")` and check package/system dependenc
 
 ## Input Data
 
-Upload three files in **Data Loading**:
+Upload all three inputs in **Data Loading**. Include a header row in each table.
 
-1. ASV/OTU abundance matrix (`.csv`, `.tsv`, `.txt`)
-2. Taxonomy table (`.csv`, `.tsv`, `.txt`)
-3. Metadata file (`.csv`, `.tsv`, `.txt`)
+| Input | Accepted files | Expected layout |
+|---|---|---|
+| ASV/OTU count table | `.tsv`, `.csv`, `.txt`, QIIME 2 feature table `.qza` | One feature per row, feature IDs in the first column, and numeric read counts in the sample columns. Use sample IDs as column headers. |
+| Taxonomy table | `.tsv`, `.csv`, `.txt`, QIIME 2 taxonomy `.qza` | One feature per row, feature IDs in the first column, and taxonomic ranks such as `Phylum` and `Genus` in the remaining columns. |
+| Sample metadata | `.tsv`, `.csv`, `.txt`, `.xlsx`, `.xls` | One sample per row. The first column is read as `SampleID`. Other columns can hold groups, covariates, or subject IDs. |
 
-Expected format:
+- Use unique IDs that match exactly across files. Feature IDs must match between the count and taxonomy tables, and sample IDs must match between the count table headers and metadata. The loader removes zero-sum features and samples.
+- Text files can be tab- or comma-delimited. For Excel metadata, the app reads the first worksheet. Store sample IDs with leading zeros as text in Excel. If metadata contains only the sample ID column, the app adds a default `Group` column with value `All`.
+- You can mix QIIME 2 artifacts with text tables. The app sends uploaded `.qza` files to the configured converter service and reads the returned TSV tables. You can also upload TSV outputs from the standalone QZA Converter.
+- Use **Load Example** to try the HMP V3–V5 body-site or SprockettTH multi-age fecal dataset. Use **Download Example** to get an app-ready ZIP of the selected dataset.
 
-- Abundance table: rows = taxa/features, columns = sample IDs, first column = taxa ID
-- Taxonomy table: rows aligned to taxa IDs, first column = taxa ID
-- Metadata: first column = sample IDs (mapped to `SampleID`), remaining columns = metadata variables
-
-The app automatically:
-
-- Detects delimiter (comma/tab)
-- Intersects shared sample IDs between abundance and metadata
-- Intersects shared taxa IDs between abundance and taxonomy
-- Removes zero-sum taxa/samples
+See the [Data Loading guide](docs/manual/data-loading.md) for example datasets and validation details.
 
 ## Recommended Workflow
 

@@ -584,7 +584,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
             median_comparison_abundance = TRUE, median_comparison_prevalence = FALSE,
             min_prevalence = config$prevalence / 100,
             max_significance = config$q, plot_summary_plot = TRUE,
-            plot_associations = FALSE, save_plots_rds = TRUE, cores = 4
+            plot_associations = FALSE, save_plots_rds = TRUE, cores = 1
           )
         })
         tsv <- file.path(out, "all_results.tsv")

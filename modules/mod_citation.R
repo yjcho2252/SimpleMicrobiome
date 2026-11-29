@@ -108,6 +108,10 @@ mod_citation_server <- function(id) {
         "Oksanen, J., Simpson, G. L., Blanchet, F. G., Kindt, R., Legendre, P., Minchin, P. R., O'Hara, R. B., Solymos, P., Stevens, M. H. H., Szoecs, E., & Wagner, H. (2024). vegan: Community Ecology Package (R package). https://CRAN.R-project.org/package=vegan",
         "Wickham, H. (2016). ggplot2: Elegant graphics for data analysis. Springer. https://ggplot2.tidyverse.org"
       ),
+      "Core & Indicator Taxa" = c(
+        "Dufrêne, M., & Legendre, P. (1997). Species assemblages and indicator species: The need for a flexible asymmetrical approach. Ecological Monographs, 67(3), 345-366. https://doi.org/10.1890/0012-9615(1997)067%5B0345%3ASAAIST%5D2.0.CO%3B2",
+        "De Cáceres, M., Legendre, P., & Moretti, M. (2010). Improving indicator species analysis by combining groups of sites. Oikos, 119(10), 1674-1684. https://doi.org/10.1111/j.1600-0706.2010.18334.x"
+      ),
       "General Visualization / Reporting" = c(
         "Wickham, H. (2016). ggplot2: Elegant graphics for data analysis. Springer. https://ggplot2.tidyverse.org"
       )

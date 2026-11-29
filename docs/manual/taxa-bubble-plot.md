@@ -8,4 +8,4 @@ Use Taxa Bubble Plot to compare how often taxa are detected and how abundant the
 
 Use **Plot (PNG)** to save the figure and **Summary (TSV)** to export the underlying group summaries.
 
-By default, the plot includes the top 20 taxa. Bubble size represents prevalence, bubble color uses **Auto**, and the palette is **Plasma**. X-axis labels are rotated 45°. Plot sizing defaults to **Auto**. Manual dimensions start at 500 × 700 px, and the base font size is 12. Bubble outlines are off, vertical grid lines are visible, and both the fixed and maximum bubble size settings start at 7.
+By default, the plot shows the top 20 taxa, with bubble size representing prevalence and the **Blues** palette using **Auto** color mapping. Choose **Fixed color** to give all bubbles the same color.

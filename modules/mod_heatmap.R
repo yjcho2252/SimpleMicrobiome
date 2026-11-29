@@ -122,7 +122,7 @@ mod_heatmap_ui <- function(id) {
         selectInput(
           ns("tax_level"),
           "Taxonomic Level",
-          choices = c("ASV", "Genus", "Species", "Strain"),
+          choices = c("Genus", "Species", "Strain"),
           selected = "Genus"
         ),
         selectInput(
@@ -213,7 +213,7 @@ mod_heatmap_ui <- function(id) {
         ),
         conditionalPanel(
           "output.palette_mode === 'sequential'", ns = ns,
-          selectInput(ns("sequential_color_palette"), "Color Palette", sequential_plot_palettes, selected = "plasma")
+          selectInput(ns("sequential_color_palette"), "Color Palette", sequential_plot_palettes, selected = "blues")
         ),
         checkboxInput(ns("show_cell_values"), "Show Cell Values", value = FALSE),
         hr(),
@@ -304,14 +304,12 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     observeEvent(ps_obj(), {
       ps <- ps_obj()
       available_ranks <- tryCatch(phyloseq::rank_names(ps), error = function(e) character(0))
-      rank_choices <- c("ASV", supported_taxonomic_ranks[supported_taxonomic_ranks %in% available_ranks])
+      rank_choices <- intersect(supported_taxonomic_ranks, available_ranks)
       current_rank <- isolate(input$tax_level)
       selected_rank <- if (!is.null(current_rank) && current_rank %in% rank_choices) {
         current_rank
-      } else if ("Genus" %in% rank_choices) {
-        "Genus"
       } else {
-        "ASV"
+        head(rank_choices, 1L)
       }
       updateSelectInput(session, "tax_level", choices = rank_choices, selected = selected_rank)
     }, ignoreInit = FALSE)
@@ -458,7 +456,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       otu_mat
     })
 
-    taxa_choices_preview <- reactive({
+    heatmap_filtered_matrix <- reactive({
       otu_mat <- heatmap_rank_matrix()
       prevalence_cutoff <- as.numeric(input$prevalence_filter_pct)
       if (is.na(prevalence_cutoff)) prevalence_cutoff <- 10
@@ -472,8 +470,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         otu_mat <- otu_mat[order(rowSums(otu_mat, na.rm = TRUE), decreasing = TRUE)[seq_len(max_taxa)], , drop = FALSE]
       }
 
-      rownames(otu_mat)
+      otu_mat
     })
+
+    taxa_choices_preview <- reactive(rownames(heatmap_filtered_matrix()))
+    heatmap_sample_totals <- reactive(colSums(heatmap_rank_matrix(), na.rm = TRUE))
 
     observe({
       taxa_choices <- taxa_choices_preview()
@@ -522,7 +523,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         need(phyloseq::ntaxa(ps_data) >= minimum, if (by_sample) "At least one taxon is required." else "At least 3 taxa are required.")
       )
 
-      otu_mat <- heatmap_rank_matrix()
+      otu_mat <- heatmap_filtered_matrix()
       column_panels <- NULL
       column_group <- NULL
       sample_totals <- NULL
@@ -545,35 +546,20 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           column_group <- NULL
           rep("", length(ids))
         }
-        sample_totals <- colSums(otu_mat, na.rm = TRUE)
+        sample_totals <- heatmap_sample_totals()
         column_panels <- data.frame(
           primary = primary_values, secondary = secondary, sample = ids,
           row.names = ids, stringsAsFactors = FALSE
         )
       }
 
-      prevalence_cutoff <- as.numeric(input$prevalence_filter_pct)
-      if (is.na(prevalence_cutoff)) prevalence_cutoff <- 10
-      prevalence_cutoff <- max(0, min(100, prevalence_cutoff))
-      keep_prev <- rowMeans(otu_mat > 0, na.rm = TRUE) * 100 >= prevalence_cutoff
-      otu_mat <- otu_mat[keep_prev, , drop = FALSE]
       validate(
         need(nrow(otu_mat) >= minimum, "Too few taxa remain after prevalence filtering.")
       )
 
-      max_taxa <- as.integer(input$max_taxa)
-      if (is.na(max_taxa) || max_taxa < 3) max_taxa <- 30
-      if (nrow(otu_mat) > max_taxa) {
-        otu_mat <- otu_mat[order(rowSums(otu_mat, na.rm = TRUE), decreasing = TRUE)[seq_len(max_taxa)], , drop = FALSE]
-      }
-
       transformed <- if (identical(input$transform_method, "clr")) {
         log_mat <- log(otu_mat + 1)
-        out <- apply(log_mat, 2, function(col_x) col_x - mean(col_x, na.rm = TRUE))
-        if (!is.matrix(out)) out <- matrix(out, nrow = nrow(log_mat))
-        rownames(out) <- rownames(log_mat)
-        colnames(out) <- colnames(log_mat)
-        out
+        sweep(log_mat, 2, colMeans(log_mat, na.rm = TRUE), "-")
       } else {
         col_totals <- if (by_sample) sample_totals else colSums(otu_mat, na.rm = TRUE)
         col_totals[col_totals <= 0 | is.na(col_totals)] <- 1
@@ -927,7 +913,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       if (mode == "sequential") {
         choices <- sequential_plot_palettes
         palette <- input$sequential_color_palette
-        default <- "plasma"
+        default <- "blues"
         color_function <- sequential_plot_colors
       } else {
         choices <- diverging_plot_palettes
@@ -968,6 +954,36 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     }
 
     sample_tree_height_pt <- function(base_size) max(36, base_size * 4)
+
+    sample_clustering_cache <- NULL
+    sample_column_clustering <- function(association, panels) {
+      panel_groups <- panels[, c("primary", "secondary"), drop = FALSE]
+      if (!is.null(sample_clustering_cache) &&
+          identical(sample_clustering_cache$association, association) &&
+          identical(sample_clustering_cache$panel_groups, panel_groups)) {
+        return(sample_clustering_cache$result)
+      }
+
+      previous <- seq_len(nrow(panels) - 1L)
+      starts <- c(TRUE, panels$primary[previous] != panels$primary[previous + 1L] |
+        panels$secondary[previous] != panels$secondary[previous + 1L])
+      groups <- split(seq_len(ncol(association)), cumsum(starts))
+      column_order <- seq_len(ncol(association))
+      column_trees <- list()
+      for (columns in groups) {
+        if (length(columns) < 2L) next
+        tree <- tryCatch(
+          stats::hclust(stats::dist(t(association[, columns, drop = FALSE])), method = "average"),
+          error = function(e) NULL
+        )
+        if (is.null(tree)) next
+        column_order[columns] <- columns[tree$order]
+        column_trees[[length(column_trees) + 1L]] <- list(columns = columns, tree = tree)
+      }
+      result <- list(order = column_order, trees = column_trees)
+      sample_clustering_cache <<- list(association = association, panel_groups = panel_groups, result = result)
+      result
+    }
 
     heatmap_plot_spec <- function(canvas_width_mm) {
       payload <- display_corr_payload()
@@ -1010,23 +1026,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
       column_trees <- list()
       if (by_sample && !is.null(panels) && isTRUE(input$cluster_sample_columns)) {
-        previous <- seq_len(nrow(panels) - 1L)
-        starts <- c(TRUE, panels$primary[previous] != panels$primary[previous + 1L] |
-          panels$secondary[previous] != panels$secondary[previous + 1L])
-        groups <- split(seq_len(ncol(assoc_mat)), cumsum(starts))
-        column_order <- seq_len(ncol(assoc_mat))
-        for (columns in groups) {
-          if (length(columns) < 2L) next
-          tree <- tryCatch(
-            stats::hclust(stats::dist(t(assoc_mat[, columns, drop = FALSE])), method = "average"),
-            error = function(e) NULL
-          )
-          if (is.null(tree)) next
-          column_order[columns] <- columns[tree$order]
-          column_trees[[length(column_trees) + 1L]] <- list(columns = columns, tree = tree)
-        }
-        assoc_mat <- assoc_mat[, column_order, drop = FALSE]
-        panels <- panels[column_order, , drop = FALSE]
+        clustering <- sample_column_clustering(assoc_mat, panels)
+        column_trees <- clustering$trees
+        assoc_mat <- assoc_mat[, clustering$order, drop = FALSE]
+        panels <- panels[clustering$order, , drop = FALSE]
       }
 
       raw_tss_mean <- cell_values_are_percent(payload)

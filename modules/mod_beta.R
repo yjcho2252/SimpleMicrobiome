@@ -47,7 +47,7 @@ mod_beta_ui <- function(id) {
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("PERMANOVA")),
           br(),
-          textOutput(ns("permanova_test_group")),
+          uiOutput(ns("pairwise_permanova_control")),
           checkboxInput(ns("enable_within_subject_pairing"), "Within-Subject Pairing", value = FALSE),
           conditionalPanel(
             condition = sprintf("!input['%s']", ns("enable_within_subject_pairing")),
@@ -2316,10 +2316,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       }
     })
 
-    output$permanova_test_group <- renderText({
-      paste("Test group:", beta_test_group_var())
-    })
-
     permanova_covariate_choices <- reactive({
       req(ps_obj(), beta_test_group_var())
       columns <- colnames(phyloseq::sample_data(ps_obj()))
@@ -2507,6 +2503,118 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           plot_axis_label_theme(input$base_size, 14)
     })
     
+    pairwise_permanova_data <- reactive({
+      req(data_prepared(), beta_test_group_var())
+      data <- data_prepared()
+      group_var <- beta_test_group_var()
+      covariates <- character()
+      metadata <- data$metadata
+      if (isTRUE(input$permanova_adjust)) {
+        covariates <- intersect(input$permanova_covariates, permanova_covariate_choices())
+        sample_data <- phyloseq::sample_data(ps_obj())
+        metadata <- as(sample_data, "data.frame")
+        names(metadata) <- colnames(sample_data)
+      }
+      model_data <- metadata[attr(data$dist_mat, "Labels"), c(group_var, covariates), drop = FALSE]
+      if (length(covariates)) names(model_data)[-1L] <- paste0("Covariate", seq_along(covariates))
+      names(model_data)[1L] <- "Group"
+      keep <- complete.cases(model_data)
+      for (column in model_data) {
+        keep <- keep & if (is.numeric(column)) is.finite(column) else nzchar(trimws(as.character(column)))
+      }
+      model_data <- droplevels(model_data[keep, , drop = FALSE])
+      model_data$Group <- factor(model_data$Group)
+      list(model_data = model_data, dist = data$dist_mat, adjusted = length(covariates) > 0L)
+    })
+
+    output$pairwise_permanova_control <- renderUI({
+      if (isTRUE(input$enable_within_subject_pairing)) {
+        return(tags$small("Pairwise PERMANOVA is available for unpaired analyses."))
+      }
+      data <- pairwise_permanova_data()
+      if (isTRUE(input$permanova_adjust) && !data$adjusted) {
+        return(tags$small("Select covariates to enable adjusted pairwise comparisons."))
+      }
+      if (nlevels(data$model_data$Group) < 3L) {
+        return(tags$small("Pairwise comparisons require at least three groups with complete data."))
+      }
+      checkboxInput(session$ns("run_pairwise_permanova"), "Run pairwise comparisons",
+                    value = isTRUE(isolate(input$run_pairwise_permanova)))
+    })
+
+    output$pairwise_permanova_results <- renderUI({
+      req(isTRUE(input$run_pairwise_permanova), !isTRUE(input$enable_within_subject_pairing))
+      data <- pairwise_permanova_data()
+      groups <- levels(data$model_data$Group)
+      req(length(groups) >= 3L, !isTRUE(input$permanova_adjust) || data$adjusted)
+      distance_matrix <- as.matrix(data$dist)
+      rows <- lapply(combn(groups, 2L, simplify = FALSE), function(pair) {
+        model_data <- droplevels(data$model_data[data$model_data$Group %in% pair, , drop = FALSE])
+        counts <- table(model_data$Group)
+        row <- data.frame(Group_A = pair[1], Group_B = pair[2], n_A = unname(counts[1]),
+                          n_B = unname(counts[2]), F = NA_real_, R2 = NA_real_,
+                          p = NA_real_, status = "")
+        if (any(counts < 2L)) {
+          row$status <- "Each group needs at least two samples."
+          return(row)
+        }
+        ids <- rownames(model_data)
+        dist <- stats::as.dist(distance_matrix[ids, ids, drop = FALSE])
+        if (!all(is.finite(dist)) || !any(dist > 0)) {
+          row$status <- "Distances must be finite and show variation."
+          return(row)
+        }
+        fit <- tryCatch({
+          if (any(vapply(model_data, function(column) length(unique(column)) < 2L, logical(1)))) {
+            stop("A model variable has no variation in this pair.")
+          }
+          design <- stats::model.matrix(stats::reformulate(names(model_data)), model_data)
+          if (qr(design)$rank < ncol(design) || nrow(design) <= ncol(design)) {
+            stop("The model is confounded or has too few samples.")
+          }
+          permutations <- withr::with_seed(42L, permute::shuffleSet(nrow(model_data), nset = 999))
+          if (nrow(permutations) < 1L) stop("No permutations are available.")
+          formula <- stats::reformulate(names(model_data), response = "dist")
+          result <- vegan::adonis2(formula, data = model_data, permutations = permutations,
+                                   by = if (data$adjusted) "margin" else NULL)
+          values <- unlist(result[if (data$adjusted) "Group" else "Model", c("F", "R2", "Pr(>F)")])
+          if (!all(is.finite(values))) stop("The model did not produce finite test statistics.")
+          values
+        }, error = identity)
+        if (inherits(fit, "error")) {
+          row$status <- conditionMessage(fit)
+        } else {
+          row$F <- fit[[1]]
+          row$R2 <- fit[[2]]
+          row$p <- fit[[3]]
+        }
+        row
+      })
+      results <- do.call(rbind, rows)
+      tested <- is.finite(results$p)
+      results$adjusted_p <- NA_real_
+      results$adjusted_p[tested] <- stats::p.adjust(results$p[tested], method = "holm")
+      results <- results[order(results$adjusted_p), ]
+      headers <- c("Group A", "Group B", "n A", "n B", "Pseudo-F", "R²",
+                   "p-value", "Holm-adjusted p-value", "Status")
+      columns <- c("Group_A", "Group_B", "n_A", "n_B", "F", "R2", "p", "adjusted_p", "status")
+      tags$div(
+        tags$hr(),
+        tags$p(sprintf("%s model. Holm correction across %d tested pairs.",
+                       if (data$adjusted) "Covariate-adjusted" else "Unadjusted", sum(tested))),
+        tags$div(style = "overflow-x: auto;",
+          tags$table(class = "table table-sm",
+            tags$thead(tags$tr(lapply(headers, tags$th))),
+            tags$tbody(lapply(seq_len(nrow(results)), function(i) {
+              tags$tr(lapply(results[i, columns], function(value) {
+                tags$td(if (is.na(value)) "" else if (is.numeric(value)) format(value, digits = 4) else value)
+              }))
+            }))
+          )
+        )
+      )
+    })
+
     output$permanova_results_out <- renderUI({
       req(permanova_result <- permanova_reactive(), primary_group_var())
       if (!is.null(permanova_result$results)) {
@@ -2560,7 +2668,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         "<strong>Distance Metric:</strong> ", distance_label(), "<br>",
         "<strong>Samples:</strong> ", permanova_result$n, "<br>",
         pairing_line,
-        "---<br>",
         "<strong>R-squared:</strong> ", format(permanova_result$R2, digits = 3, nsmall = 3), "<br>",
         "<strong>P-value:</strong> ", format(permanova_result$Pval, digits = 3),
         if (isTRUE(permanova_result$paired)) "<br><strong>Permutation mode:</strong> restricted by subject" else ""
@@ -2701,9 +2808,11 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         tags$div(
           class = "app-result-card app-status-card",
           style = paste0("width: ", box_width, "px; max-width: 100%;",
-                         if (isTRUE(input$permanova_adjust) &&
-                             !isTRUE(input$enable_within_subject_pairing)) "height: auto;"),
-          htmlOutput(session$ns("permanova_results_out"))
+                         if (isTRUE(input$run_pairwise_permanova) ||
+                             (isTRUE(input$permanova_adjust) &&
+                              !isTRUE(input$enable_within_subject_pairing))) "height: auto;"),
+          htmlOutput(session$ns("permanova_results_out")),
+          uiOutput(session$ns("pairwise_permanova_results"))
         ),
         if (isTRUE(input$show_permdisp)) {
           tagList(

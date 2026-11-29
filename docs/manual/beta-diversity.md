@@ -91,6 +91,8 @@ The distance choice is the most important modeling decision in this module.
 ### 3.1 PERMANOVA and PERMDISP
 PERMANOVA is the main hypothesis test shown in the results box.
 
+Enable **Run pairwise comparisons** under **PERMANOVA** to compare unpaired groups when at least three eligible groups are available. The table appears in the PERMANOVA results box and reports Holm-adjusted p-values.
+
 - **Adjust for covariates** fits a model for independent samples. The results compare adjusted and unadjusted group effects using the same complete samples and permutations.
 - **PERMDISP** compares within-group dispersion using the same distance metric and grouping variable. In pairing mode, only the dispersion plot is shown.
 - **Tool used**: `vegan::adonis2()`

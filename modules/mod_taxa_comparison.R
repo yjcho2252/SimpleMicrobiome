@@ -404,103 +404,90 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
     }, ignoreInit = TRUE)
 
-    taxa_long_data <- reactive({
+    taxa_abundance_matrix <- reactive({
       req_active_analysis(is_active_tab)
-      req(ps_obj(), input$group_var, input$tax_level)
-      
       ps <- tax_level_ps_raw()
-      tax_level <- input$tax_level
-      sample_cols <- colnames(as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE))
-      primary_col <- resolve_meta_colname(input$group_var, sample_cols)
-      secondary_col <- resolve_meta_colname(input$secondary_group_var, sample_cols)
-      is_secondary <- !is.null(secondary_col) && secondary_col != "none"
-      
-      abundance_mode <- input$abundance_mode
-      if (is.null(abundance_mode) || !abundance_mode %in% c("clr", "relative", "log_tss")) {
-        abundance_mode <- "clr"
+      otu <- phyloseq::otu_table(ps)
+      abundance <- as(otu, "matrix")
+      if (!phyloseq::taxa_are_rows(otu)) abundance <- t(abundance)
+
+      labels <- rownames(abundance)
+      if (!identical(input$tax_level, "ASV")) {
+        taxonomy <- as(phyloseq::tax_table(ps), "matrix")
+        labels <- taxonomy[rownames(abundance), input$tax_level]
+        missing <- is.na(labels) | !nzchar(labels)
+        labels[missing] <- rownames(abundance)[missing]
       }
 
-      if (abundance_mode %in% c("relative", "log_tss")) {
-        ps <- phyloseq::transform_sample_counts(ps, function(x) {
-          s <- sum(x)
-          if (s == 0) x else x / s
-        })
+      mode <- input$abundance_mode
+      if (identical(mode, "relative") || identical(mode, "log_tss")) {
+        totals <- colSums(abundance)
+        totals[totals == 0 & !is.na(totals)] <- 1
+        abundance <- sweep(abundance, 2L, totals, "/")
+        values <- 100 * abundance
+        if (identical(mode, "log_tss")) values <- log10(values + 1)
       } else {
-        otu_mat <- as(phyloseq::otu_table(ps), "matrix")
-        if (!phyloseq::taxa_are_rows(ps)) {
-          otu_mat <- t(otu_mat)
-        }
-        
-        otu_clr <- apply(otu_mat, 2, function(x) {
-          x <- as.numeric(x) + 1
-          log_x <- log(x)
-          log_x - mean(log_x, na.rm = TRUE)
-        })
-        
-        otu_clr <- as.matrix(otu_clr)
-        rownames(otu_clr) <- rownames(otu_mat)
-        colnames(otu_clr) <- colnames(otu_mat)
-        
-        otu_obj <- phyloseq::otu_table(otu_clr, taxa_are_rows = TRUE)
-        sdata_obj <- phyloseq::sample_data(ps)
-        tax_obj <- phyloseq::tax_table(ps, errorIfNULL = FALSE)
-        ps <- if (is.null(tax_obj)) {
-          phyloseq::phyloseq(otu_obj, sdata_obj)
-        } else {
-          phyloseq::phyloseq(otu_obj, tax_obj, sdata_obj)
-        }
+        logged <- log(abundance + 1)
+        abundance <- sweep(logged, 2L, colMeans(logged, na.rm = TRUE), "-")
+        values <- abundance
       }
-      
-      df <- phyloseq::psmelt(ps)
-      
-      meta_df <- as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
-      for (meta_col in colnames(meta_df)) {
-        syntactic_col <- make.names(meta_col)
-        if (!meta_col %in% names(df) && syntactic_col %in% names(df)) {
-          names(df)[names(df) == syntactic_col] <- meta_col
-        }
-      }
-      primary_col <- resolve_meta_colname(primary_col, names(df))
-      secondary_col <- resolve_meta_colname(secondary_col, names(df))
-      validate(need(primary_col %in% names(df), paste0("Primary grouping variable '", input$group_var, "' is not available.")))
-      if (is_secondary) {
-        validate(need(secondary_col %in% names(df), paste0("Secondary grouping variable '", input$secondary_group_var, "' is not available.")))
-      }
-      
-      if (tax_level == "ASV") {
-        df$Taxa <- as.character(df$OTU)
+      metadata <- as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
+      list(values = values, abundance = abundance, labels = unname(labels),
+           metadata = metadata[colnames(values), , drop = FALSE])
+    })
+
+    taxa_grouped_samples <- reactive({
+      req(input$group_var)
+      metadata <- taxa_abundance_matrix()$metadata
+      primary <- resolve_meta_colname(input$group_var, names(metadata))
+      secondary <- resolve_meta_colname(input$secondary_group_var, names(metadata))
+      validate(need(length(primary) == 1L && primary %in% names(metadata),
+                    paste0("Primary grouping variable '", input$group_var, "' is not available.")))
+      metadata$PrimaryGroup <- as.factor(metadata[[primary]])
+      keep <- !is.na(metadata$PrimaryGroup)
+      if (!is.null(secondary) && secondary != "none") {
+        validate(need(secondary %in% names(metadata),
+                      paste0("Secondary grouping variable '", input$secondary_group_var, "' is not available.")))
+        metadata$SecondaryGroup <- as.factor(metadata[[secondary]])
+        metadata$Group <- metadata$SecondaryGroup
+        keep <- keep & !is.na(metadata$SecondaryGroup)
       } else {
-        taxa_values <- as.character(df[[tax_level]])
-        taxa_values[is.na(taxa_values) | taxa_values == ""] <- as.character(df$OTU[is.na(taxa_values) | taxa_values == ""])
-        df$Taxa <- taxa_values
+        metadata$Group <- metadata$PrimaryGroup
       }
-      
-      df$PrimaryGroup <- as.factor(df[[primary_col]])
-      if (is_secondary) {
-        df$SecondaryGroup <- as.factor(df[[secondary_col]])
-        df <- df[!is.na(df$PrimaryGroup) & !is.na(df$SecondaryGroup), , drop = FALSE]
-        df$Group <- df$SecondaryGroup
-      } else {
-        df <- df[!is.na(df$PrimaryGroup), , drop = FALSE]
-        df$Group <- df$PrimaryGroup
-      }
-      
-      if (abundance_mode == "relative") {
-        df$AbundancePlot <- df$Abundance * 100
-      } else if (abundance_mode == "log_tss") {
-        df$AbundancePlot <- log10((df$Abundance * 100) + 1)
-      } else {
-        df$AbundancePlot <- df$Abundance
-      }
-      df <- df[is.finite(df$AbundancePlot), , drop = FALSE]
-      
-      df
+      list(metadata = metadata, samples = which(keep))
+    })
+
+    build_taxa_long_data <- function(selected_taxa = NULL) {
+      data <- taxa_abundance_matrix()
+      grouped <- taxa_grouped_samples()
+      taxa <- if (is.null(selected_taxa)) seq_along(data$labels) else which(data$labels %in% selected_taxa)
+      values <- data$values[taxa, grouped$samples, drop = FALSE]
+      cells <- which(is.finite(values), arr.ind = TRUE)
+      sample_rows <- grouped$samples[cells[, 2L]]
+      taxon_rows <- taxa[cells[, 1L]]
+      df <- grouped$metadata[sample_rows, , drop = FALSE]
+      df$Sample <- colnames(data$values)[sample_rows]
+      df$OTU <- rownames(data$values)[taxon_rows]
+      df$Taxa <- data$labels[taxon_rows]
+      df$Abundance <- data$abundance[cbind(taxon_rows, sample_rows)]
+      df$AbundancePlot <- values[cells]
+      df[order(df$Abundance, decreasing = TRUE), , drop = FALSE]
+    }
+
+    taxa_mean_abundance <- reactive({
+      data <- taxa_abundance_matrix()
+      values <- data$values[, taxa_grouped_samples()$samples, drop = FALSE]
+      finite <- is.finite(values)
+      values[!finite] <- 0
+      totals <- rowsum(cbind(total = rowSums(values), n = rowSums(finite)), data$labels)
+      keep <- totals[, "n"] > 0
+      data.frame(Taxa = rownames(totals)[keep],
+                 mean_abundance = totals[keep, "total"] / totals[keep, "n"])
     })
 
     taxa_stats <- reactive({
       req_active_analysis(is_active_tab)
-      req(taxa_long_data(), input$group_var)
-      df <- taxa_long_data()
+      df <- build_taxa_long_data()
       trend_group_type <- input$trend_group_type
       trend_method <- input$trend_line_method
       show_regression_line <- isTRUE(input$show_trend_line)
@@ -682,25 +669,20 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
     
     last_taxa_choices <- reactiveVal(NULL)
-    observeEvent(list(
-      taxa_stats(),
-      input$tax_level,
-      input$show_p_lt_0_05_only,
-      input$show_trend_line,
-      input$trend_group_type,
-      input$trend_line_method
-    ), {
-      req_active_analysis(is_active_tab)
-      taxa_summary <- taxa_stats()
-
+    taxa_choice_summary <- reactive({
       if (isTRUE(input$show_p_lt_0_05_only)) {
-        taxa_summary <- taxa_summary %>%
+        taxa_stats() %>%
           dplyr::filter(!is.na(q_value) & q_value < 0.05) %>%
           dplyr::arrange(q_value, dplyr::desc(mean_abundance))
       } else {
-        taxa_summary <- taxa_summary %>%
-          dplyr::arrange(dplyr::desc(mean_abundance))
+        taxa_mean_abundance() %>%
+          dplyr::arrange(dplyr::desc(mean_abundance), Taxa)
       }
+    })
+
+    observeEvent(taxa_choice_summary(), {
+      req_active_analysis(is_active_tab)
+      taxa_summary <- taxa_choice_summary()
       
       taxa_choices <- as.character(taxa_summary$Taxa)
       taxa_choices <- taxa_choices[!is.na(taxa_choices) & nzchar(taxa_choices)]
@@ -745,8 +727,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     
     taxa_plot_data <- reactive({
       req_active_analysis(is_active_tab)
-      req(taxa_long_data(), input$group_var)
-      df <- taxa_long_data()
+      req(input$group_var)
       selected_taxa <- if (is.null(input$taxa_selected) || length(input$taxa_selected) == 0) {
         character(0)
       } else {
@@ -762,7 +743,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       ))
       
-      df_sub <- df[df$Taxa %in% selected_taxa, , drop = FALSE]
+      df_sub <- build_taxa_long_data(selected_taxa)
       
       selected_order <- unique(as.character(selected_taxa))
       available_taxa <- unique(as.character(df_sub$Taxa))
@@ -821,6 +802,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       values < quartiles[1L] - 1.5 * spread | values > quartiles[2L] + 1.5 * spread
     }
 
+    pairwise_test_cache <- NULL
     taxa_plot_reactive <- reactive({
       req_active_analysis(is_active_tab)
       req(taxa_plot_data())
@@ -1312,16 +1294,26 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         facet_vars <- if (is_secondary) c("PrimaryGroup", "Taxa") else c("Taxa")
         facet_split <- interaction(test_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
         facet_data <- split(test_df, facet_split)
+        test_columns <- c("Group", "AbundancePlot", if (paired_mode) "LongitudinalSubject")
+        test_inputs <- lapply(facet_data, function(sub_data) {
+          columns <- sub_data[, test_columns, drop = FALSE]
+          rownames(columns) <- NULL
+          columns
+        })
+        test_key <- list(data = test_inputs, comparisons = all_comps, method = input$stat_method)
+        if (is.null(pairwise_test_cache) || !identical(pairwise_test_cache$key, test_key)) {
+          p_values <- lapply(test_inputs, function(sub_data) {
+            vapply(all_comps, function(comparison) compute_pairwise_p(sub_data, comparison), numeric(1))
+          })
+          pairwise_test_cache <<- list(key = test_key, p_values = p_values)
+        }
         annotation_rows <- vector("list", length(facet_data))
         row_idx <- 0L
 
-        for (sub_data in facet_data) {
+        for (i in seq_along(facet_data)) {
+          sub_data <- facet_data[[i]]
           if (nrow(sub_data) == 0) next
-          raw_p <- vapply(all_comps, function(this_comp) {
-            compute_pairwise_p(sub_data, this_comp)
-          }, numeric(1))
-
-          adj_p <- raw_p
+          adj_p <- pairwise_test_cache$p_values[[i]]
           if (p_adjust_method != "none") {
             ok <- is.finite(adj_p)
             if (any(ok)) {

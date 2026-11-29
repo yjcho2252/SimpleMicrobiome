@@ -421,9 +421,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       out
     }
 
-    resolve_taxa_selection <- function(ps_glom, display_mode, top_n_taxa, min_taxa_abundance_pct,
+    resolve_taxa_selection <- function(abundance, display_mode, top_n_taxa, min_taxa_abundance_pct,
                                        threshold_basis, top_n_basis, sample_data, group_columns) {
-      taxa_ids <- names(sort(phyloseq::taxa_sums(ps_glom), decreasing = TRUE))
+      totals <- rowSums(abundance)
+      taxa_ids <- names(sort(totals, decreasing = TRUE))
       if (is.null(taxa_ids) || length(taxa_ids) == 0) {
         return(character(0))
       }
@@ -435,9 +436,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         identical(top_n_basis, "each_group")
       }
       if (by_group) {
-        group_means <- sample_data %>%
-          dplyr::group_by(OTU, dplyr::across(dplyr::all_of(group_columns))) %>%
-          dplyr::summarise(mean_abundance = mean(Abundance), .groups = "drop")
+        groups <- sample_data %>%
+          dplyr::group_by(dplyr::across(dplyr::all_of(group_columns))) %>%
+          dplyr::group_rows()
+        group_means <- lapply(groups, function(indices) {
+          means <- rowMeans(abundance[, indices, drop = FALSE])
+          means[order(names(means), method = "radix")]
+        })
       }
       if (identical(display_mode, "abundance_threshold")) {
         threshold <- suppressWarnings(as.numeric(min_taxa_abundance_pct))
@@ -446,10 +451,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         }
         threshold <- threshold / 100
         selected_ids <- if (by_group) {
-          unique(group_means$OTU[group_means$mean_abundance >= threshold])
+          unique(unlist(lapply(group_means, function(means) names(means)[means >= threshold])))
         } else {
-          abundance <- phyloseq::taxa_sums(ps_glom) / phyloseq::nsamples(ps_glom)
-          names(abundance)[abundance >= threshold]
+          means <- totals / ncol(abundance)
+          names(means)[means >= threshold]
         }
         if (length(selected_ids) == 0) {
           selected_ids <- taxa_ids[1]
@@ -462,13 +467,9 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         top_n <- 1L
       }
       if (by_group) {
-        return(group_means %>%
-          dplyr::filter(mean_abundance > 0) %>%
-          dplyr::group_by(dplyr::across(dplyr::all_of(group_columns))) %>%
-          dplyr::slice_max(mean_abundance, n = top_n, with_ties = FALSE) %>%
-          dplyr::ungroup() %>%
-          dplyr::distinct(OTU) %>%
-          dplyr::pull(OTU))
+        return(unique(unlist(lapply(group_means, function(means) {
+          head(names(sort(means[!is.na(means) & means > 0], decreasing = TRUE)), top_n)
+        }))))
       }
       taxa_ids[seq_len(min(top_n, length(taxa_ids)))]
     }
@@ -518,19 +519,11 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         }
         paste(full_name_parts, collapse = ";")
       })
-      phyloseq::tax_table(ps_glom) <- phyloseq::tax_table(as.matrix(tax_df))
-
-      df_sample <- phyloseq::psmelt(ps_glom)
-      meta_df_base <- as.data.frame(phyloseq::sample_data(ps_rel), stringsAsFactors = FALSE)
-      meta_cols <- colnames(meta_df_base)
-
-      for (meta_col in meta_cols) {
-        syntactic_col <- make.names(meta_col)
-        if (!meta_col %in% names(df_sample) && syntactic_col %in% names(df_sample)) {
-          names(df_sample)[names(df_sample) == syntactic_col] <- meta_col
-        }
-      }
-      list(df_sample = df_sample, metadata = meta_df_base, ps_glom = ps_glom, tax_ranks = tax_ranks)
+      otu <- phyloseq::otu_table(ps_glom)
+      abundance <- as(otu, "matrix")
+      if (!phyloseq::taxa_are_rows(otu)) abundance <- t(abundance)
+      metadata <- as.data.frame(phyloseq::sample_data(ps_rel), stringsAsFactors = FALSE)
+      list(abundance = abundance, taxonomy = tax_df, metadata = metadata, tax_ranks = tax_ranks)
     })
 
     barplot_data <- reactive({
@@ -545,64 +538,77 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       min_taxa_abundance_pct <- input$min_taxa_abundance_pct
 
       ranked <- barplot_rank_data()
-      df_sample <- ranked$df_sample
-      meta_df_base <- ranked$metadata
-      ps_glom <- ranked$ps_glom
+      abundance <- ranked$abundance
+      meta_df_base <- ranked$metadata[colnames(abundance), , drop = FALSE]
       tax_ranks <- ranked$tax_ranks
-      primary_var <- resolve_meta_colname(primary_var, names(df_sample))
-      secondary_var_val <- resolve_meta_colname(secondary_var_val, names(df_sample))
+      primary_var <- resolve_meta_colname(primary_var, names(meta_df_base))
+      secondary_var_val <- resolve_meta_colname(secondary_var_val, names(meta_df_base))
       has_primary <- !identical(input$group_var, "__no_facet__")
       if (!has_primary) {
-        primary_var <- tail(make.unique(c(union(names(df_sample), names(meta_df_base)), ".barplot_group")), 1L)
-        df_sample[[primary_var]] <- "All samples"
+        primary_var <- tail(make.unique(c(names(meta_df_base), ".barplot_group")), 1L)
         meta_df_base[[primary_var]] <- "All samples"
       }
 
-      if (is.null(primary_var) || !primary_var %in% names(df_sample)) {
+      if (is.null(primary_var) || !primary_var %in% names(meta_df_base)) {
         showNotification(
-          paste0("Error: Primary grouping variable '", primary_var, "' was not found in melted data."),
+          paste0("Error: Primary grouping variable '", primary_var, "' was not found in sample data."),
           type = "error"
         )
         return(NULL)
       }
       order_config <- plot_order()
-      df_sample[[primary_var]] <- plot_order_factor(df_sample[[primary_var]], primary_var, order_config)
-
-      if (!is.null(secondary_var_val)) {
-        if (!secondary_var_val %in% names(df_sample)) {
-          showNotification(
-            paste0("Error: Secondary grouping variable '", secondary_var_val, "' was not found in melted data."),
-            type = "error"
-          )
-          return(NULL)
-        }
-        df_sample[[secondary_var_val]] <- plot_order_factor(df_sample[[secondary_var_val]], secondary_var_val, order_config)
+      if (!is.null(secondary_var_val) && !secondary_var_val %in% names(meta_df_base)) {
+        showNotification(
+          paste0("Error: Secondary grouping variable '", secondary_var_val, "' was not found in sample data."),
+          type = "error"
+        )
+        return(NULL)
+      }
+      group_columns <- unique(c(primary_var, secondary_var_val))
+      groups <- meta_df_base[, group_columns, drop = FALSE]
+      for (column in group_columns) {
+        groups[[column]] <- plot_order_factor(groups[[column]], column, order_config)
       }
 
-      if (input$name_display_mode == "full") {
-        df_sample$Taxa_Name_Display <- df_sample$Full_Taxa_Name
+      taxonomy <- ranked$taxonomy[rownames(abundance), , drop = FALSE]
+      labels <- if (input$name_display_mode == "full") {
+        taxonomy$Full_Taxa_Name
       } else {
-        df_sample$Taxa_Name_Display <- build_disambiguated_rank_labels(
-          df_taxa = df_sample,
+        build_disambiguated_rank_labels(
+          df_taxa = taxonomy,
           current_rank = current_rank,
           rank_order = tax_ranks
         )
       }
 
       selected_otu_ids <- resolve_taxa_selection(
-        ps_glom = ps_glom,
+        abundance = abundance,
         display_mode = taxa_display_mode,
         top_n_taxa = input$top_n_taxa,
         min_taxa_abundance_pct = min_taxa_abundance_pct,
         threshold_basis = input$abundance_threshold_basis,
         top_n_basis = input$top_n_basis,
-        sample_data = df_sample,
-        group_columns = c(primary_var, secondary_var_val)
+        sample_data = groups,
+        group_columns = group_columns
       )
 
-      df_sample$Taxa_Group <- ifelse(df_sample$OTU %in% selected_otu_ids,
-                                     as.character(df_sample$Taxa_Name_Display),
-                                     "Others")
+      selected <- rownames(abundance) %in% selected_otu_ids
+      display_matrix <- abundance[selected, , drop = FALSE]
+      display_labels <- as.character(labels[selected])
+      if (any(!selected)) {
+        display_matrix <- rbind(display_matrix, colSums(abundance[!selected, , drop = FALSE], na.rm = TRUE))
+        display_labels <- c(display_labels, "Others")
+      }
+      sample_indices <- rep(seq_len(ncol(display_matrix)), each = nrow(display_matrix))
+      df_sample <- data.frame(
+        Sample = colnames(display_matrix)[sample_indices],
+        Taxa_Group = rep(display_labels, ncol(display_matrix)),
+        Abundance = as.vector(display_matrix),
+        stringsAsFactors = FALSE
+      )
+      for (column in group_columns) {
+        df_sample[[column]] <- groups[[column]][sample_indices]
+      }
 
       taxa_mean_abundance <- df_sample %>%
         dplyr::group_by(Taxa_Group) %>%

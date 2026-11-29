@@ -5,6 +5,7 @@ mod_top_ui <- function(id) {
 
   recent_count <- 5L
   version_history <- c(
+    "261129: v1.2.3 - Added Pairwise PERMANOVA, improved taxa plot and heatmap performance, and updated method references.",
     "261128: v1.2.2 - Added an optional read cap and Core Taxa abundance summaries, and refined analysis controls and guides.",
     "261127: v1.2.1 - Refined analysis controls, plot exports, and result panels, and updated the user guide.",
     "261126: v1.2.0 - Added Taxa Bubble Plot, Taxa Correlogram, and Upset Plot, with consistent plot settings and result panels.",

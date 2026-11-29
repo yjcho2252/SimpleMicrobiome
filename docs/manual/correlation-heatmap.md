@@ -23,7 +23,7 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 - Continuous and categorical groups are interpreted differently in association calculations and legends.
 
 ### 2.4 Taxonomic level
-- Options: `ASV`, `Genus`, `Species`, `Strain`.
+- Available options are `Genus`, `Species`, and `Strain`, depending on the taxonomy table.
 - Lower levels are more specific and sparse.
 - Higher levels are usually more stable and readable.
 

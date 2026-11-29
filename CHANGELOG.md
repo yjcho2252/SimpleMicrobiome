@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-11-29] v1.2.3
+
+- Added optional Pairwise PERMANOVA with Holm-adjusted p-values.
+- Reduced repeated calculations and plot data preparation in Taxa Bar Plot, Taxa Comparison, and Association Heatmap.
+- Updated plot controls, IndVal references, and input documentation. MaAsLin3 runs with one core. See the [release notes](docs/releases/2026-11-29-v1.2.3.md).
+
 ## [2026-11-28] v1.2.2
 
 - Added an optional, adjustable per-sample read cap and group mean relative abundance in Core Taxa results.

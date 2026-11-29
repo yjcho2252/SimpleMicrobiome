@@ -54,19 +54,32 @@ diverging_plot_colors <- function(palette) {
 }
 
 sequential_plot_palettes <- c(
-  "Viridis" = "viridis", "Cividis" = "cividis", "Plasma" = "plasma",
-  "Magma" = "magma", "Inferno" = "inferno",
-  "Light to dark blue" = "blue", "Light to dark red" = "red",
-  "Light to dark orange" = "orange"
+  "Plasma" = "plasma", "Viridis" = "viridis", "Gray to navy" = "gray_navy",
+  "Blues" = "blues", "Teal" = "teal", "Purples" = "purples",
+  "Green to blue" = "gnbu"
 )
 
+# Muted ramps drop the near-white start so light cells and bubbles stay visible on white.
 sequential_plot_colors <- function(palette) {
-  if (length(palette) != 1L || !palette %in% sequential_plot_palettes) palette <- "plasma"
+  if (length(palette) != 1L || !palette %in% sequential_plot_palettes) palette <- "blues"
+  muted <- function(colors) colors[3:9]
   switch(
     palette,
-    blue = c("#DEEBF7", "#2166AC"),
-    red = c("#FDE0DD", "#B2182B"),
-    orange = c("#FEE6CE", "#E66101"),
-    viridisLite::viridis(256L, option = palette)
+    plasma = viridisLite::plasma(256L),
+    viridis = viridisLite::viridis(256L),
+    gray_navy = c("#D9D9D9", "#6B7B8C", "#253746"),
+    blues = muted(grDevices::hcl.colors(9L, "Blues 3", rev = TRUE)),
+    teal = muted(grDevices::hcl.colors(9L, "Teal", rev = TRUE)),
+    purples = muted(grDevices::hcl.colors(9L, "Purples 3", rev = TRUE)),
+    gnbu = muted(RColorBrewer::brewer.pal(9L, "GnBu"))
   )
+}
+
+bubble_plot_palettes <- c(sequential_plot_palettes, "Fixed color" = "fixed")
+
+bubble_fixed_color <- "#4A6FA5"
+
+bubble_plot_colors <- function(palette) {
+  if (identical(palette, "fixed")) return(NULL)
+  sequential_plot_colors(palette)
 }

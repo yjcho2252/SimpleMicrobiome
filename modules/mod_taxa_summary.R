@@ -23,14 +23,17 @@ mod_taxa_summary_ui <- function(id) {
       selectInput(ns("x_label_angle"), "X-Axis Label Angle", choices = c(
         "0° Horizontal" = "0", "45° Diagonal" = "45", "90° Vertical" = "90"
       ), selected = "45"),
-      selectInput(ns("color_palette"), "Color Palette", sequential_plot_palettes, selected = "plasma"),
+      selectInput(ns("color_palette"), "Color Palette", bubble_plot_palettes, selected = "blues"),
       selectInput(ns("bubble_size"), "Bubble Size", choices = c(
         "Prevalence" = "prevalence", "Mean Relative Abundance" = "abundance",
         "Fixed" = "fixed"
       )),
-      selectInput(ns("bubble_color"), "Bubble Color", choices = c(
-        "Auto" = "auto", "Mean Relative Abundance" = "abundance", "Prevalence" = "prevalence"
-      )),
+      conditionalPanel(
+        "input.color_palette !== 'fixed'", ns = ns,
+        selectInput(ns("bubble_color"), "Bubble Color", choices = c(
+          "Auto" = "auto", "Mean Relative Abundance" = "abundance", "Prevalence" = "prevalence"
+        ))
+      ),
       checkboxInput(ns("show_bubble_outline"), "Show Bubble Outline", value = FALSE),
       checkboxInput(ns("hide_bubble_grid"), "Hide Vertical Grid Lines", value = FALSE),
       conditionalPanel(
@@ -175,6 +178,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         if (isTruthy(input$bubble_size)) input$bubble_size else "prevalence",
         fixed = NULL, abundance = "abundance", "prevalence"
       )
+      if (identical(input$color_palette, "fixed")) return(list(size = size, color = NULL))
       color <- input$bubble_color
       if (!isTruthy(color) || !color %in% c("abundance", "prevalence")) {
         color <- if (identical(size, "abundance")) "prevalence" else "abundance"
@@ -208,8 +212,10 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       metrics <- info$metrics
       size_text <- if (is.null(metrics$size)) "All bubbles have the same area." else
         paste0("Bubble area shows ", tolower(metric_label(metrics$size)), ".")
+      color_text <- if (is.null(metrics$color)) "All bubbles have the same color." else
+        paste0("Color shows ", tolower(metric_label(metrics$color)), ".")
       interpretation <- paste(
-        size_text, paste0("Color shows ", tolower(metric_label(metrics$color)), "."),
+        size_text, color_text,
         "No bubble is drawn when a taxon was not detected. A gray cross marks a group combination with no samples."
       )
       tags$div(
@@ -246,7 +252,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       cells <- summary$cells
       observed <- cells[cells$samples > 0L, , drop = FALSE]
       missing <- cells[cells$samples == 0L, , drop = FALSE]
-      palette <- if (isTruthy(input$color_palette)) input$color_palette else "plasma"
+      palette <- if (isTruthy(input$color_palette)) input$color_palette else "blues"
       metric_limits <- function(metric) {
         if (identical(metric, "prevalence")) return(c(0, 100))
         upper <- max(c(0, cells$abundance), na.rm = TRUE)
@@ -254,7 +260,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
       metric_color_scale <- function(metric, aesthetic) {
         ggplot2::scale_colour_gradientn(
-          name = metric_guide_label(metric), colours = sequential_plot_colors(palette),
+          name = metric_guide_label(metric), colours = bubble_plot_colors(palette),
           limits = metric_limits(metric), na.value = "grey85", aesthetics = aesthetic
         )
       }
@@ -287,7 +293,8 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       metrics <- bubble_metrics()
       size <- bubble_marker_size()
       points <- observed[observed$detected > 0, , drop = FALSE]
-      points$bubble_color <- points[[metrics$color]]
+      fixed_color <- is.null(metrics$color)
+      points$bubble_color <- if (fixed_color) rep(bubble_fixed_color, nrow(points)) else points[[metrics$color]]
       outline <- isTRUE(input$show_bubble_outline)
       stroke <- if (outline) 0.35 else 0
       p <- p + ggplot2::theme(
@@ -317,7 +324,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
             name = metric_guide_label(metrics$size), limits = metric_limits(metrics$size), max_size = size
           )
       }
-      p + metric_color_scale(metrics$color, "fill")
+      if (fixed_color) p + ggplot2::scale_fill_identity() else p + metric_color_scale(metrics$color, "fill")
     }
 
     plot_dimensions <- reactive({

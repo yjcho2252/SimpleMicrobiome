@@ -378,11 +378,11 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       hit$labels[column]
     }
     observeEvent(input$indval_click, {
-      group <- clicked_pattern(indval_hit_map, input$indval_click$coords_css, indicator_groups()$Group)
+      group <- clicked_pattern(indval_hit_map, input$indval_click$coords_img, indicator_groups()$Group)
       selected_group(if (identical(group, selected_group())) NULL else group)
     })
     observeEvent(input$core_click, {
-      code <- clicked_pattern(core_hit_map, input$core_click$coords_css, plotted_core_patterns()$Code)
+      code <- clicked_pattern(core_hit_map, input$core_click$coords_img, plotted_core_patterns()$Code)
       selected_core(if (identical(code, selected_core())) NULL else code)
     })
     indval_width <- reactive({
@@ -454,8 +454,9 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       indval_hit_map <<- NULL
       size <- c(width = indval_width(), height = indval_height())
       labels <- draw_indval(size)
-      indval_hit_map <<- pattern_hit_map("indval_patterns", size, labels)
-    }, width = function() indval_width(), height = function() indval_height(), res = 96)
+      indval_hit_map <<- pattern_hit_map("indval_patterns", labels)
+    }, width = function() indval_width(), height = function() indval_height(), res = 96,
+       execOnResize = TRUE)
     outputOptions(output, "indval_plot", suspendWhenHidden = FALSE)
     displayed_indicators <- reactive({
       results <- significant_indicators()
@@ -515,15 +516,16 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         height = max(430, 270 + 24 * length(ComplexHeatmap::set_size(combinations()))))
     })
 
-    pattern_hit_map <- function(name, size, labels) {
+    pattern_hit_map <- function(name, labels) {
       bounds <- NULL
       ComplexHeatmap::decorate_heatmap_body(name, {
         left <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
         right <- grid::deviceLoc(grid::unit(1, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
         device <- grDevices::dev.size("in")
-        bounds <- list(left = left$x / device[1L] * size[["width"]],
-                       right = right$x / device[1L] * size[["width"]],
-                       bottom = (1 - left$y / device[2L]) * size[["height"]], labels = labels)
+        pixels <- grDevices::dev.size("px")
+        bounds <- list(left = left$x / device[1L] * pixels[1L],
+                       right = right$x / device[1L] * pixels[1L],
+                       bottom = (1 - left$y / device[2L]) * pixels[2L], labels = labels)
       }, envir = environment())
       bounds
     }
@@ -578,8 +580,9 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
     output$plot <- renderPlot({
       core_hit_map <<- NULL
       draw_upset()
-      core_hit_map <<- pattern_hit_map("core_patterns", dimensions(), plotted_core_patterns()$Code)
-    }, width = function() dimensions()[["width"]], height = function() dimensions()[["height"]], res = 96)
+      core_hit_map <<- pattern_hit_map("core_patterns", plotted_core_patterns()$Code)
+    }, width = function() dimensions()[["width"]], height = function() dimensions()[["height"]], res = 96,
+       execOnResize = TRUE)
     outputOptions(output, "plot", suspendWhenHidden = FALSE)
     output$figure_legend <- renderUI({
       req_plot_legend_tab(session, "mod_upset")

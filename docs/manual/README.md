@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.2.3 Highlights
+
+- Beta Diversity offers optional Pairwise PERMANOVA with Holm-adjusted p-values.
+- Taxa Bar Plot, Taxa Comparison, and Association Heatmap reuse data or reduce the amount prepared for plotting.
+- Find IndVal method references in the **Citation** tab.
+
 ## v1.2.2 Highlights
 
 - Preprocessing offers an optional read cap, and Core Taxa results include group mean relative abundance.
