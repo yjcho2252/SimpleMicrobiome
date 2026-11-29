@@ -145,15 +145,20 @@ mod_biplot_ui <- function(id) {
         numericInput(ns("plot_height"), "Plot Height (px)", value = 500, min = 300, max = 2400, step = 50),
         numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
         numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5),
-        checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
-        checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
-        checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE),
-        checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
-        checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
-        uiOutput(ns("subject_id_selector")),
-        checkboxInput(ns("show_group_centroid"), "Show Primary-Group Centroids", value = TRUE),
-        checkboxInput(ns("show_additional_centroids"), "Show Centroids for Additional Categorical Variables", value = FALSE),
-        checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE),
+        tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
+          tags$summary(strong("Plot Overlays & Annotations")),
+          br(),
+          checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
+          checkboxInput(ns("show_marginal_density"), "Show Marginal Density", value = FALSE),
+          checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
+          checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE),
+          checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
+          checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
+          uiOutput(ns("subject_id_selector")),
+          checkboxInput(ns("show_group_centroid"), "Show Primary-Group Centroids", value = TRUE),
+          checkboxInput(ns("show_additional_centroids"), "Show Centroids for Additional Categorical Variables", value = FALSE),
+          checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE)
+        ),
         tags$button(
           id = ns("run_biplot"),
           type = "button",
@@ -407,12 +412,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
           sample_line <- paste0("Complete samples: ", sum(complete), " / ", nrow(meta))
         }
       }
-      tags$div(
-        style = "font-size: 11px; padding: 8px; background: #f8fafc; border: 1px solid #d9e2ec; border-radius: 6px; margin-bottom: 8px;",
-        tags$strong("Model Formula"),
-        tags$div(paste0("Community ~ ", rhs), style = "overflow-wrap: anywhere;"),
-        if (!is.null(sample_line)) tags$div(sample_line, style = "margin-top: 4px; color: #4b5563;")
-      )
+      model_formula_box(paste0("Community ~ ", rhs), detail = sample_line)
     })
 
     biplot_running <- reactiveVal(FALSE)
@@ -879,6 +879,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
 
       p <- ggplot2::ggplot(site_df, ggplot2::aes(x = Axis1, y = Axis2, color = Group)) +
         ggplot2::theme_bw(base_size = base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(base_size, 14) +
         ggplot2::labs(
           title = if (identical(payload$model_type, "cca")) {
@@ -1144,6 +1145,9 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         }
       }
 
+      if (isTRUE(input$show_marginal_density) && isTRUE(payload$primary_is_categorical)) {
+        p <- add_ordination_marginal_density(p, "Group")
+      }
       p
     })
 
@@ -1159,7 +1163,8 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
           graphics::text(0.5, 0.5, "Constrained ordination is running. Please wait...", cex = 0.85)
           return(invisible(NULL))
         }
-        biplot_plot()
+        plot <- biplot_plot()
+        if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
       },
       width = function() input$plot_width,
       height = function() input$plot_height
@@ -1387,9 +1392,22 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         payload$permutation_seed,
         "."
       )
+      density_text <- if (isTRUE(input$show_marginal_density)) {
+        if (isTRUE(payload$primary_is_categorical)) {
+          paste(
+            "The top and right curves show the sample score distributions along the horizontal and vertical constrained axes.",
+            "Curve colors match the primary groups. Each curve requires at least two samples in its group.",
+            "The top panel's vertical axis and the right panel's horizontal axis show probability density.",
+            "The area under a curve over a score interval estimates the proportion of that group's samples in the interval."
+          )
+        } else {
+          "Grouped marginal density requires a categorical primary variable."
+        }
+      }
       tags$div(
         tags$div(style = "font-weight: 600; margin-bottom: 4px;", "Constrained ordination"),
-        tags$div(body_text)
+        tags$div(body_text),
+        if (!is.null(density_text)) tags$div(style = "margin-top: 6px;", density_text)
       )
     }
 

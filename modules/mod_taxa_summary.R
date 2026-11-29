@@ -216,7 +216,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         paste0("Color shows ", tolower(metric_label(metrics$color)), ".")
       interpretation <- paste(
         size_text, color_text,
-        "No bubble is drawn when a taxon was not detected. A gray cross marks a group combination with no samples."
+        "Only group combinations with samples are shown. No bubble is drawn when a taxon was not detected."
       )
       tags$div(
         style = sprintf("width: %dpx;", as.integer(width)),
@@ -251,7 +251,6 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       summary <- taxa_summary()
       cells <- summary$cells
       observed <- cells[cells$samples > 0L, , drop = FALSE]
-      missing <- cells[cells$samples == 0L, , drop = FALSE]
       palette <- if (isTruthy(input$color_palette)) input$color_palette else "blues"
       metric_limits <- function(metric) {
         if (identical(metric, "prevalence")) return(c(0, 100))
@@ -261,7 +260,8 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       metric_color_scale <- function(metric, aesthetic) {
         ggplot2::scale_colour_gradientn(
           name = metric_guide_label(metric), colours = bubble_plot_colors(palette),
-          limits = metric_limits(metric), na.value = "grey85", aesthetics = aesthetic
+          limits = metric_limits(metric), na.value = "grey85", aesthetics = aesthetic,
+          guide = plot_colourbar_guide()
         )
       }
       angle <- label_angle()
@@ -269,15 +269,13 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       panel_height <- plot_dimensions()$height - vertical_title_offset() - 145
       y_padding <- max(0.85, (nlevels(cells$taxon) - 1L) * radius_px /
                          max(75, panel_height - 2 * radius_px))
-      p <- ggplot2::ggplot(cells, ggplot2::aes(x = x, y = taxon, text = detail)) +
-        ggplot2::scale_x_discrete(drop = FALSE) +
+      p <- ggplot2::ggplot(observed, ggplot2::aes(x = x, y = taxon, text = detail)) +
         ggplot2::scale_y_discrete(drop = FALSE, expand = ggplot2::expansion(add = y_padding)) +
         ggplot2::labs(x = summary$x_label, y = NULL) +
         ggplot2::theme_minimal(base_size = base_font(), base_family = "sans") +
+          plot_legend_theme() +
           plot_axis_label_theme(base_font(), 12) +
         ggplot2::theme(
-          legend.title = ggplot2::element_text(size = ggplot2::rel(0.78)),
-          legend.text = ggplot2::element_text(size = ggplot2::rel(0.75)),
           legend.key.size = grid::unit(4, "mm"),
           legend.spacing.y = grid::unit(2, "mm"),
           strip.background = ggplot2::element_rect(fill = "#F1F3F5", colour = "#595959", linewidth = 0.8),
@@ -286,9 +284,11 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
             angle = angle, hjust = if (angle == 0) 0.5 else 1, vjust = if (angle == 90) 0.5 else 1
           ),
           axis.text.y = ggplot2::element_text(margin = ggplot2::margin(r = 8)),
-          axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = if (angle == 90) 10 else 5))
+          axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = if (angle == 90) 10 else 8))
         )
-      if (summary$faceted) p <- p + ggplot2::facet_grid(cols = ggplot2::vars(panel))
+      if (summary$faceted) {
+        p <- p + ggplot2::facet_grid(cols = ggplot2::vars(panel), scales = "free_x", space = "free_x")
+      }
 
       metrics <- bubble_metrics()
       size <- bubble_marker_size()
@@ -301,8 +301,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         panel.border = ggplot2::element_rect(colour = "#333333", fill = NA, linewidth = 0.9),
         plot.margin = ggplot2::margin(t = 14, r = 8, b = 8, l = 8)
       ) +
-        ggplot2::geom_blank() +
-        ggplot2::geom_point(data = missing, shape = 4, colour = "grey60", size = 2)
+        ggplot2::geom_blank()
       if (isTRUE(input$hide_bubble_grid)) {
         p <- p + ggplot2::theme(
           panel.grid.major.x = ggplot2::element_blank(),
@@ -333,7 +332,8 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         return(list(width = input$plot_width, height = input$plot_height))
       }
       cells <- taxa_summary()$cells
-      n_columns <- nlevels(cells$x) * nlevels(cells$panel)
+      n_columns <- nrow(unique(cells[cells$samples > 0L, c("x", "panel")]))
+      n_columns <- max(1L, n_columns)
       per_column <- min(50, max(28, 110 / sqrt(n_columns)))
       auto_width <- ceiling(min(2200, max(500, 350 + n_columns * per_column)))
       list(width = "100%", max_width = auto_width,
@@ -363,20 +363,27 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       widget <- plotly::ggplotly(
         plot, width = width, height = dimensions$height, tooltip = "text"
       )
+      widget$x$layout <- plotly_axis_title_spacing(
+        widget$x$layout, x_gap = if (label_angle() == 90) 13 else 11
+      )
       font_family <- "sans-serif"
+      legend_fonts <- plot_legend_font_sizes(base_font())
       compact_colorbar <- function(bar) {
         bar$lenmode <- "pixels"
         bar$len <- 135
         bar$thickness <- 12
-        bar$tickfont$size <- base_font() * 0.85
+        bar$outlinecolor <- "black"
+        bar$outlinewidth <- 1
+        bar$ticks <- ""
+        bar$tickfont$size <- legend_fonts[["labels"]]
         bar$tickfont$family <- font_family
         if (is.list(bar$title)) {
           bar$title$text <- gsub("\n", "<br>", bar$title$text, fixed = TRUE)
-          bar$title$font$size <- base_font() * 0.9
+          bar$title$font$size <- legend_fonts[["title"]]
           bar$title$font$family <- font_family
         } else if (is.character(bar$title)) {
           bar$title <- gsub("\n", "<br>", bar$title, fixed = TRUE)
-          bar$titlefont$size <- base_font() * 0.9
+          bar$titlefont$size <- legend_fonts[["title"]]
           bar$titlefont$family <- font_family
         }
         bar
@@ -443,9 +450,14 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         annotations <- c(annotations, list(axis_title))
       }
       widget$x$layout$annotations <- annotations
-      widget <- plotly::layout(widget, autosize = !manual,
-                               font = list(family = font_family),
-                               legend = list(font = list(family = font_family, size = base_font() * 0.85)))
+      widget <- plotly::layout(
+        widget, autosize = !manual,
+        font = list(family = font_family),
+        legend = list(
+          font = list(family = font_family, size = legend_fonts[["labels"]]),
+          title = list(font = list(family = font_family, size = legend_fonts[["title"]]))
+        )
+      )
       widget <- plotly::config(widget, responsive = !manual)
       summary <- taxa_summary()
       bubble_legend_data(list(

@@ -91,6 +91,7 @@ For this example, set **Primary grouping variable** to `Timepoint`, leave **Seco
 
 ### Plot Type
 - **Options**: `Violin plot` (default), `Box plot`, `Jitter plot`, `Bar plot`, and `Scatter plot`.
+- Use `Plot Size` to switch between `Auto` and `Manual` dimensions.
 - Dot Size defaults to 4, Base Font Size defaults to 14, and categorical X-axis labels can be rotated to 45° or 90°.
 - **Interpretation impact**:
   - `Box plot`: shows distribution/spread/outliers.

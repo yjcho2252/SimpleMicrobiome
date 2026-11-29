@@ -8,15 +8,15 @@ The module supports group contrasts and continuous primary predictors, with opti
 
 ### 2.1 Primary explanatory variable
 - Defines the main metadata variable used for analysis. Selecting a numeric variable opens **Treat as**, with **Continuous** selected by default.
-- **Continuous** estimates the coefficient per one-unit increase. The subgroup, comparison groups, and reference controls are hidden.
+- **Continuous** estimates the coefficient per one-unit increase. Choose **Categorical** to enable subgroup filtering and group comparisons.
 - **Categorical** treats numeric values such as `0` and `5` as group labels. Text variables are treated as categorical.
 
 ### 2.2 Select subgroup of primary explanatory variable
 - Restricts the analysis to a selected primary level before model fitting.
-- When subgroup mode is enabled, the secondary grouping variable becomes the comparison variable.
+- When subgroup mode is enabled, choose a categorical secondary grouping variable. Only levels observed in the selected subgroup are offered for comparison.
 
 ### 2.3 Explanatory variable levels to compare
-- Selects levels included in the model.
+- All available levels are selected by default. Remove any levels you want to exclude from the model.
 - Select at least two levels, including the reference. A warning appears when the comparison variable has more than 10 observed levels. The variable remains selectable.
 - The reference level must be one of the selected levels.
 
@@ -59,21 +59,21 @@ The module supports group contrasts and continuous primary predictors, with opti
 
 ## 3. Result Tabs
 
-### 3.1 Volcano plot
+### 3.1 Summary Plot
+- Rows show taxa and columns show model terms or contrasts. Tile colors represent model coefficients. A star marks a cell meeting the selected q-value threshold, and gray indicates an unavailable estimate.
+- Set the q-value threshold and maximum taxa, then click a cell to see its coefficient and q-value. The preview and PNG download follow the left-panel **Display Options** settings.
+
+### 3.2 Volcano plot
 - x-axis: log2FC for the selected comparison level against the reference level.
 - y-axis: `-log10(q-value)` or `-log10(p-value)`, depending on the selected statistical metric.
 - Positive log2FC means increased in the comparison level versus the reference level.
 - For a continuous primary variable, the x-axis shows the model coefficient per one-unit increase in the predictor.
 
-### 3.2 Bar plot
+### 3.3 Bar plot
 - Bars show the top 10 significant taxa ranked by absolute log2FC.
 - If no significant rows are available, the plot falls back to the top 10 finite log2FC rows.
 - The number printed beside each bar is the selected statistical metric (`q-value` or `p-value`).
 - For a continuous predictor, bars use the model coefficient and are ranked by its absolute magnitude.
-
-### 3.3 Association Heatmap
-- Rows show taxa and columns show model terms or contrasts. Tile colors represent model coefficients. A star marks a cell meeting the selected q-value threshold, and gray indicates an unavailable estimate.
-- Set the q-value threshold and maximum taxa, then click a cell to see its coefficient and q-value. The preview and PNG download follow the left-panel **Display Options** settings.
 
 ### 3.4 Table and Association Detail
 - The table reports coefficient estimates, significance values, and taxonomy fields. Group results also include contrast labels and transformed effect sizes.

@@ -40,33 +40,7 @@ mod_maaslin2_ui <- function(id) {
         h4(icon("flask"), "MaAsLin2"),
         hr(),
 
-        selectInput(ns("group_var"), "1. Primary Explanatory Variable", choices = NULL),
-        uiOutput(ns("primary_type_ui")),
-        conditionalPanel(
-          condition = "!output.continuous_primary",
-          ns = ns,
-        checkboxInput(ns("use_subgroup"), "Select Subgroup of Primary Explanatory Variable", value = FALSE),
-        conditionalPanel(
-          condition = "input.use_subgroup",
-          ns = ns,
-          selectInput(ns("primary_level"), "Primary Explanatory Level to Include", choices = NULL),
-          selectInput(ns("secondary_var"), "Secondary Grouping Variable", choices = NULL)
-        ),
-
-        selectizeInput(
-          ns("group_levels"),
-          "2. Explanatory Variable Levels to Compare",
-          choices = NULL,
-          multiple = TRUE,
-          options = list(
-            placeholder = "Select two or more groups to compare",
-            plugins = list("remove_button")
-          )
-        ),
-        uiOutput(ns("group_level_warning")),
-
-        selectInput(ns("reference_level"), "3. Reference Level", choices = NULL),
-        ),
+        differential_group_selectors_ui(ns, show_primary_type = TRUE),
 
         selectInput(ns("tax_level"), "4. Taxonomic Level",
                     choices = c("ASV", "Genus", "Species", "Strain"), selected = "Genus"),
@@ -124,7 +98,7 @@ mod_maaslin2_ui <- function(id) {
               plugins = list("remove_button")
             )
           ),
-          verbatimTextOutput(ns("model_formula_preview"))
+          uiOutput(ns("model_formula_preview"))
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
@@ -170,6 +144,14 @@ mod_maaslin2_ui <- function(id) {
           style = "max-width: 100%;",
           tabsetPanel(
             id = ns("maaslin2_active_tab"),
+            selected = "Summary Plot",
+            tabPanel("Summary Plot",
+                     numericInput(ns("association_q"), "q-value threshold", 0.05, min = 0, max = 1, step = 0.01),
+                     numericInput(ns("association_top"), "Maximum taxa", 20, min = 1, max = 50, step = 1),
+                     downloadButton(ns("download_association_heatmap"), "Download heatmap (PNG)"),
+                     p("Click a cell to see its coefficient and q-value."),
+                     uiOutput(ns("association_heatmap_container")),
+                     textOutput(ns("association_detail"))),
             tabPanel("Volcano plot",
                      downloadButton(ns("download_volcano"), "Download plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
@@ -182,13 +164,6 @@ mod_maaslin2_ui <- function(id) {
                        style = "margin-top: 8px;",
                        plotOutput(ns("maaslin2_barplot"), height = "auto")
                      )),
-            tabPanel("Association Heatmap",
-                     numericInput(ns("association_q"), "q-value threshold", 0.05, min = 0, max = 1, step = 0.01),
-                     numericInput(ns("association_top"), "Maximum taxa", 20, min = 1, max = 50, step = 1),
-                     downloadButton(ns("download_association_heatmap"), "Download heatmap (PNG)"),
-                     p("Click a cell to see its coefficient and q-value."),
-                     uiOutput(ns("association_heatmap_container")),
-                     textOutput(ns("association_detail"))),
             tabPanel("Table",
                      downloadButton(ns("download_maaslin2_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
@@ -215,7 +190,6 @@ mod_maaslin2_ui <- function(id) {
 ## Server
 mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
   moduleServer(id, function(input, output, session) {
-    output$run_prompt <- analysis_run_prompt("Run MaAsLin2")
     supported_taxonomic_ranks <- c("Genus", "Species", "Strain")
 
     observeEvent(ps_obj(), {
@@ -315,44 +289,13 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
       resolve_meta_colname(input$group_var, colnames(meta_df))
     })
-    numeric_primary <- reactive({
-      isTruthy(input$group_var) && !is.null(ps_obj()) &&
-        is.numeric(phyloseq::sample_data(ps_obj())[[group_var_resolved()]])
-    })
-    continuous_primary <- reactive({
-      numeric_primary() && !identical(input$primary_type, "categorical")
-    })
-    output$primary_type_ui <- renderUI({
-      req(numeric_primary())
-      selectInput(session$ns("primary_type"), "Treat as",
-                  choices = c("Continuous" = "continuous", "Categorical" = "categorical"))
-    })
-    output$continuous_primary <- reactive(continuous_primary())
-    outputOptions(output, "continuous_primary", suspendWhenHidden = FALSE)
-
-    secondary_var_resolved <- reactive({
-      req(ps_obj())
-      if (continuous_primary() || !isTRUE(input$use_subgroup)) {
-        return(NULL)
-      }
-      req(input$secondary_var)
-      if (identical(input$secondary_var, "None")) {
-        return(NULL)
-      }
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      resolve_meta_colname(input$secondary_var, colnames(meta_df))
-    })
-
-    observeEvent(input$use_subgroup, {
-      if (!isTRUE(input$use_subgroup)) {
-        if (!is.null(input$primary_level) && !identical(as.character(input$primary_level), "All")) {
-          updateSelectInput(session, "primary_level", selected = "All")
-        }
-        if (!is.null(input$secondary_var) && !identical(input$secondary_var, "None")) {
-          updateSelectInput(session, "secondary_var", selected = "None")
-        }
-      }
-    }, ignoreInit = TRUE)
+    groups <- register_differential_group_selectors(
+      input, output, session, ps_obj, primary = group_var_resolved, allow_continuous = TRUE
+    )
+    output$run_prompt <- analysis_run_prompt("Run MaAsLin2", note = groups$run_note)
+    continuous_primary <- reactive(!groups$categorical())
+    subgroup_active <- groups$subgroup_active
+    secondary_var_resolved <- groups$secondary
     
     build_interaction_choices <- function(group_var, fix_covariates) {
       if (is.null(group_var) || !nzchar(group_var)) {
@@ -451,251 +394,38 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       list(metadata = out_metadata, interaction_effects = created_effects)
     }
 
-    observeEvent(ps_obj(), {
-      req(ps_obj())
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      meta_cols <- colnames(meta_df)
-      group_choices <- setdiff(meta_cols, "SampleID")
-      selected_group <- if (length(group_choices) > 0) group_choices[1] else NULL
-
-      updateSelectInput(session, "group_var",
-                        choices = group_choices,
-                        selected = selected_group)
-    }, ignoreNULL = FALSE)
-
-    output$group_level_warning <- renderUI({
-      req(ps_obj(), input$group_var, !continuous_primary())
-      meta <- as(phyloseq::sample_data(ps_obj()), "data.frame")
+    observe({
       primary <- group_var_resolved()
       secondary <- secondary_var_resolved()
-      values <- as.character(meta[[if (is.null(secondary)) primary else secondary]])
-      if (!is.null(secondary)) {
-        primary_values <- as.character(meta[[primary]])
-        keep <- if (identical(input$primary_level, "All")) !is.na(primary_values) else
-          which(primary_values == input$primary_level)
-        values <- values[keep]
-      }
-      n_levels <- length(unique(values[!is.na(values) & nzchar(values)]))
-      if (n_levels > 10L) {
-        p(class = "text-warning-emphasis", sprintf(
-          "This variable has %d observed levels. Review sample counts and keep the groups relevant to your analysis.",
-          n_levels
-        ))
-      }
+      variables <- colnames(phyloseq::sample_data(ps_obj()))
+      covariate_choices <- setdiff(variables, c("SampleID", primary, secondary))
+      random_choices <- setdiff(variables, "SampleID")
+      updateSelectizeInput(session, "fix_covariates", choices = covariate_choices,
+                           selected = intersect(isolate(input$fix_covariates), covariate_choices), server = TRUE)
+      updateSelectizeInput(session, "random_effects", choices = random_choices,
+                           selected = intersect(isolate(input$random_effects), random_choices), server = TRUE)
     })
 
-    observeEvent(list(ps_obj(), input$group_var, continuous_primary()), {
-      req(ps_obj(), input$group_var)
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      primary_var <- group_var_resolved()
-      validate(
-        need(primary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$group_var, "' not found."))
-      )
-
-      level_choices <- if (continuous_primary()) character() else
-        sort(unique(as.character(meta_df[[primary_var]])))
-      level_choices <- level_choices[!is.na(level_choices) & nzchar(level_choices)]
-      level_choices <- c("All", level_choices)
-      selected_primary_level <- isolate(input$primary_level)
-      if (is.null(selected_primary_level) || !selected_primary_level %in% level_choices) {
-        selected_primary_level <- "All"
-      }
-      updateSelectInput(session, "primary_level", choices = level_choices, selected = selected_primary_level)
-
-      secondary_choices <- setdiff(colnames(meta_df), c("SampleID", primary_var))
-      selected_secondary <- isolate(input$secondary_var)
-      if (is.null(selected_secondary) || (!selected_secondary %in% c("None", secondary_choices))) {
-        selected_secondary <- "None"
-      }
-      updateSelectInput(
-        session,
-        "secondary_var",
-        choices = c("None" = "None", secondary_choices),
-        selected = selected_secondary
-      )
-    }, ignoreNULL = FALSE)
-
-    observeEvent(list(ps_obj(), input$group_var, input$primary_level, input$secondary_var,
-                      input$use_subgroup, continuous_primary()), {
-      req(ps_obj(), input$group_var, input$primary_level, input$secondary_var)
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      primary_var <- group_var_resolved()
-      secondary_var <- secondary_var_resolved()
-      selected_levels <- isolate(input$group_levels)
-      if (is.null(selected_levels)) {
-        selected_levels <- character(0)
-      }
-      current_reference <- isolate(input$reference_level)
-      primary_values <- as.character(meta_df[[primary_var]])
-      if (continuous_primary()) {
-        level_choices <- character()
-      } else if (is.null(secondary_var)) {
-        level_choices <- sort(unique(primary_values))
-        level_choices <- level_choices[!is.na(level_choices) & nzchar(level_choices)]
-      } else {
-        validate(need(secondary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$secondary_var, "' not found.")))
-        secondary_values <- as.character(meta_df[[secondary_var]])
-        if (!is.null(input$primary_level) && identical(as.character(input$primary_level), "All")) {
-          subset_idx <- !is.na(primary_values)
-        } else {
-          subset_idx <- !is.na(primary_values) & (primary_values == input$primary_level)
-        }
-        level_choices <- sort(unique(secondary_values[subset_idx]))
-        level_choices <- level_choices[!is.na(level_choices) & nzchar(level_choices)]
-      }
-      selected_levels <- intersect(selected_levels, level_choices)
-      if (!is.null(current_reference) && nzchar(current_reference) && current_reference %in% level_choices && !current_reference %in% selected_levels) {
-        selected_levels <- c(current_reference, selected_levels)
-      }
-      if (length(selected_levels) == 0) selected_levels <- head(level_choices, 2)
-      if (length(selected_levels) < 2 && length(level_choices) >= 2) {
-        if (!is.null(current_reference) && nzchar(current_reference) && current_reference %in% level_choices) {
-          selected_levels <- unique(c(current_reference, head(setdiff(level_choices, current_reference), 1)))
-        } else {
-          selected_levels <- head(level_choices, 2)
-        }
-      }
-
-      updateSelectizeInput(session, "group_levels",
-                           choices = level_choices,
-                           selected = selected_levels,
-                           server = TRUE)
-
-      reference_level <- input$reference_level
-      if (is.null(reference_level) || !reference_level %in% selected_levels) {
-        reference_level <- if (length(selected_levels) > 0) selected_levels[1] else NULL
-      }
-      updateSelectInput(session, "reference_level", choices = selected_levels, selected = reference_level)
-
-      covariate_choices <- setdiff(colnames(meta_df), c("SampleID", primary_var, secondary_var))
-      selected_covariates <- input$fix_covariates
-      if (is.null(selected_covariates)) {
-        selected_covariates <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "fix_covariates",
-        choices = covariate_choices,
-        selected = intersect(selected_covariates, covariate_choices),
-        server = TRUE
-      )
-
-      interaction_base_var <- if (is.null(secondary_var)) primary_var else secondary_var
-      interaction_choices <- build_interaction_choices(interaction_base_var, selected_covariates)
-      selected_interactions <- input$fix_interactions
-      if (is.null(selected_interactions)) {
-        selected_interactions <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "fix_interactions",
-        choices = interaction_choices,
-        selected = intersect(selected_interactions, interaction_choices),
-        server = TRUE
-      )
-
-      random_choices <- setdiff(colnames(meta_df), "SampleID")
-      selected_random <- input$random_effects
-      if (is.null(selected_random)) {
-        selected_random <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "random_effects",
-        choices = random_choices,
-        selected = intersect(selected_random, random_choices),
-        server = TRUE
-      )
-    }, ignoreNULL = FALSE)
-
-    observeEvent(input$group_levels, {
-      selected_levels <- input$group_levels
-      if (is.null(selected_levels)) selected_levels <- character(0)
-      selected_levels <- selected_levels[nzchar(selected_levels)]
-      reference_level <- input$reference_level
-      if (is.null(reference_level) || !reference_level %in% selected_levels) {
-        reference_level <- if (length(selected_levels) > 0) selected_levels[1] else NULL
-      }
-      updateSelectInput(session, "reference_level", choices = selected_levels, selected = reference_level)
-    }, ignoreInit = TRUE)
-    
-    observeEvent(list(input$secondary_var, input$fix_covariates, input$use_subgroup), {
-      interaction_base_var <- if (is.null(secondary_var_resolved())) group_var_resolved() else secondary_var_resolved()
-      interaction_choices <- build_interaction_choices(interaction_base_var, input$fix_covariates)
-      selected_interactions <- input$fix_interactions
-      if (is.null(selected_interactions)) {
-        selected_interactions <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "fix_interactions",
-        choices = interaction_choices,
-        selected = intersect(selected_interactions, interaction_choices),
-        server = TRUE
-      )
-    }, ignoreNULL = FALSE)
+    observe({
+      primary <- group_var_resolved()
+      secondary <- secondary_var_resolved()
+      group_var <- if (is.null(secondary)) primary else secondary
+      choices <- build_interaction_choices(group_var, input$fix_covariates)
+      updateSelectizeInput(session, "fix_interactions", choices = choices,
+                           selected = intersect(isolate(input$fix_interactions), choices), server = TRUE)
+    })
 
     group_selection_info <- reactive({
-      req(ps_obj(), input$group_var)
-      ps <- ps_obj()
-      meta_df <- as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
-      primary_var <- group_var_resolved()
-      secondary_var <- secondary_var_resolved()
-      validate(
-        need(primary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$group_var, "' not found in sample_data."))
-      )
       if (continuous_primary()) {
-        values <- meta_df[[primary_var]]
-        return(list(primary_var = primary_var, group_var = primary_var, using_secondary = FALSE,
-                    selected_levels = character(), selected_ids = rownames(meta_df)[is.finite(values)],
+        primary <- group_var_resolved()
+        meta <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
+        values <- meta[[primary]]
+        return(list(primary_var = primary, group_var = primary, using_secondary = FALSE,
+                    selected_levels = character(), selected_ids = rownames(meta)[is.finite(values)],
                     counts_by_level = numeric()))
       }
 
-      selected_levels <- input$group_levels
-      if (is.null(selected_levels)) {
-        selected_levels <- character(0)
-      }
-      selected_levels <- selected_levels[nzchar(selected_levels)]
-
-      primary_values <- as.character(meta_df[[primary_var]])
-      if (is.null(secondary_var)) {
-        group_values <- primary_values
-      } else {
-        validate(need(secondary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$secondary_var, "' not found in sample_data.")))
-        group_values <- as.character(meta_df[[secondary_var]])
-      }
-      sample_ids <- rownames(meta_df)
-      selected_ids <- if (is.null(secondary_var)) {
-        sample_ids[group_values %in% selected_levels]
-      } else {
-        if (!is.null(input$primary_level) && identical(as.character(input$primary_level), "All")) {
-          sample_ids[!is.na(primary_values) & (group_values %in% selected_levels)]
-        } else {
-          sample_ids[(primary_values == input$primary_level) & (group_values %in% selected_levels)]
-        }
-      }
-
-      counts_by_level <- vapply(selected_levels, function(lvl) {
-        if (is.null(secondary_var)) {
-          sum(group_values == lvl, na.rm = TRUE)
-        } else {
-          if (!is.null(input$primary_level) && identical(as.character(input$primary_level), "All")) {
-            sum(!is.na(primary_values) & (group_values == lvl), na.rm = TRUE)
-          } else {
-            sum((primary_values == input$primary_level) & (group_values == lvl), na.rm = TRUE)
-          }
-        }
-      }, numeric(1))
-
-      list(
-        primary_var = primary_var,
-        primary_level = input$primary_level,
-        group_var = if (is.null(secondary_var)) primary_var else secondary_var,
-        using_secondary = !is.null(secondary_var),
-        selected_levels = selected_levels,
-        selected_ids = selected_ids,
-        counts_by_level = counts_by_level
-      )
+      groups$selection()
     })
 
     output$group_sample_counts <- renderText({
@@ -813,15 +543,17 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     current_analysis_settings <- reactive({
       req(ps_obj())
+      use_subgroup <- subgroup_active()
+      continuous <- continuous_primary()
       list(
         data = phyloseq_signature(ps_obj()),
         group_var = input$group_var,
-        continuous = continuous_primary(),
-        use_subgroup = isTRUE(input$use_subgroup),
-        primary_level = input$primary_level,
-        secondary_var = input$secondary_var,
-        group_levels = as.character(input$group_levels),
-        reference_level = input$reference_level,
+        continuous = continuous,
+        use_subgroup = use_subgroup,
+        primary_level = if (use_subgroup) input$primary_level,
+        secondary_var = if (use_subgroup) input$secondary_var,
+        group_levels = if (!continuous) as.character(input$group_levels),
+        reference_level = if (!continuous) input$reference_level,
         tax_level = input$tax_level,
         prevalence_filter_pct = as.numeric(input$prevalence_filter_pct),
         fix_covariates = as.character(input$fix_covariates),
@@ -881,7 +613,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
              "MaAsLin2 package is not installed. Please install 'Maaslin2' first.")
       )
 
-      current_group_var <- if (is.null(secondary_var_resolved())) group_var_resolved() else secondary_var_resolved()
+      current_group_var <- group_selection_info()$group_var
       maaslin2_running(TRUE)
 
       update_run_button(TRUE)
@@ -1289,8 +1021,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         ggplot2::geom_tile(colour = "white") +
         ggplot2::geom_text(data = marked, label = "*", colour = "black",
                           size = 5 * font_size / 11, vjust = 0.8) +
-        ggplot2::scale_fill_gradient2(low = "#2166ac", mid = "white", high = "#b2182b",
-                                      midpoint = 0, na.value = "grey75", name = "Model coefficient") +
+        differential_heatmap_fill("Model coefficient") +
         ggplot2::scale_x_continuous(breaks = seq_along(view$terms), labels = view$terms) +
         ggplot2::scale_y_continuous(breaks = seq_along(view$taxa), labels = view$taxa) +
         ggplot2::labs(x = "Model term / level", y = NULL,
@@ -1298,10 +1029,11 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
                         sprintf("* q ≤ %g | Selected group reference: %s", view$q, input$reference_level),
                       caption = "Gray indicates an unavailable estimate.") +
         ggplot2::theme_minimal(base_size = font_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(font_size, 11) +
         ggplot2::theme(panel.grid = ggplot2::element_blank(),
                        axis.text.x = ggplot2::element_text(angle = 45, hjust = 1),
-                       legend.position = "bottom")
+                       legend.position = "right")
     })
 
     association_dimensions <- reactive({
@@ -1350,7 +1082,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
     )
 
-    output$model_formula_preview <- renderText({
+    output$model_formula_preview <- renderUI({
       req(input$group_var)
       group_var <- group_selection_info()$group_var
       covariates <- input$fix_covariates
@@ -1373,20 +1105,15 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       random_effects <- random_effects[nzchar(random_effects)]
       random_effects <- unique(setdiff(random_effects, "SampleID"))
       fixed_effects <- unique(c(group_var, covariates))
-      preview <- paste0("Applied fixed_effects: ", paste(fixed_effects, collapse = " + "))
-      if (length(interaction_terms) > 0) {
-        preview <- paste0(
-          preview,
-          "\nSelected interactions (expanded into derived metadata columns at run time): ",
-          paste(interaction_terms, collapse = ", ")
-        )
-      }
-      preview <- paste0(
-        preview,
-        "\nApplied random_effects: ",
-        if (length(random_effects) > 0) paste(random_effects, collapse = " + ") else "NULL"
-      )
-      preview
+      model_formula_box(c(
+        paste0("Applied fixed_effects: ", paste(fixed_effects, collapse = " + ")),
+        if (length(interaction_terms) > 0) {
+          paste0("Selected interactions (expanded into derived metadata columns at run time): ",
+                 paste(interaction_terms, collapse = ", "))
+        },
+        paste0("Applied random_effects: ",
+               if (length(random_effects) > 0) paste(random_effects, collapse = " + ") else "NULL")
+      ))
     })
 
     round_numeric_columns <- function(df, digits = 2, exclude_cols = c("pval", "qval", "p_val", "q_val")) {
@@ -1554,6 +1281,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       plot + ggplot2::labs(x = detail$variable,
                            y = if (identical(detail$method, "ZINB")) "Read count" else "Log-transformed relative abundance") +
         ggplot2::theme_minimal(base_size = input$base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(input$base_size, 11) +
         ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
                        panel.grid.major.x = ggplot2::element_blank(),
@@ -1747,13 +1475,12 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
              subtitle = if (continuous) paste("Continuous predictor:", group_var_resolved()) else
                paste0("Positive log2FC = increased in ", target_label, " (vs ", input$reference_level, ")")) +
         theme_minimal(base_size = input$base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(input$base_size, 11) +
         theme(
           plot.title = element_text(size = 16, face = "bold"),
           plot.subtitle = element_text(size = 12),
-          axis.title = element_text(size = 14),
-          legend.title = element_text(size = 13),
-          legend.text = element_text(size = 12)
+          axis.title = element_text(size = 14)
         )
 
       if (!continuous && "contrast" %in% colnames(plot_df)) {
@@ -1841,6 +1568,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
              y = if (continuous) paste("Coefficient per unit of", group_var_resolved()) else expression("log"[2]*"FC"),
              fill = "Direction") +
         theme_bw(base_size = input$base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(input$base_size, 11) +
         theme(
           plot.title = element_text(size = input$base_size + 3, face = "bold"),
@@ -1933,8 +1661,8 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
     output$maaslin2_legend_box <- renderUI({
       req_plot_legend_tab(session, "MaAsLin2")
       req(input$plot_width)
-      active_tab <- if (is.null(input$maaslin2_active_tab) || !nzchar(input$maaslin2_active_tab)) "Volcano plot" else input$maaslin2_active_tab
-      if (active_tab %in% c("Table", "Association Heatmap")) {
+      active_tab <- if (is.null(input$maaslin2_active_tab) || !nzchar(input$maaslin2_active_tab)) "Summary Plot" else input$maaslin2_active_tab
+      if (active_tab %in% c("Table", "Summary Plot")) {
         return(NULL)
       }
       box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 900 else input$plot_width
@@ -1976,13 +1704,13 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
     maaslin2_figure_legend <- function() {
       req(display_maaslin2_res())
       req(input$tax_level)
-      active_tab <- if (is.null(input$maaslin2_active_tab) || !nzchar(input$maaslin2_active_tab)) "Volcano plot" else input$maaslin2_active_tab
+      active_tab <- if (is.null(input$maaslin2_active_tab) || !nzchar(input$maaslin2_active_tab)) "Summary Plot" else input$maaslin2_active_tab
       y_metric_label <- if (identical(input$volcano_y_axis, "q_val")) {
         "FDR-adjusted p-value (q-value)"
       } else {
         "raw p-value"
       }
-      legend_title <- if (identical(active_tab, "Association Heatmap")) {
+      legend_title <- if (identical(active_tab, "Summary Plot")) {
         "MaAsLin2 association heatmap"
       } else if (identical(active_tab, "Bar plot")) {
         "MaAsLin2 differential taxa bar plot"
@@ -1991,7 +1719,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       } else {
         "MaAsLin2 volcano plot"
       }
-      legend_body <- if (identical(active_tab, "Association Heatmap")) {
+      legend_body <- if (identical(active_tab, "Summary Plot")) {
         sprintf(
           "Cell colors show model coefficients. Red is positive, blue is negative, and gray indicates an unavailable estimate. An asterisk (*) marks a coefficient with q ≤ %g.",
           association_cells()$q

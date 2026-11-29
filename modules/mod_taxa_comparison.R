@@ -136,8 +136,13 @@ mod_taxa_comparison_ui <- function(id) {
           numericInput(ns("facet_nrow"), "Facet Rows (nrow)", value = 0, min = 0, step = 1),
           tags$small("Use 0 to keep automatic value for each field.")
         ),
-        numericInput(ns("plot_width"), "Plot Width (px)", value = 400, min = 300, step = 50),
-        numericInput(ns("plot_height"), "Plot Height (px)", value = 500, min = 300, step = 50),
+        selectInput(ns("plot_size_mode"), "Plot Size",
+                    choices = c("Auto" = "auto", "Manual" = "manual"), selected = "auto"),
+        conditionalPanel(
+          "input.plot_size_mode === 'manual'", ns = ns,
+          numericInput(ns("plot_width"), "Plot Width (px)", value = 400, min = 300, step = 50),
+          numericInput(ns("plot_height"), "Plot Height (px)", value = 500, min = 300, step = 50)
+        ),
         numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
         numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
         selectInput(ns("x_label_angle"), "X-Axis Label Angle",
@@ -217,7 +222,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       requested
     }
 
-    size_update_in_progress <- reactiveVal(FALSE)
     taxa_selected_memory <- reactiveVal(character(0))
 
     compute_taxa_comparison_auto_dims <- function(n_facet_cols, n_bars_per_facet, n_facet_rows) {
@@ -272,26 +276,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         n_facet_cols = max(1L, as.integer(max(layout_df$COL, na.rm = TRUE))),
         n_facet_rows = max(1L, as.integer(max(layout_df$ROW, na.rm = TRUE)))
       )
-    }
-
-    maybe_auto_adjust_taxa_plot_size <- function(width, height, force = FALSE) {
-      if (size_update_in_progress()) {
-        return()
-      }
-      current_width <- suppressWarnings(as.numeric(input$plot_width))
-      current_height <- suppressWarnings(as.numeric(input$plot_height))
-      if (!isTRUE(force) &&
-          is.finite(current_width) && is.finite(current_height) &&
-          as.integer(current_width) == as.integer(width) &&
-          as.integer(current_height) == as.integer(height)) {
-        return()
-      }
-      size_update_in_progress(TRUE)
-      updateNumericInput(session, "plot_width", value = width)
-      updateNumericInput(session, "plot_height", value = height)
-      session$onFlushed(function() {
-        size_update_in_progress(FALSE)
-      }, once = TRUE)
     }
 
     apply_disambiguated_taxrank <- function(ps, tax_level) {
@@ -756,12 +740,12 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       df_sub
     })
 
-    observeEvent(taxa_plot_data(), {
-      req(taxa_plot_data())
-      df <- taxa_plot_data()
-      if (nrow(df) == 0) {
-        return()
+    plot_dimensions <- reactive({
+      if (identical(input$plot_size_mode, "manual")) {
+        return(list(width = req(input$plot_width), height = req(input$plot_height)))
       }
+      df <- tryCatch(taxa_plot_data(), shiny.silent.error = function(e) NULL)
+      if (is.null(df) || nrow(df) == 0L) return(list(width = 400, height = 500))
       n_bars_per_facet <- dplyr::n_distinct(df$Group)
       is_secondary <- !is.null(input$secondary_group_var) && input$secondary_group_var != "none"
       n_taxa <- dplyr::n_distinct(df$Taxa)
@@ -769,30 +753,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       measured_layout <- measure_facet_layout(df, is_secondary, manual_layout$ncol, manual_layout$nrow)
       n_facet_cols <- measured_layout$n_facet_cols
       n_facet_rows <- measured_layout$n_facet_rows
-      dims <- compute_taxa_comparison_auto_dims(n_facet_cols, n_bars_per_facet, n_facet_rows)
-      maybe_auto_adjust_taxa_plot_size(dims$width, dims$height)
-    }, ignoreInit = FALSE)
-
-    observeEvent(
-      list(input$taxa_selected, input$group_var, input$secondary_group_var, input$manual_facet_layout, input$facet_ncol, input$facet_nrow),
-      {
-        req(taxa_plot_data())
-        df <- taxa_plot_data()
-        if (nrow(df) == 0) {
-          return()
-        }
-        n_bars_per_facet <- dplyr::n_distinct(df$Group)
-        is_secondary <- !is.null(input$secondary_group_var) && input$secondary_group_var != "none"
-        n_taxa <- dplyr::n_distinct(df$Taxa)
-        manual_layout <- get_manual_facet_layout(is_secondary, n_taxa)
-        measured_layout <- measure_facet_layout(df, is_secondary, manual_layout$ncol, manual_layout$nrow)
-        n_facet_cols <- measured_layout$n_facet_cols
-        n_facet_rows <- measured_layout$n_facet_rows
-        dims <- compute_taxa_comparison_auto_dims(n_facet_cols, n_bars_per_facet, n_facet_rows)
-        maybe_auto_adjust_taxa_plot_size(dims$width, dims$height, force = TRUE)
-      },
-      ignoreInit = TRUE
-    )
+      compute_taxa_comparison_auto_dims(n_facet_cols, n_bars_per_facet, n_facet_rows)
+    })
     
     taxa_plot_outliers <- function(values) {
       if (length(values) < 5L) return(rep(FALSE, length(values)))
@@ -917,9 +879,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         if (is_secondary) {
           facet_group_cols <- c(facet_group_cols, "PrimaryGroup")
         }
-        # facet_grid(..., scales = "free_y") shares y-scale by row when secondary grouping is used.
-        # Use row-level minima so bar baselines align with the actual shared y-scale domain.
-        scale_group_cols <- if (is_secondary) c("PrimaryGroup") else c("Taxa")
+        scale_group_cols <- facet_group_cols
         summary_group_cols <- c(facet_group_cols, "Group")
         summary_df <- df %>%
           dplyr::group_by(dplyr::across(dplyr::all_of(summary_group_cols))) %>%
@@ -1035,9 +995,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       }
 
-      if (is_secondary && plot_type == "violin") {
+      if (is_secondary && !use_continuous_x) {
         p <- p + ggplot2::facet_wrap(
-          ggplot2::vars(PrimaryGroup, Taxa), scales = "free_y", ncol = dplyr::n_distinct(df$Taxa)
+          ggplot2::vars(PrimaryGroup, Taxa), scales = "free", ncol = dplyr::n_distinct(df$Taxa)
         )
       } else if (is_secondary) {
         p <- p + ggplot2::facet_grid(PrimaryGroup + SecondaryGroup ~ Taxa, scales = "free_y")
@@ -1072,6 +1032,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           trend_df$TrendX <- as.numeric(factor(trend_df$Group, levels = group_levels))
         }
         trend_df <- trend_df[is.finite(trend_df$TrendX) & is.finite(trend_df[[y_plot_col]]), , drop = FALSE]
+        trend_df$PlotX <- trend_df$TrendX
+        if (is_secondary && !use_continuous_x) {
+          trend_df <- trend_df %>%
+            dplyr::group_by(PrimaryGroup, Taxa) %>%
+            dplyr::mutate(PlotX = match(
+              as.character(Group), intersect(group_levels, as.character(Group[!.plot_outlier]))
+            )) %>%
+            dplyr::ungroup()
+        }
         if (nrow(trend_df) >= 3) {
           trend_method <- input$trend_line_method
           if (is.null(trend_method) || !trend_method %in% c("spearman", "pearson")) {
@@ -1080,7 +1049,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           smooth_method <- if (identical(trend_method, "spearman")) "loess" else "lm"
           p <- p + ggplot2::geom_smooth(
             data = trend_df[!trend_df$.plot_outlier, , drop = FALSE],
-            mapping = ggplot2::aes(x = TrendX, y = .data[[y_plot_col]], group = 1),
+            mapping = ggplot2::aes(x = PlotX, y = .data[[y_plot_col]], group = 1),
             inherit.aes = FALSE,
             method = smooth_method,
             se = TRUE,
@@ -1116,9 +1085,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             if (!is.finite(p_val)) next
             trend_p_vals[facet_i] <- p_val
 
-            x_min <- suppressWarnings(min(x_vals[ok], na.rm = TRUE))
-            x_max <- suppressWarnings(max(x_vals[ok], na.rm = TRUE))
             displayed <- ok & !sub_data$.plot_outlier
+            x_min <- suppressWarnings(min(sub_data$PlotX[displayed], na.rm = TRUE))
+            x_max <- suppressWarnings(max(sub_data$PlotX[displayed], na.rm = TRUE))
             y_min <- suppressWarnings(min(y_vals[displayed], na.rm = TRUE))
             y_max <- suppressWarnings(max(y_vals[displayed], na.rm = TRUE))
             if (!is.finite(x_min) || !is.finite(x_max)) next
@@ -1327,13 +1296,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
 
           y_range <- range(sub_data[[y_plot_col]][!sub_data$.plot_outlier], finite = TRUE)
           if (!all(is.finite(y_range))) next
-          y_span <- diff(y_range)
-          if (y_span == 0) {
-            if (!any(sub_data$.plot_outlier)) next
-            y_span <- max(0.1, 0.1 * abs(y_range[2L]))
-          }
-          base_gap <- if (sig_as_marks) 0.12 else 0.20
-          step_mult <- if (sig_as_marks) 0.08 else 0.12
+          if (diff(y_range) == 0 && !any(sub_data$.plot_outlier)) next
 
           ann_df <- data.frame(
             group1 = vapply(all_comps[valid_idx], `[[`, character(1), 1),
@@ -1343,9 +1306,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           )
           ann_df$p.signif <- vapply(ann_df$p.adj, signif_mark, character(1))
           ann_df$p.format <- vapply(ann_df$p.adj, format_p_value, character(1))
-          ann_df$observed_top <- y_range[2L]
-          ann_df$y.position <- y_range[2L] +
-            y_span * (base_gap + step_mult * (seq_len(nrow(ann_df)) - 1))
           for (fv in facet_vars) {
             ann_df[[fv]] <- sub_data[[fv]][1]
           }
@@ -1357,20 +1317,28 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         annotation_rows <- annotation_rows[seq_len(row_idx)]
         if (length(annotation_rows) > 0) {
           annotation_df <- do.call(rbind, annotation_rows)
-          if (plot_type == "violin") {
-            # Untrimmed violin tails can extend beyond the highest observed value.
-            built <- ggplot2::ggplot_build(p)
-            violin <- built$data[[1L]]
-            if (nrow(violin) > 0L) {
-              violin_tops <- tapply(violin$y, violin$PANEL, max, na.rm = TRUE)
-              panels <- built$layout$layout
-              panels$violin_top <- unname(violin_tops[as.character(panels$PANEL)])
-              annotation_df <- dplyr::left_join(
-                annotation_df, panels[, c(facet_vars, "violin_top"), drop = FALSE], by = facet_vars
-              )
-              annotation_df$y.position <- annotation_df$y.position +
-                pmax(0, annotation_df$violin_top - annotation_df$observed_top, na.rm = TRUE)
+          # Measure the data layers before brackets expand the y-axis.
+          built <- ggplot2::ggplot_build(p)
+          panels <- built$layout$layout
+          annotation_df$y.position <- NA_real_
+          base_gap <- if (sig_as_marks) 0.12 else 0.20
+          step_gap <- if (sig_as_marks) 0.08 else 0.12
+          for (i in seq_len(nrow(panels))) {
+            in_panel <- rep(TRUE, nrow(annotation_df))
+            for (fv in facet_vars) {
+              in_panel <- in_panel & as.character(annotation_df[[fv]]) == as.character(panels[[fv]][i])
             }
+            if (!any(in_panel)) next
+
+            upper <- unlist(lapply(built$data, function(layer) {
+              y_cols <- intersect(c("y", "ymax", "yend"), names(layer))
+              unlist(layer[layer$PANEL == panels$PANEL[i], y_cols, drop = FALSE], use.names = FALSE)
+            }), use.names = FALSE)
+            y_range <- built$layout$panel_params[[i]]$y.range
+            upper <- upper[is.finite(upper)]
+            panel_top <- if (length(upper)) max(upper) else y_range[2L]
+            annotation_df$y.position[in_panel] <- panel_top +
+              diff(y_range) * (base_gap + step_gap * (seq_len(sum(in_panel)) - 1L))
           }
           p <- p + ggpubr::stat_pvalue_manual(
             annotation_df,
@@ -1409,8 +1377,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       plot <- taxa_plot_reactive()
       comparison_plot_ready(TRUE)
       plot
-    }, height = function() { req(input$plot_height); input$plot_height },
-       width = function() { req(input$plot_width); input$plot_width })
+    }, height = function() plot_dimensions()$height,
+       width = function() plot_dimensions()$width)
 
     output$comparison_status <- renderText({
       req(taxa_plot_data(), input$group_var, input$stat_method)
@@ -1492,8 +1460,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     output$comparison_status_box <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 400 else input$plot_width
+      box_width <- plot_dimensions()$width
       tags$div(
         class = "app-result-card app-status-card",
         style = paste(sprintf("width: %spx;", box_width), "max-width: 100%; box-sizing: border-box;"),
@@ -1504,8 +1471,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     output$download_taxa_plot <- downloadHandler(
       filename = function() { paste0("taxa_plot_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".png") },
       content = function(file) {
+        dimensions <- plot_dimensions()
         ggplot2::ggsave(file, plot = taxa_plot_reactive(), device = "png",
-                        width = input$plot_width/100, height = input$plot_height/100,
+                        width = dimensions$width / 100, height = dimensions$height / 100,
                         dpi = 300)
       }
     )
@@ -1569,8 +1537,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
 
     output$taxa_legend_box <- renderUI({
       req_plot_legend_tab(session, "Taxa Comparison")
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 400 else input$plot_width
+      box_width <- plot_dimensions()$width
       tags$div(
         style = sprintf("width: %spx;", box_width),
         tags$div(
@@ -1582,8 +1549,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     outputOptions(output, "taxa_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$taxa_status_separator <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 400 else input$plot_width
+      box_width <- plot_dimensions()$width
       tags$hr(
         style = paste(
           sprintf("width: %spx;", box_width),

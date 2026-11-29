@@ -10,6 +10,7 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 ### 2.1 Primary grouping variable
 - Defines the metadata variable used for group-aware association summaries.
 - All primary levels are included. In Individual Samples, each primary level defines a panel.
+- Choose `All Metadata Variables` to test each selected variable separately against each taxon. All eligible variables start selected in `Metadata Variables`. `SampleID` is excluded.
 
 ### 2.2 Secondary grouping variable
 - Choose `None` to use the primary variable alone. In Individual Samples, a secondary variable divides each primary panel into labeled subpanels.
@@ -51,6 +52,8 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 
 ### 2.8 Display Options
 - `Plot Size` defaults to `Auto`. Choose `Manual` to set the width and height, and use `Base Font Size` to adjust text.
+- `Swap X and Y Axes` puts taxa in columns and row names on the right. Group labels and sample dendrograms move to the side. The plot and PNG follow the selected orientation. The matrix TSV lists taxa as rows.
+- In dense sample views with swapped axes, `Auto` may space out sample IDs while displaying every sample row.
 
 ## 3. Result Interpretation
 
@@ -73,6 +76,12 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 ### 3.4 Dendrograms
 - Row/column dendrograms cluster similar association profiles.
 - Clustering is descriptive and depends on the selected values and scale.
+
+### 3.5 All Metadata Variables
+
+- `Cell Color` defaults to `Effect direction and size`. Abundance uses correlation coefficients and prevalence uses log odds ratios. In the effect view, gray cells include overall tests of variables with three or more levels.
+- An asterisk marks a cell at or below the FDR cutoff. FDR is recalculated across the selected variables and tested taxa whenever the variable selection changes.
+- Click a cell for the test, q-value, effect, or level summaries. Use `FDR-adjusted significance` to color cells by `−log10(q-value)`, the value also reported in the matrix TSV.
 
 ## 4. Practical Presets
 

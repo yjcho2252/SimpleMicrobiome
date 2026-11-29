@@ -40,29 +40,7 @@ mod_ancom_ui <- function(id) {
         h4(icon("vial-circle-check"), "ANCOM-BC2"),
         hr(),
 
-        selectInput(ns("group_var"), "1. Primary Explanatory Variable", choices = NULL),
-
-        checkboxInput(ns("use_subgroup"), "Select Subgroup of Primary Explanatory Variable", value = FALSE),
-
-        conditionalPanel(
-          condition = "input.use_subgroup",
-          ns = ns,
-          selectInput(ns("primary_level"), "Primary Explanatory Level to Include", choices = NULL),
-          selectInput(ns("secondary_var"), "Secondary Grouping Variable", choices = NULL)
-        ),
-
-        selectizeInput(
-          ns("group_levels"),
-          "2. Explanatory Variable Levels to Compare",
-          choices = NULL,
-          multiple = TRUE,
-          options = list(
-            placeholder = "Select two or more groups to compare",
-            plugins = list("remove_button")
-          )
-        ),
-
-        selectInput(ns("reference_level"), "3. Reference Level", choices = NULL),
+        differential_group_selectors_ui(ns),
 
         selectInput(ns("tax_level"), "4. Taxonomic Level",
                     choices = c("ASV", "Genus", "Species", "Strain"), selected = "Genus"),
@@ -119,7 +97,7 @@ mod_ancom_ui <- function(id) {
             "10. Enable Ordered Trend Test",
             value = FALSE
           ),
-          verbatimTextOutput(ns("formula_preview"))
+          uiOutput(ns("formula_preview"))
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
@@ -165,6 +143,10 @@ mod_ancom_ui <- function(id) {
           style = "max-width: 100%;",
           tabsetPanel(
             id = ns("ancom_active_tab"),
+            selected = "Summary Plot",
+            tabPanel("Summary Plot",
+                     downloadButton(ns("download_contrast_heatmap"), "Download heatmap (PNG)"),
+                     plotOutput(ns("ancom_contrast_heatmap"), height = "auto")),
             tabPanel("Volcano plot",
                      downloadButton(ns("download_volcano"), "Download plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
@@ -180,9 +162,6 @@ mod_ancom_ui <- function(id) {
             tabPanel("Forest plot",
                      downloadButton(ns("download_forest"), "Download plot (PNG)"),
                      plotOutput(ns("ancom_forest"), height = "auto")),
-            tabPanel("Contrast heatmap",
-                     downloadButton(ns("download_contrast_heatmap"), "Download plot (PNG)"),
-                     plotOutput(ns("ancom_contrast_heatmap"), height = "auto")),
             tabPanel("Table",
                      downloadButton(ns("download_ancom_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
@@ -206,7 +185,6 @@ mod_ancom_ui <- function(id) {
 ## Server
 mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
   moduleServer(id, function(input, output, session) {
-    output$run_prompt <- analysis_run_prompt("Run ANCOM-BC2")
     supported_taxonomic_ranks <- c("Genus", "Species", "Strain")
 
     observeEvent(ps_obj(), {
@@ -306,29 +284,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
       resolve_meta_colname(input$group_var, colnames(meta_df))
     })
-    secondary_var_resolved <- reactive({
-      req(ps_obj())
-      if (!isTRUE(input$use_subgroup)) {
-        return(NULL)
-      }
-      req(input$secondary_var)
-      if (identical(input$secondary_var, "None")) {
-        return(NULL)
-      }
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      resolve_meta_colname(input$secondary_var, colnames(meta_df))
-    })
-
-    observeEvent(input$use_subgroup, {
-      if (!isTRUE(input$use_subgroup)) {
-        if (!is.null(input$primary_level) && !identical(as.character(input$primary_level), "All")) {
-          updateSelectInput(session, "primary_level", selected = "All")
-        }
-        if (!is.null(input$secondary_var) && !identical(input$secondary_var, "None")) {
-          updateSelectInput(session, "secondary_var", selected = "None")
-        }
-      }
-    }, ignoreInit = TRUE)
+    groups <- register_differential_group_selectors(input, output, session, ps_obj, primary = group_var_resolved)
+    output$run_prompt <- analysis_run_prompt("Run ANCOM-BC2", note = groups$run_note)
+    secondary_var_resolved <- groups$secondary
+    group_selection_info <- groups$selection
     
     build_interaction_choices <- function(group_var, all_metadata_cols) {
       if (is.null(group_var) || !nzchar(group_var)) {
@@ -353,238 +312,24 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
     }
 
-    observeEvent(ps_obj(), {
-      req(ps_obj())
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      meta_cols <- colnames(meta_df)
-      candidate_groups <- setdiff(meta_cols, "SampleID")
-      group_choices <- candidate_groups[vapply(candidate_groups, function(col) {
-        level_values <- as.character(meta_df[[col]])
-        level_values <- level_values[!is.na(level_values) & nzchar(level_values)]
-        length(unique(level_values)) <= 10
-      }, logical(1))]
-      selected_group <- if (length(group_choices) > 0) group_choices[1] else NULL
+    observe({
+      primary <- group_var_resolved()
+      secondary <- secondary_var_resolved()
+      variables <- colnames(phyloseq::sample_data(ps_obj()))
+      covariate_choices <- setdiff(variables, c("SampleID", primary, secondary))
+      updateSelectizeInput(session, "fix_covariates", choices = covariate_choices,
+                           selected = intersect(isolate(input$fix_covariates), covariate_choices), server = TRUE)
+      updateSelectizeInput(session, "rand_covariates", choices = covariate_choices,
+                           selected = intersect(isolate(input$rand_covariates), covariate_choices), server = TRUE)
 
-      updateSelectInput(session, "group_var", choices = group_choices, selected = selected_group)
-    }, ignoreNULL = FALSE)
-
-    observeEvent(list(ps_obj(), input$group_var), {
-      req(ps_obj(), input$group_var)
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      primary_var <- group_var_resolved()
-      validate(
-        need(primary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$group_var, "' not found."))
-      )
-
-      level_choices <- sort(unique(as.character(meta_df[[primary_var]])))
-      level_choices <- level_choices[!is.na(level_choices) & nzchar(level_choices)]
-      level_choices <- c("All", level_choices)
-      selected_primary_level <- isolate(input$primary_level)
-      if (is.null(selected_primary_level) || !selected_primary_level %in% level_choices) {
-        selected_primary_level <- "All"
-      }
-      updateSelectInput(session, "primary_level", choices = level_choices, selected = selected_primary_level)
-
-      secondary_choices <- setdiff(colnames(meta_df), c("SampleID", primary_var))
-      selected_secondary <- isolate(input$secondary_var)
-      if (is.null(selected_secondary) || (!selected_secondary %in% c("None", secondary_choices))) {
-        selected_secondary <- "None"
-      }
-      updateSelectInput(
-        session,
-        "secondary_var",
-        choices = c("None" = "None", secondary_choices),
-        selected = selected_secondary
-      )
-    }, ignoreNULL = FALSE)
-
-    observeEvent(list(ps_obj(), input$group_var, input$primary_level, input$secondary_var), {
-      req(ps_obj(), input$group_var, input$primary_level, input$secondary_var)
-      meta_df <- as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE)
-      primary_var <- group_var_resolved()
-      secondary_var <- secondary_var_resolved()
-      validate(
-        need(primary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$group_var, "' not found."))
-      )
-      primary_values <- as.character(meta_df[[primary_var]])
-      if (is.null(secondary_var)) {
-        level_choices <- sort(unique(primary_values))
-        level_choices <- level_choices[!is.na(level_choices) & nzchar(level_choices)]
-      } else {
-        validate(
-          need(secondary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$secondary_var, "' not found."))
-        )
-        secondary_values <- as.character(meta_df[[secondary_var]])
-        if (!is.null(input$primary_level) && identical(as.character(input$primary_level), "All")) {
-          subset_idx <- !is.na(primary_values)
-        } else {
-          subset_idx <- !is.na(primary_values) & (primary_values == input$primary_level)
-        }
-        level_choices <- sort(unique(secondary_values[subset_idx]))
-        level_choices <- level_choices[!is.na(level_choices) & nzchar(level_choices)]
-      }
-
-      selected_levels <- isolate(input$group_levels)
-      if (is.null(selected_levels)) selected_levels <- character(0)
-      current_reference <- isolate(input$reference_level)
-      selected_levels <- intersect(selected_levels, level_choices)
-      if (!is.null(current_reference) && nzchar(current_reference) && current_reference %in% level_choices && !current_reference %in% selected_levels) {
-        selected_levels <- c(current_reference, selected_levels)
-      }
-      if (length(selected_levels) == 0) selected_levels <- head(level_choices, 2)
-      if (length(selected_levels) > 5) {
-        keep_levels <- head(level_choices, 5)
-        if (!is.null(current_reference) && nzchar(current_reference) && current_reference %in% selected_levels && !current_reference %in% keep_levels) {
-          keep_levels <- c(current_reference, head(setdiff(level_choices, current_reference), 4))
-        }
-        selected_levels <- intersect(selected_levels, keep_levels)
-        showNotification("You can select up to 5 group levels. Keeping up to 5 levels while preserving reference level when possible.", type = "warning")
-      }
-      if (length(selected_levels) < 2 && length(level_choices) >= 2) {
-        if (!is.null(current_reference) && nzchar(current_reference) && current_reference %in% level_choices) {
-          selected_levels <- unique(c(current_reference, head(setdiff(level_choices, current_reference), 1)))
-        } else {
-          selected_levels <- head(level_choices, 2)
-        }
-      }
-      updateSelectizeInput(session, "group_levels", choices = level_choices, selected = selected_levels, server = TRUE)
-
-      reference_level <- input$reference_level
-      if (is.null(reference_level) || !reference_level %in% selected_levels) {
-        reference_level <- if (length(selected_levels) > 0) selected_levels[1] else NULL
-      }
-      updateSelectInput(session, "reference_level", choices = selected_levels, selected = reference_level)
-
-      covariate_choices <- setdiff(colnames(meta_df), c("SampleID", primary_var, secondary_var))
-      selected_covariates <- input$fix_covariates
-      if (is.null(selected_covariates)) {
-        selected_covariates <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "fix_covariates",
-        choices = covariate_choices,
-        selected = intersect(selected_covariates, covariate_choices),
-        server = TRUE
-      )
-
-      selected_rand_covariates <- input$rand_covariates
-      if (is.null(selected_rand_covariates)) {
-        selected_rand_covariates <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "rand_covariates",
-        choices = covariate_choices,
-        selected = intersect(selected_rand_covariates, covariate_choices),
-        server = TRUE
-      )
-
-      interaction_base_var <- if (is.null(secondary_var)) primary_var else secondary_var
-      interaction_choices <- build_interaction_choices(interaction_base_var, colnames(meta_df))
-      selected_interactions <- input$fix_interactions
-      if (is.null(selected_interactions)) {
-        selected_interactions <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "fix_interactions",
-        choices = interaction_choices,
-        selected = intersect(selected_interactions, interaction_choices),
-        server = TRUE
-      )
-    }, ignoreNULL = FALSE)
-
-    observeEvent(input$group_levels, {
-      selected_levels <- input$group_levels
-      if (is.null(selected_levels)) selected_levels <- character(0)
-      selected_levels <- selected_levels[nzchar(selected_levels)]
-      reference_level <- input$reference_level
-      if (is.null(reference_level) || !reference_level %in% selected_levels) {
-        reference_level <- if (length(selected_levels) > 0) selected_levels[1] else NULL
-      }
-      updateSelectInput(session, "reference_level", choices = selected_levels, selected = reference_level)
-    }, ignoreInit = TRUE)
-    
-    observeEvent(list(input$secondary_var, input$fix_covariates), {
-      base_group_var <- if (identical(input$secondary_var, "None")) group_var_resolved() else secondary_var_resolved()
-      interaction_choices <- build_interaction_choices(
-        base_group_var,
-        colnames(as.data.frame(phyloseq::sample_data(ps_obj()), stringsAsFactors = FALSE))
-      )
-      selected_interactions <- input$fix_interactions
-      if (is.null(selected_interactions)) {
-        selected_interactions <- character(0)
-      }
-      updateSelectizeInput(
-        session,
-        "fix_interactions",
-        choices = interaction_choices,
-        selected = intersect(selected_interactions, interaction_choices),
-        server = TRUE
-      )
-    }, ignoreNULL = FALSE)
-
-    group_selection_info <- reactive({
-      req(ps_obj(), input$group_var, input$primary_level, input$secondary_var)
-      ps <- ps_obj()
-      meta_df <- as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
-      primary_var <- group_var_resolved()
-      secondary_var <- secondary_var_resolved()
-      validate(
-        need(primary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$group_var, "' not found in sample_data."))
-      )
-      selected_levels <- input$group_levels
-      if (is.null(selected_levels)) {
-        selected_levels <- character(0)
-      }
-      selected_levels <- selected_levels[nzchar(selected_levels)]
-
-      primary_values <- as.character(meta_df[[primary_var]])
-      if (is.null(secondary_var)) {
-        group_values <- primary_values
-      } else {
-        validate(
-          need(secondary_var %in% colnames(meta_df), paste0("ERROR: Metadata variable '", input$secondary_var, "' not found in sample_data."))
-        )
-        group_values <- as.character(meta_df[[secondary_var]])
-      }
-      sample_ids <- rownames(meta_df)
-      selected_ids <- if (is.null(secondary_var)) {
-        sample_ids[group_values %in% selected_levels]
-      } else {
-        if (!is.null(input$primary_level) && identical(as.character(input$primary_level), "All")) {
-          sample_ids[!is.na(primary_values) & (group_values %in% selected_levels)]
-        } else {
-          sample_ids[(primary_values == input$primary_level) & (group_values %in% selected_levels)]
-        }
-      }
-
-      counts_by_level <- vapply(selected_levels, function(lvl) {
-        if (is.null(secondary_var)) {
-          sum(group_values == lvl, na.rm = TRUE)
-        } else {
-          if (!is.null(input$primary_level) && identical(as.character(input$primary_level), "All")) {
-            sum(!is.na(primary_values) & (group_values == lvl), na.rm = TRUE)
-          } else {
-            sum((primary_values == input$primary_level) & (group_values == lvl), na.rm = TRUE)
-          }
-        }
-      }, numeric(1))
-
-      list(
-        primary_var = primary_var,
-        primary_level = input$primary_level,
-        group_var = if (is.null(secondary_var)) primary_var else secondary_var,
-        using_secondary = !is.null(secondary_var),
-        selected_levels = selected_levels,
-        selected_ids = selected_ids,
-        counts_by_level = counts_by_level
-      )
+      group_var <- if (is.null(secondary)) primary else secondary
+      choices <- build_interaction_choices(group_var, variables)
+      updateSelectizeInput(session, "fix_interactions", choices = choices,
+                           selected = intersect(isolate(input$fix_interactions), choices), server = TRUE)
     })
 
     output$group_sample_counts <- renderText({
-      req(ps_obj(), input$group_var, input$primary_level, input$secondary_var)
+      req(ps_obj(), input$group_var)
       info <- group_selection_info()
       counts <- taxa_counts()
 
@@ -617,13 +362,13 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
     })
 
     ps_filtered <- reactive({
-      req(ps_obj(), input$group_var, input$primary_level, input$secondary_var, input$group_levels, input$tax_level)
+      req(ps_obj(), input$group_var, input$tax_level)
 
       info <- group_selection_info()
       selected_levels <- info$selected_levels
 
       validate(
-        need(length(selected_levels) >= 2, "ERROR: Select at least two secondary group levels.")
+        need(length(selected_levels) >= 2, "ERROR: Select at least two group levels.")
       )
       validate(
         need(!is.null(input$reference_level) && input$reference_level %in% selected_levels,
@@ -702,12 +447,13 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     current_analysis_settings <- reactive({
       req(ps_obj())
+      use_subgroup <- groups$subgroup_active()
       list(
         data = phyloseq_signature(ps_obj()),
         group_var = input$group_var,
-        use_subgroup = isTRUE(input$use_subgroup),
-        primary_level = input$primary_level,
-        secondary_var = input$secondary_var,
+        use_subgroup = use_subgroup,
+        primary_level = if (use_subgroup) input$primary_level,
+        secondary_var = if (use_subgroup) input$secondary_var,
         group_levels = as.character(input$group_levels),
         reference_level = input$reference_level,
         tax_level = input$tax_level,
@@ -762,8 +508,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         ancom_running(FALSE)
         update_run_button(FALSE)
       }, add = TRUE)
-      req(ps_filtered(), input$secondary_var, input$reference_level)
-      current_group_var <- if (identical(input$secondary_var, "None")) group_var_resolved() else secondary_var_resolved()
+      req(ps_filtered(), input$reference_level)
+      current_group_var <- group_selection_info()$group_var
       ancom_running(TRUE)
 
       update_run_button(TRUE)
@@ -992,9 +738,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       result
     })
 
-    output$formula_preview <- renderText({
-      req(input$secondary_var)
-      group_var <- if (identical(input$secondary_var, "None")) group_var_resolved() else secondary_var_resolved()
+    output$formula_preview <- renderUI({
+      group_var <- group_selection_info()$group_var
       covariates <- input$fix_covariates
       if (is.null(covariates) || length(covariates) == 0) {
         covariates <- character(0)
@@ -1044,13 +789,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         "None"
       }
 
-      paste(
-        c(
-          paste0("Applied fix_formula: ", fix_formula_str),
-          paste0("Applied rand_formula: ", rand_formula_str)
-        ),
-        collapse = "\n"
-      )
+      model_formula_box(c(
+        paste0("Applied fix_formula: ", fix_formula_str),
+        paste0("Applied rand_formula: ", rand_formula_str)
+      ))
     })
 
     round_numeric_columns <- function(df, digits = 2, exclude_cols = c("p_val", "q_val")) {
@@ -1061,12 +803,12 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
     }
 
     ancom_processed <- reactive({
-      req(display_ancom_res(), input$secondary_var, input$reference_level)
+      req(display_ancom_res(), input$reference_level)
       ancom_obj <- display_ancom_res()
       res <- ancom_obj$res
-      current_group_var <- if (identical(input$secondary_var, "None")) group_var_resolved() else secondary_var_resolved()
-
-      selected_levels <- group_selection_info()$selected_levels
+      info <- group_selection_info()
+      current_group_var <- info$group_var
+      selected_levels <- info$selected_levels
       ref_level <- input$reference_level
       contrast_levels <- setdiff(selected_levels, ref_level)
 
@@ -1242,11 +984,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     output$download_ancom_table <- downloadHandler(
       filename = function() {
-        group_tag <- if (identical(input$secondary_var, "None")) {
-          gsub("[^A-Za-z0-9_]+", "_", input$group_var)
-        } else {
-          gsub("[^A-Za-z0-9_]+", "_", input$secondary_var)
-        }
+        group_tag <- gsub("[^A-Za-z0-9_]+", "_", group_selection_info()$group_var)
         ref_tag <- gsub("[^A-Za-z0-9_]+", "_", input$reference_level)
         paste0("ancombc2_table_", group_tag, "_ref_", ref_tag, "_", Sys.Date(), ".tsv")
       },
@@ -1348,6 +1086,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
                       subtitle = paste("Reference group", input$reference_level),
                       caption = "Up to 10 estimates per contrast. Lines show ±1 SE.") +
         ggplot2::theme_bw(base_size = req(input$base_size)) +
+        plot_legend_theme() +
           plot_axis_label_theme(req(input$base_size), 11)
     })
 
@@ -1369,16 +1108,14 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         ggplot2::geom_tile(colour = "white") +
         ggplot2::geom_text(data = res[res$diff & is.finite(res$lfc), , drop = FALSE],
                            label = "*", colour = "#202020", size = 4) +
-        ggplot2::scale_fill_gradient2(
-          low = "#3568A7", mid = "white", high = "#C64B3C",
-          limits = c(-limit, limit), na.value = "grey88"
-        ) +
-        ggplot2::labs(x = NULL, y = NULL, fill = "Adjusted log fold change\n(natural log)",
+        differential_heatmap_fill("Adjusted log fold change\n(natural log)", limits = c(-limit, limit)) +
+        ggplot2::labs(x = NULL, y = NULL,
                       subtitle = paste("Reference group", input$reference_level),
                       caption = "* ANCOM-BC2 differential call. Grey indicates an unavailable estimate.") +
         ggplot2::theme_bw(base_size = req(input$base_size)) +
+        plot_legend_theme() +
           plot_axis_label_theme(req(input$base_size), 11) +
-        ggplot2::theme(panel.grid = ggplot2::element_blank())
+        ggplot2::theme(panel.grid = ggplot2::element_blank(), legend.position = "right")
     })
 
     output$ancom_forest <- renderPlot(forest_plot_reactive(),
@@ -1582,13 +1319,12 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
              color = "Direction",
              subtitle = paste0("Positive log2FC = increased in ", target_label, " (vs ", input$reference_level, ")")) +
         theme_minimal(base_size = input$base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(input$base_size, 11) +
         theme(
           plot.title = element_text(size = 16, face = "bold"),
           plot.subtitle = element_text(size = 12),
-          axis.title = element_text(size = 14),
-          legend.title = element_text(size = 13),
-          legend.text = element_text(size = 12)
+          axis.title = element_text(size = 14)
         )
 
       if ("contrast" %in% colnames(plot_df)) {
@@ -1672,6 +1408,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
              y = expression("log"[2]*"FC"),
              fill = "Direction") +
         theme_bw(base_size = input$base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(input$base_size, 11) +
         theme(
           plot.title = element_text(size = input$base_size + 3, face = "bold"),
@@ -1738,11 +1475,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     output$download_volcano <- downloadHandler(
       filename = function() {
-        group_tag <- if (identical(input$secondary_var, "None")) {
-          gsub("[^A-Za-z0-9_]+", "_", input$group_var)
-        } else {
-          gsub("[^A-Za-z0-9_]+", "_", input$secondary_var)
-        }
+        group_tag <- gsub("[^A-Za-z0-9_]+", "_", group_selection_info()$group_var)
         ref_tag <- gsub("[^A-Za-z0-9_]+", "_", input$reference_level)
         paste0("ancombc2_volcano_", group_tag, "_ref_", ref_tag, ".png")
       },
@@ -1756,11 +1489,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     output$download_barplot <- downloadHandler(
       filename = function() {
-        group_tag <- if (identical(input$secondary_var, "None")) {
-          gsub("[^A-Za-z0-9_]+", "_", input$group_var)
-        } else {
-          gsub("[^A-Za-z0-9_]+", "_", input$secondary_var)
-        }
+        group_tag <- gsub("[^A-Za-z0-9_]+", "_", group_selection_info()$group_var)
         ref_tag <- gsub("[^A-Za-z0-9_]+", "_", input$reference_level)
         paste0("ancombc2_barplot_", group_tag, "_ref_", ref_tag, ".png")
       },
@@ -1775,7 +1504,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
     output$ancom_legend_box <- renderUI({
       req_plot_legend_tab(session, "ANCOM-BC2")
       req(input$plot_width)
-      active_tab <- if (is.null(input$ancom_active_tab) || !nzchar(input$ancom_active_tab)) "Volcano plot" else input$ancom_active_tab
+      active_tab <- if (is.null(input$ancom_active_tab) || !nzchar(input$ancom_active_tab)) "Summary Plot" else input$ancom_active_tab
       if (!active_tab %in% c("Volcano plot", "Bar plot")) {
         return(NULL)
       }
@@ -1818,7 +1547,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
     ancom_figure_legend <- function() {
       req(display_ancom_res())
       req(input$tax_level, input$reference_level)
-      active_tab <- if (is.null(input$ancom_active_tab) || !nzchar(input$ancom_active_tab)) "Volcano plot" else input$ancom_active_tab
+      active_tab <- if (is.null(input$ancom_active_tab) || !nzchar(input$ancom_active_tab)) "Summary Plot" else input$ancom_active_tab
       y_metric_label <- if (identical(input$volcano_y_axis, "q_val")) {
         "FDR-adjusted p-value (q-value)"
       } else {
@@ -1826,7 +1555,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
       legend_title <- if (identical(active_tab, "Forest plot")) {
         "ANCOM-BC2 forest plot"
-      } else if (identical(active_tab, "Contrast heatmap")) {
+      } else if (identical(active_tab, "Summary Plot")) {
         "ANCOM-BC2 contrast heatmap"
       } else if (identical(active_tab, "Bar plot")) {
         "ANCOM-BC2 differential taxa bar plot"
@@ -1837,7 +1566,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
       legend_body <- if (identical(active_tab, "Forest plot")) {
         "Points show adjusted log fold changes relative to the reference group. Lines extend one standard error on either side of each estimate. Teal marks taxa called differential by ANCOM-BC2."
-      } else if (identical(active_tab, "Contrast heatmap")) {
+      } else if (identical(active_tab, "Summary Plot")) {
         "Cell colors show adjusted log fold changes relative to the reference group. Red is positive, blue is negative, and gray indicates an unavailable estimate. An asterisk (*) marks a taxon called differential by ANCOM-BC2 for that contrast."
       } else if (identical(active_tab, "Bar plot")) {
         paste0(

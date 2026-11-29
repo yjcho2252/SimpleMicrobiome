@@ -1238,11 +1238,10 @@ mod_sparcc_server <- function(id, ps_obj) {
         ggplot2::scale_linewidth(name = "|Weight delta|", range = c(0.3, 2.1)) +
         ggplot2::scale_size(name = "Node degree", range = c(2.5, 7)) +
         ggplot2::theme_void() +
+        plot_legend_theme() +
         ggplot2::theme(
           panel.border = ggplot2::element_rect(color = "grey70", fill = NA, linewidth = 0.4),
-          plot.title = ggplot2::element_text(hjust = 0.5, face = "bold"),
-          legend.title = ggplot2::element_text(size = 9),
-          legend.text = ggplot2::element_text(size = 8)
+          plot.title = ggplot2::element_text(hjust = 0.5, face = "bold")
         ) +
         ggplot2::ggtitle(paste0(run_settings$tax_level, "-Level SparCC Differential Network (Two-Group Comparison)"))
     }
@@ -1489,14 +1488,13 @@ mod_sparcc_server <- function(id, ps_obj) {
         ggplot2::scale_linewidth(name = "Edge strength (|w|)", range = c(0.2, 1.6)) +
         ggplot2::scale_size(name = if (identical(size_var, "Abundance")) "Node size: Relative Abundance" else "Node size: Connectivity", range = c(2.4, 7.2)) +
         ggplot2::theme_void() +
+        plot_legend_theme() +
         ggplot2::theme(
           strip.text = ggplot2::element_text(face = "bold", size = 10, margin = ggplot2::margin(t = 4, b = 4)),
           strip.background = ggplot2::element_rect(fill = "grey95", color = "grey65", linewidth = 0.4),
           panel.spacing = grid::unit(6, "mm"),
           panel.border = ggplot2::element_rect(color = "grey70", fill = NA, linewidth = 0.4),
-          plot.title = ggplot2::element_text(hjust = 0.5, face = "bold", size = 12, margin = ggplot2::margin(b = 10)),
-          legend.title = ggplot2::element_text(size = 9),
-          legend.text = ggplot2::element_text(size = 8)
+          plot.title = ggplot2::element_text(hjust = 0.5, face = "bold", size = 12, margin = ggplot2::margin(b = 10))
         ) +
         ggplot2::ggtitle(
           if (connected_only) {

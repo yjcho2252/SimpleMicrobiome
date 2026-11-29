@@ -9,11 +9,16 @@ analysis_run_view <- function(ns, run_id, ...) {
   )
 }
 
-analysis_run_prompt <- function(button_label) {
+analysis_run_prompt <- function(button_label, note = NULL) {
   force(button_label)
+  force(note)
   shiny::renderPlot({
     graphics::plot.new()
     graphics::text(0.5, 0.5, sprintf("Click '%s' to start analysis.", button_label), cex = 0.85)
+    if (!is.null(note)) {
+      message <- note()
+      if (length(message)) graphics::text(0.5, 0.46, message, col = "#b91c1c", font = 2, cex = 0.85)
+    }
   }, res = 110)
 }
 

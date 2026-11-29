@@ -68,6 +68,7 @@ It is used to interpret how variables align with major ordination axes.
 
 ### 2.10 Scaling / Display Options
 - Adjusts visual emphasis between sample distances and variable vectors.
+- **Show Marginal Density** displays sample distributions along the axes for a categorical primary variable.
 - Keep scaling consistent when comparing multiple biplots.
 
 ### 2.11 Plot Width / Height / Base Font Size

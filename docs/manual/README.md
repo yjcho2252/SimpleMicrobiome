@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.2.4 Highlights
+
+- Use **All Metadata Variables** in Association Heatmap to compare selected variables with taxa. Use **Swap X and Y Axes** to change the orientation of any heatmap view.
+- Beta Diversity adds pairwise PERMDISP. Beta Diversity and Constrained Ordination offer **Show Marginal Density**.
+- ANCOM-BC2 and MaAsLin2 show model results in a **Summary Plot** heatmap.
+
 ## v1.2.3 Highlights
 
 - Beta Diversity offers optional Pairwise PERMANOVA with Holm-adjusted p-values.

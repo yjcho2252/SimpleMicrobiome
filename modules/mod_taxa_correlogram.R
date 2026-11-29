@@ -245,7 +245,7 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
         ggplot2::scale_colour_gradient2(
           low = colors[1L], mid = colors[2L], high = colors[3L],
           limits = c(-1, 1), breaks = c(-1, -0.5, 0, 0.5, 1), name = "Correlation",
-          guide = ggplot2::guide_colourbar(theme = ggplot2::theme(
+          guide = plot_colourbar_guide(ggplot2::theme(
             legend.key.width = grid::unit(3, "mm"), legend.key.height = grid::unit(26, "mm")
           ))
         ) +
@@ -254,14 +254,13 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
         ggplot2::coord_fixed() +
         ggplot2::labs(x = NULL, y = NULL) +
         ggplot2::theme_minimal(base_size = font) +
-          plot_axis_label_theme(font, 11) +
+        plot_axis_label_theme(font, 11) +
+        plot_legend_theme() +
         ggplot2::theme(
           axis.text.x = ggplot2::element_text(
             angle = angle, hjust = if (angle == 0) 0.5 else 1,
             vjust = if (angle == 90) 0.5 else 1
           ),
-          legend.title = ggplot2::element_text(size = ggplot2::rel(0.9)),
-          legend.text = ggplot2::element_text(size = ggplot2::rel(0.8)),
           legend.spacing.y = grid::unit(2, "mm"),
           panel.grid = ggplot2::element_blank()
         )

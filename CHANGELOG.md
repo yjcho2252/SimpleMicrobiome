@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-11-29] v1.2.4
+
+- Association Heatmap supports selecting multiple metadata variables, coloring cells by effect direction and size, and swapping axes in every view.
+- Added optional pairwise PERMDISP in Beta Diversity and marginal density displays in Beta Diversity and Constrained Ordination.
+- Added summary heatmaps to ANCOM-BC2 and MaAsLin2 and aligned differential-abundance grouping controls. See the [release notes](docs/releases/2026-11-29-v1.2.4.md).
+
 ## [2026-11-29] v1.2.3
 
 - Added optional Pairwise PERMANOVA with Holm-adjusted p-values.

@@ -2313,14 +2313,14 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
           color = "Class"
         ) +
         ggplot2::theme_minimal(base_size = base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(base_size, 11) +
         ggplot2::theme(
           plot.title = ggplot2::element_text(face = "bold"),
           panel.grid.minor = ggplot2::element_blank(),
           panel.grid.major = ggplot2::element_line(color = "#e6e6e6", linewidth = 0.4),
           legend.position = "right",
-          legend.title = ggplot2::element_text(face = "bold"),
-          legend.text = ggplot2::element_text(size = base_size - 2)
+          legend.title = ggplot2::element_text(face = "bold")
         )
     }
 

@@ -5,15 +5,14 @@ mod_barplot_ui <- function(id) {
   
   palette_choices <- c(
     "Paired" = "Paired",
+    "Polychrome 36" = "Polychrome_36",
     "Custom (HCL 30+ Colors)" = "Custom_HCL",
     "Set1" = "Set1",
     "Set2" = "Set2",
     "Set3" = "Set3",
     "Dark2" = "Dark2",
     "Accent" = "Accent",
-    "Pastel1" = "Pastel1",
-    "Pastel2" = "Pastel2",
-    additional_plot_palettes
+    additional_plot_palettes[additional_plot_palettes == "okabe_ito"]
   )
   
   tagList(
@@ -324,8 +323,8 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     })
     
     generate_taxa_colors <- function(n) {
-      if (n <= 1) return(character(0))
-      hues <- seq(15, 375, length.out = n + 1)[1:n]
+      if (n <= 0L) return(character(0))
+      hues <- seq(15, 375, length.out = n + 1L)[seq_len(n)]
       colors <- grDevices::hcl(h = hues, c = 100, l = 65)
       return(colors)
     }
@@ -522,7 +521,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       otu <- phyloseq::otu_table(ps_glom)
       abundance <- as(otu, "matrix")
       if (!phyloseq::taxa_are_rows(otu)) abundance <- t(abundance)
-      metadata <- as.data.frame(phyloseq::sample_data(ps_rel), stringsAsFactors = FALSE)
+      metadata <- as(phyloseq::sample_data(ps_rel), "data.frame")
       list(abundance = abundance, taxonomy = tax_df, metadata = metadata, tax_ranks = tax_ranks)
     })
 
@@ -861,7 +860,12 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       num_top_taxa <- length(setdiff(ordered_taxa_levels, "Others"))
       top_taxa_names <- setdiff(ordered_taxa_levels, "Others")
       
-      if (palette_choice %in% additional_plot_palettes) {
+      if (palette_choice == "Polychrome_36") {
+        # Reserve light gray for Others.
+        colors <- setdiff(grDevices::palette.colors(palette = "Polychrome 36"), "#E4E1E3")
+        taxa_base_colors <- c(head(colors, num_top_taxa),
+                              generate_taxa_colors(num_top_taxa - length(colors)))
+      } else if (palette_choice %in% additional_plot_palettes) {
         taxa_base_colors <- group_plot_colors(num_top_taxa, palette_choice)
       } else if (palette_choice == "Custom_HCL") {
         taxa_base_colors <- generate_taxa_colors(num_top_taxa)
@@ -965,6 +969,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       
       p <- p +
         ggplot2::theme_bw(base_size = base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(base_size, 12) +
         ggplot2::scale_y_continuous(
           expand = if (subgroup_headroom > 0) {
@@ -987,7 +992,6 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           panel.grid.major = ggplot2::element_line(color = "white", linewidth = 0.1),
           panel.grid.minor = ggplot2::element_line(color = "white", linewidth = 0.1),
           axis.title.x = ggplot2::element_blank(),
-          legend.title = ggplot2::element_text(size = base_size),
           plot.margin = ggplot2::margin(6, 10, 4, 5.5)
         ) +
         ggplot2::labs(
@@ -1024,13 +1028,14 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     })
 
     output$barplot_out <- plotly::renderPlotly({
+      legend_fonts <- plot_legend_font_sizes(input$base_size)
       plot <- build_barplot(interactive = TRUE)
       plot_width <- effective_plot_width()
       widget <- plotly::ggplotly(
         plot, tooltip = "text", dynamicTicks = FALSE,
         width = plot_width, height = effective_plot_height()
       )
-      layout <- widget$x$layout
+      layout <- plotly_axis_title_spacing(widget$x$layout)
       axis_names <- grep("^xaxis[0-9]*$", names(layout), value = TRUE)
       if (length(axis_names) > 1L) {
         # ggplotly gives free-width facets equal domains. Match domain width to the discrete axis span.
@@ -1222,7 +1227,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         el.taxaWidthObserver.observe(legend);
         scheduleFit();
       }", data = list(id = session$ns("barplot_taxa_legend"), title = plot$labels$fill,
-                      legendTitleSize = input$base_size, legendTextSize = input$base_size * 0.8,
+                      legendTitleSize = legend_fonts[["title"]], legendTextSize = legend_fonts[["labels"]],
                       fontFamily = font_family, autoWidth = !manual_plot_size()))
     })
     

@@ -102,7 +102,8 @@ Taxa Bar Plot subsamples samples above 2,000 reads to that depth. Samples at or 
 
 ### Color Palette
 - **What it controls**: Taxa color mapping.
-- Additional choices include Okabe–Ito, Pastel, Dynamic, Warm, and Cool.
+- **Polychrome 36** offers up to 35 distinct colors for taxa and reserves light gray for **Others**. Additional taxa use HCL colors.
+- **Okabe–Ito** works well for plots with up to eight taxa.
 - **Interpretation impact**:
   - High-contrast palette improves multi-taxa discrimination.
   - Poor contrast can create false visual grouping.

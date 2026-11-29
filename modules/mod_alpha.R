@@ -365,6 +365,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       
       p <- ggplot2::ggplot(alpha_long, ggplot2::aes_string(x = x_axis_col, y = "Value", fill = x_axis_col)) +
         ggplot2::theme_bw(base_size = base_size) +
+        plot_legend_theme() +
           plot_axis_label_theme(base_size, 14) +
         ggplot2::scale_fill_manual(values = fill_values, drop = FALSE) +
         ggplot2::labs(
@@ -389,7 +390,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         if (is_secondary) {
           facet_group_cols <- c(facet_group_cols, primary_col)
         }
-        # facet_grid(Alpha_Index ~ PrimaryGroup, scales = "free_y") shares y-scale by row.
+        # The facet grid shares y-scales by index and x-scales by primary group.
         # Use row-level minima so bar baselines align with the effective y-domain.
         scale_group_cols <- c("Alpha_Index")
         summary_group_cols <- c(facet_group_cols, x_axis_col)
@@ -563,7 +564,10 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       }
       
       if (is_secondary) {
-        p <- p + ggplot2::facet_grid(stats::as.formula(paste("Alpha_Index ~", primary_col)), scales = "free_y")
+        p <- p + ggplot2::facet_grid(
+          stats::as.formula(paste("Alpha_Index ~", primary_col)),
+          scales = "free", space = "free_x"
+        )
       } else {
         p <- p + ggplot2::facet_wrap(~ Alpha_Index, scales = "free_y", ncol = 2)
       }
@@ -617,17 +621,15 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
               error = function(e) NULL
             )
             if (!is.null(kw_res) && is.finite(kw_res$p.value)) {
-              y_max <- suppressWarnings(max(sub_data$Value, na.rm = TRUE))
-              if (!is.finite(y_max) || y_max <= 0) y_max <- 1
+              observed_groups <- group_levels[group_levels %in% paired_subjects$Group]
               ann_df <- data.frame(
-                group1 = group_levels[1],
-                group2 = group_levels[min(2, length(group_levels))],
+                group1 = observed_groups[1L],
+                group2 = observed_groups[2L],
                 p.adj = kw_res$p.value,
                 stringsAsFactors = FALSE
               )
               ann_df$p.signif <- signif_mark(ann_df$p.adj)
               ann_df$p.format <- paste0("p-value = ", format_p_value(ann_df$p.adj))
-              ann_df$y.position <- y_max * 1.18
               for (fv in facet_vars) {
                 ann_df[[fv]] <- sub_data[[fv]][1]
               }
@@ -690,11 +692,6 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
             if (sig_only) valid_idx <- valid_idx[adj_pvals[valid_idx] < 0.05]
             if (length(valid_idx) == 0) next
 
-            y_max <- suppressWarnings(max(sub_data$Value, na.rm = TRUE))
-            if (!is.finite(y_max) || y_max <= 0) y_max <- 1
-            base_mult <- if (sig_as_marks) 1.12 else 1.20
-            step_mult <- if (sig_as_marks) 0.08 else 0.12
-
             ann_df <- data.frame(
               group1 = vapply(all_comps[valid_idx], `[[`, character(1), 1),
               group2 = vapply(all_comps[valid_idx], `[[`, character(1), 2),
@@ -703,7 +700,6 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
             )
             ann_df$p.signif <- vapply(ann_df$p.adj, signif_mark, character(1))
             ann_df$p.format <- vapply(ann_df$p.adj, format_p_value, character(1))
-            ann_df$y.position <- y_max * (base_mult + step_mult * (seq_len(nrow(ann_df)) - 1))
             for (fv in facet_vars) {
               ann_df[[fv]] <- sub_data[[fv]][1]
             }
@@ -716,6 +712,30 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         annotation_rows <- annotation_rows[seq_len(row_idx)]
         if (length(annotation_rows) > 0) {
           annotation_df <- do.call(rbind, annotation_rows)
+          # Measure the data layers before adding annotations that expand the y-axis.
+          built <- ggplot2::ggplot_build(p)
+          panels <- built$layout$layout
+          annotation_df$y.position <- NA_real_
+          base_gap <- if (sig_as_marks) 0.08 else 0.12
+          step_gap <- if (sig_as_marks) 0.08 else 0.12
+          for (i in seq_len(nrow(panels))) {
+            in_panel <- rep(TRUE, nrow(annotation_df))
+            for (fv in facet_vars) {
+              in_panel <- in_panel & as.character(annotation_df[[fv]]) == as.character(panels[[fv]][i])
+            }
+            if (!any(in_panel)) next
+
+            upper <- unlist(lapply(built$data, function(layer) {
+              y_cols <- intersect(c("y", "ymax", "yend"), names(layer))
+              unlist(layer[layer$PANEL == panels$PANEL[i], y_cols, drop = FALSE], use.names = FALSE)
+            }), use.names = FALSE)
+            y_range <- built$layout$panel_params[[i]]$y.range
+            upper <- upper[is.finite(upper)]
+            panel_top <- if (length(upper)) max(upper) else y_range[2L]
+            y_span <- diff(y_range)
+            annotation_df$y.position[in_panel] <- panel_top +
+              y_span * (base_gap + step_gap * (seq_len(sum(in_panel)) - 1L))
+          }
           if (input$stat_method == "kruskal.test") {
             p <- p + ggplot2::geom_text(
               data = annotation_df,

@@ -33,10 +33,6 @@ mod_beta_ui <- function(id) {
           ),
           selected = "bray"
         ),
-        conditionalPanel(
-          condition = sprintf("input['%s'] == 'jaccard'", ns("distance_metric")),
-          textOutput(ns("jaccard_rarefaction_depth"))
-        ),
         selectInput(
           ns("beta_tax_level"),
           "Taxonomic Level",
@@ -65,7 +61,8 @@ mod_beta_ui <- function(id) {
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("PERMDISP")),
           br(),
-          checkboxInput(ns("show_permdisp"), "Show PERMDISP Results", value = FALSE)
+          checkboxInput(ns("show_permdisp"), "Show PERMDISP Results", value = FALSE),
+          uiOutput(ns("pairwise_permdisp_control"))
         ),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("EnvFit")),
@@ -136,13 +133,28 @@ mod_beta_ui <- function(id) {
         numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
         numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5),
         selectInput(ns("primary_color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
-        checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
-        checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
-        checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE),
-        checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
-        checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
-        checkboxInput(ns("show_centroids"), "Show Centroids", value = FALSE),
-        checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE),
+        tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
+          tags$summary(strong("Plot Overlays & Annotations")),
+          br(),
+          checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
+          checkboxInput(ns("show_marginal_density"), "Show Marginal Density", value = FALSE),
+          conditionalPanel(
+            "input.show_marginal_density", ns = ns,
+            selectInput(ns("density_group"), "Density Group",
+                        choices = c("Primary" = "primary", "Secondary" = "secondary"))
+          ),
+          checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
+          checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE),
+          checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
+          checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
+          checkboxInput(ns("show_centroids"), "Show Centroids", value = FALSE),
+          conditionalPanel(
+            "input.show_centroids || input.show_centroid_lines", ns = ns,
+            selectInput(ns("centroid_group"), "Centroid Group",
+                        choices = c("Auto (Secondary when selected)" = "auto", "Primary" = "primary"))
+          ),
+          checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE)
+        ),
         tags$details(
           tags$summary(strong("Sample Color Overlay")),
           br(),
@@ -168,7 +180,6 @@ mod_beta_ui <- function(id) {
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Axis Limits")),
           br(),
-          helpText("Leave blank to use automatic limits."),
           numericInput(ns("x_min"), "X-Axis Minimum", value = NA),
           numericInput(ns("x_max"), "X-Axis Maximum", value = NA),
           numericInput(ns("y_min"), "Y-Axis Minimum", value = NA),
@@ -709,11 +720,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       validate(need(length(reads) > 0L && all(is.finite(reads) & reads >= 1),
                     "Jaccard rarefaction requires selected samples with positive read counts."))
       list(depth = min(reads), subsample = any(reads > min(reads)))
-    })
-
-    output$jaccard_rarefaction_depth <- renderText({
-      info <- jaccard_rarefaction()
-      paste0("Jaccard rarefaction depth: ", scales::comma(info$depth), " reads per sample.")
     })
 
     ps_normalized_local <- reactive({
@@ -1401,12 +1407,23 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       shape_var <- plot_shape_var()
       shape_levels <- if (!is.null(shape_var)) levels(droplevels(factor(p$data[[shape_var]])))
       p$layers <- list()
+      if (length(shape_levels)) {
+        use_fillable_shapes <- length(shape_levels) <= 5L &&
+          (!is.null(overlay) || isTRUE(input$show_dot_outline))
+        preferred_shapes <- c(16L, 17L, 15L, 3L, 7L, 8L, 18L, 4L, 6L, 12L)
+        palette <- if (use_fillable_shapes) 21:25 else c(preferred_shapes, setdiff(0:25, preferred_shapes))
+        # Reuse symbols beyond the standard palette so every sample remains visible.
+        p <- p + ggplot2::scale_shape_manual(
+          values = setNames(rep_len(palette, length(shape_levels)), shape_levels),
+          na.value = 16
+        )
+      }
       if (is.null(overlay)) {
         if (!isTRUE(input$show_dot_outline)) {
           return(p + ggplot2::geom_point(size = dot_size))
         }
         if (length(shape_levels) > 5L) {
-          # Preserve the default shape palette when the five fillable shapes are insufficient.
+          # Draw an outline behind the group symbol when fillable shapes are insufficient.
           return(p + ggplot2::geom_point(color = "black", size = dot_size + 0.4, show.legend = FALSE) +
             ggplot2::geom_point(size = dot_size))
         }
@@ -1418,8 +1435,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         if (is.null(shape_var)) {
           return(p + ggplot2::geom_point(point_mapping, shape = 21, size = dot_size, stroke = 0.7))
         }
-        return(p + ggplot2::geom_point(point_mapping, size = dot_size, stroke = 0.7) +
-          ggplot2::scale_shape_manual(values = setNames(20L + seq_along(shape_levels), shape_levels)))
+        return(p + ggplot2::geom_point(point_mapping, size = dot_size, stroke = 0.7))
       }
 
       point_data <- p$data
@@ -1435,7 +1451,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           p <- p + ggplot2::geom_point(
             ggplot2::aes(fill = .data$.sample_overlay_value),
             data = point_data, size = dot_size, stroke = stroke
-          ) + ggplot2::scale_shape_manual(values = setNames(20L + seq_along(shape_levels), shape_levels))
+          )
         } else {
           # Keep the secondary shapes when there are more groups than fillable symbols.
           p <- p + ggplot2::geom_point(size = dot_size, stroke = stroke) +
@@ -1452,7 +1468,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       p + ggplot2::scale_fill_gradient(
         name = overlay$label, low = "#DEEBF7", high = "#08519C", na.value = "#BDBDBD",
         limits = c(0, legend_max), breaks = legend_breaks,
-        guide = ggplot2::guide_colourbar(theme = ggplot2::theme(
+        guide = plot_colourbar_guide(ggplot2::theme(
           legend.title = ggplot2::element_text(face = "bold", margin = ggplot2::margin(b = 10)),
           legend.key.height = grid::unit(17, "mm"),
           legend.key.width = grid::unit(4, "mm")
@@ -1525,6 +1541,11 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       )
     }
 
+    centroid_group_var <- reactive({
+      secondary <- plot_shape_var()
+      if (!identical(input$centroid_group, "primary") && !is.null(secondary)) secondary else primary_group_var()
+    })
+
     build_centroid_df <- function(df, x_col, y_col, group_col) {
       if (is.null(df) || nrow(df) == 0 || !all(c(x_col, y_col, group_col) %in% colnames(df))) {
         return(data.frame())
@@ -1584,6 +1605,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       }
       
       p <- p + ggplot2::theme_bw(base_size = base_size) +
+        plot_legend_theme() +
         plot_axis_label_theme(base_size, 14) +
         ggplot2::labs(title = paste0("PCoA - ", distance_label(), " (", input$beta_tax_level, " Level)"),
                       color = primary_group_var(),
@@ -1591,6 +1613,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
                       x = x_axis_label,
                       y = y_axis_label) +
         ggplot2::theme(
+          panel.border = ggplot2::element_rect(colour = "black", fill = NA, linewidth = 1),
           plot.title = ggplot2::element_text(size = base_size + 3, face = "bold"),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
@@ -1605,16 +1628,21 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       }
       centroid_df <- NULL
       centroid_line_df <- NULL
+      centroid_group <- centroid_group_var()
       if (isTRUE(input$show_centroid_lines) || isTRUE(input$show_centroids)) {
-        centroid_df <- build_centroid_df(plot_data, "Axis.1", "Axis.2", primary_group_var())
+        centroid_df <- build_centroid_df(plot_data, "Axis.1", "Axis.2", centroid_group)
         if (nrow(centroid_df) > 0) {
-          centroid_df$CentroidColor <- unname(primary_color_map()[as.character(centroid_df[[primary_group_var()]])])
+          centroid_df$CentroidColor <- if (identical(centroid_group, primary_group_var())) {
+            unname(primary_color_map()[as.character(centroid_df[[centroid_group]])])
+          } else {
+            "#333333"
+          }
           centroid_df$CentroidColor[is.na(centroid_df$CentroidColor)] <- "#333333"
           if (isTRUE(input$show_centroid_lines)) {
             centroid_line_df <- dplyr::left_join(
               plot_data,
               centroid_df,
-              by = primary_group_var()
+              by = centroid_group
             )
           }
         }
@@ -1635,8 +1663,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         }
       }
       if (isTRUE(input$show_centroid_lines) && !is.null(centroid_line_df) && nrow(centroid_line_df) > 0) {
-        for (group_name in unique(as.character(centroid_line_df[[primary_group_var()]]))) {
-          group_df <- centroid_line_df[as.character(centroid_line_df[[primary_group_var()]]) == group_name, , drop = FALSE]
+        for (group_name in unique(as.character(centroid_df[[centroid_group]]))) {
+          group_df <- centroid_line_df[which(centroid_line_df[[centroid_group]] == group_name), , drop = FALSE]
           group_color <- unique(group_df$CentroidColor)
           group_color <- group_color[is.finite(match(group_color, group_color))]
           if (length(group_color) == 0 || is.na(group_color[1])) {
@@ -1871,9 +1899,21 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       return(p)
     })
     
+    add_marginal_density <- function(p) {
+      if (!isTRUE(input$show_marginal_density)) return(p)
+      secondary <- plot_shape_var()
+      use_secondary <- identical(input$density_group, "secondary") &&
+        !is.null(secondary) && secondary %in% names(p$data)
+      group_var <- if (use_secondary) secondary else primary_group_var()
+      add_ordination_marginal_density(p, group_var, use_secondary, input$primary_color_palette)
+    }
+
     output$pcoa_plot_out <- renderPlot({
       tryCatch(
-        pcoa_plot_reactive(),
+        {
+          plot <- add_marginal_density(pcoa_plot_reactive())
+          if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
+        },
         error = function(e) {
           msg <- conditionMessage(e)
           if (grepl("No samples are currently selected|at least one sample", msg, ignore.case = TRUE)) {
@@ -1977,11 +2017,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       }
       
       p <- p + ggplot2::theme_bw(base_size = base_size) +
+        plot_legend_theme() +
         plot_axis_label_theme(base_size, 14) +
         ggplot2::labs(title = paste0("NMDS - ", distance_label(), " (", input$beta_tax_level, " Level, Stress: ", round(ord$stress, 3), ")"),
                       color = primary_group_var(),
                       shape = if (is.null(plot_shape_var())) NULL else plot_shape_var()) +
         ggplot2::theme(
+          panel.border = ggplot2::element_rect(colour = "black", fill = NA, linewidth = 1),
           plot.title = ggplot2::element_text(size = base_size + 3, face = "bold"),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
@@ -1996,16 +2038,21 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       }
       centroid_df <- NULL
       centroid_line_df <- NULL
+      centroid_group <- centroid_group_var()
       if (isTRUE(input$show_centroid_lines) || isTRUE(input$show_centroids)) {
-        centroid_df <- build_centroid_df(plot_data, "NMDS1", "NMDS2", primary_group_var())
+        centroid_df <- build_centroid_df(plot_data, "NMDS1", "NMDS2", centroid_group)
         if (nrow(centroid_df) > 0) {
-          centroid_df$CentroidColor <- unname(primary_color_map()[as.character(centroid_df[[primary_group_var()]])])
+          centroid_df$CentroidColor <- if (identical(centroid_group, primary_group_var())) {
+            unname(primary_color_map()[as.character(centroid_df[[centroid_group]])])
+          } else {
+            "#333333"
+          }
           centroid_df$CentroidColor[is.na(centroid_df$CentroidColor)] <- "#333333"
           if (isTRUE(input$show_centroid_lines)) {
             centroid_line_df <- dplyr::left_join(
               plot_data,
               centroid_df,
-              by = primary_group_var()
+              by = centroid_group
             )
           }
         }
@@ -2026,8 +2073,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         }
       }
       if (isTRUE(input$show_centroid_lines) && !is.null(centroid_line_df) && nrow(centroid_line_df) > 0) {
-        for (group_name in unique(as.character(centroid_line_df[[primary_group_var()]]))) {
-          group_df <- centroid_line_df[as.character(centroid_line_df[[primary_group_var()]]) == group_name, , drop = FALSE]
+        for (group_name in unique(as.character(centroid_df[[centroid_group]]))) {
+          group_df <- centroid_line_df[which(centroid_line_df[[centroid_group]] == group_name), , drop = FALSE]
           group_color <- unique(group_df$CentroidColor)
           if (length(group_color) == 0 || is.na(group_color[1])) {
             group_color <- "#333333"
@@ -2268,7 +2315,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         {
           plot <- nmds_plot_reactive()
           nmds_legend_info(tryCatch(nmds_run_info(), error = function(e) NULL))
-          plot
+          plot <- add_marginal_density(plot)
+          if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
         },
         error = function(e) {
           nmds_legend_info(NULL)
@@ -2300,6 +2348,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       content = function(file) {
         method <- req(input$analysis_method)
         plot <- if (identical(method, "NMDS")) nmds_plot_reactive() else pcoa_plot_reactive()
+        plot <- add_marginal_density(plot)
         width_in <- input$plot_width_px / 72
         height_in <- input$plot_height_px / 72
         ggplot2::ggsave(file, plot = plot, device = "png",
@@ -2427,7 +2476,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       )
     })
 
-    permdisp_reactive <- reactive({
+    permdisp_data <- reactive({
       req(isTRUE(input$show_permdisp))
       data <- data_prepared()
       group_var <- beta_test_group_var()
@@ -2436,31 +2485,54 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       group <- data$metadata[sample_ids, group_var]
       keep <- !is.na(group) & nzchar(trimws(as.character(group)))
       group <- droplevels(factor(group[keep]))
-      group_sizes <- table(group)
+      list(group_var = group_var, group = group, group_sizes = table(group),
+           dist = dist, keep = keep)
+    })
+
+    output$pairwise_permdisp_control <- renderUI({
+      req(!isTRUE(input$enable_within_subject_pairing))
+      data <- permdisp_data()
+      req(length(data$group_sizes) >= 3L, all(data$group_sizes >= 2L))
+      checkboxInput(session$ns("run_pairwise_permdisp"), "Run pairwise comparisons",
+                    value = isTRUE(isolate(input$run_pairwise_permdisp)))
+    })
+
+    permdisp_reactive <- reactive({
+      data <- permdisp_data()
+      group_sizes <- data$group_sizes
       validate(
         need(length(group_sizes) >= 2L, "PERMDISP requires at least two groups."),
         need(all(group_sizes >= 2L), "PERMDISP requires at least two samples in each group.")
       )
+      dist <- data$dist
+      keep <- data$keep
       if (!all(keep)) {
         dist <- stats::as.dist(as.matrix(dist)[keep, keep, drop = FALSE])
       }
       validate(need(all(is.finite(dist)), "PERMDISP requires finite sample distances."))
-      dispersion <- vegan::betadisper(dist, group, type = "median")
+      dispersion <- vegan::betadisper(dist, data$group, type = "median")
       repeated <- isTRUE(input$enable_within_subject_pairing)
-      test <- NULL
-      if (!repeated && length(unique(dispersion$distances)) > 1L) {
-        test <- withr::with_seed(42L, vegan::permutest(dispersion, permutations = 999))$tab
-      }
       list(
-        group_var = group_var, group_sizes = group_sizes, repeated = repeated,
-        points = data.frame(Group = group, Distance = unname(dispersion$distances)),
-        test = test
+        group_var = data$group_var, group_sizes = group_sizes, repeated = repeated,
+        points = data.frame(Group = data$group, Distance = unname(dispersion$distances)),
+        dispersion = dispersion
       )
+    })
+
+    permdisp_test <- reactive({
+      result <- permdisp_reactive()
+      if (result$repeated || length(unique(result$dispersion$distances)) <= 1L) {
+        return(NULL)
+      }
+      pairwise <- length(result$group_sizes) >= 3L && isTRUE(input$run_pairwise_permdisp)
+      withr::with_seed(42L, vegan::permutest(result$dispersion, pairwise = pairwise,
+                                           permutations = 999))
     })
 
     output$permdisp_results_out <- renderUI({
       result <- permdisp_reactive()
-      test <- result$test
+      permutation_test <- permdisp_test()
+      test <- permutation_test$tab
       test_summary <- if (result$repeated) {
         "Within-subject pairing is enabled. Only descriptive dispersion is shown."
       } else if (is.null(test) || !is.finite(test[1L, "F"]) || !is.finite(test[1L, "Pr(>F)"])) {
@@ -2475,7 +2547,41 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         tags$div(tags$strong("Taxonomic level: "), input$beta_tax_level),
         tags$div(tags$strong("Samples: "), nrow(result$points)),
         tags$div(test_summary),
-        plotOutput(session$ns("permdisp_plot"), height = "300px")
+        plotOutput(session$ns("permdisp_plot"), height = "300px"),
+        uiOutput(session$ns("pairwise_permdisp_results"))
+      )
+    })
+
+    output$pairwise_permdisp_results <- renderUI({
+      test <- permdisp_test()
+      p <- unname(test$pairwise$permuted)
+      req(length(p) > 0L)
+      group_sizes <- permdisp_reactive()$group_sizes
+      pairs <- combn(test$groups, 2L)
+      tested <- is.finite(p)
+      adjusted_p <- rep(NA_real_, length(p))
+      adjusted_p[tested] <- stats::p.adjust(p[tested], method = "holm")
+      headers <- c("Group A", "Group B", "n A", "n B", "Permutation p-value",
+                   "Holm-adjusted p-value")
+      tags$div(
+        tags$hr(),
+        tags$p(sprintf("Pairwise PERMDISP without covariate adjustment. Holm correction across %d tested pairs.",
+                       sum(tested))),
+        tags$div(style = "overflow-x: auto;",
+          tags$table(class = "table table-sm",
+            tags$thead(tags$tr(lapply(headers, tags$th))),
+            tags$tbody(lapply(order(adjusted_p), function(i) {
+              groups <- pairs[, i]
+              tags$tr(
+                tags$td(groups[1L]), tags$td(groups[2L]),
+                tags$td(as.integer(group_sizes[groups[1L]])),
+                tags$td(as.integer(group_sizes[groups[2L]])),
+                tags$td(if (tested[i]) format(p[i], digits = 4) else "Unavailable"),
+                tags$td(if (tested[i]) format(adjusted_p[i], digits = 4) else "Unavailable")
+              )
+            }))
+          )
+        )
       )
     })
 
@@ -2533,7 +2639,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       }
       data <- pairwise_permanova_data()
       if (isTRUE(input$permanova_adjust) && !data$adjusted) {
-        return(tags$small("Select covariates to enable adjusted pairwise comparisons."))
+        return(NULL)
       }
       if (nlevels(data$model_data$Group) < 3L) {
         return(tags$small("Pairwise comparisons require at least three groups with complete data."))
@@ -2742,6 +2848,27 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           )
         }
       }
+      primary <- primary_group_var()
+      secondary <- plot_shape_var()
+      overlay <- sample_color_data()
+      density_sentence <- NULL
+      if (isTRUE(input$show_marginal_density)) {
+        secondary_requested <- identical(input$density_group, "secondary")
+        density_sentence <- paste0(
+          "The top and right curves show the sample coordinate distributions along the horizontal and vertical axes, respectively. ",
+          "The top panel's vertical axis and the right panel's horizontal axis show probability density. ",
+          "Curve height indicates local concentration. The area under a group's curve over a coordinate interval estimates the proportion of that group's samples in the interval. ",
+          if (secondary_requested && !is.null(secondary)) {
+            paste0("Curves are grouped by ", secondary, " and use a separate color key. ")
+          } else {
+            paste0("Curves are grouped by ", primary, " and use the primary group colors. ")
+          },
+          if (secondary_requested && is.null(secondary)) {
+            "Primary grouping is used because no secondary variable is selected. "
+          } else "",
+          "A density curve requires at least two samples in its group."
+        )
+      }
       tags$div(
         tags$div(
           style = "font-weight: 600; margin-bottom: 4px;",
@@ -2753,10 +2880,27 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             metric_phrase,
             " at ",
             tax_level_label,
-            " level. Points represent samples and are colored by group. ",
+            " level. Each point represents a sample. Primary group colors represent ", primary, ". ",
+            if (!is.null(secondary)) paste0("Point shapes represent ", secondary, ". ") else "",
+            if (!is.null(overlay)) paste0("The sample color overlay shows ", overlay$label, ". ") else "",
+            if (sample_color_mode() == "none" && isTRUE(input$overlay_cluster_colors) &&
+                !is.null(cluster_result_val()$result) && !cluster_results_stale()) {
+              "Filled circles indicate PAM cluster membership. "
+            } else "",
+            if (isTRUE(input$show_sample_names)) "Sample labels show sample IDs. " else "",
+            if (isTRUE(input$show_cluster_labels) && !is.null(cluster_result_val()$result) &&
+                !cluster_results_stale()) "C labels identify PAM clusters. " else "",
+            if (isTRUE(input$show_envfit_vectors) && isTRUE(input$run_envfit > 0) && !envfit_results_stale()) {
+              "EnvFit overlays indicate the direction of association with fitted metadata or taxa. "
+            } else "",
+            if (identical(input$analysis_method, "PCoA")) {
+              "Axis percentages, when shown, indicate the variation represented by each displayed axis. "
+            } else {
+              "NMDS uses the rank order of dissimilarities, and stress summarizes how well that order is represented. "
+            },
             if (isTRUE(input$show_ellipses)) "Ellipses show the fitted 80% contours for each group. " else "",
-            if (isTRUE(input$show_centroids)) "Centroids mark group centers. " else "",
-            if (isTRUE(input$show_centroid_lines)) "Lines connect samples to their group centroids. " else "",
+            if (isTRUE(input$show_centroids)) paste0("Centroids mark group centers for ", centroid_group_var(), ". ") else "",
+            if (isTRUE(input$show_centroid_lines)) paste0("Lines connect samples to centroids grouped by ", centroid_group_var(), ". ") else "",
             if (isTRUE(input$connect_subject_samples) && isTruthy(input$subject_id_var)) {
               "Thin gray lines connect pairs of samples from the same subject. "
             } else "",
@@ -2765,7 +2909,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             pairing_sentence,
             nmds_sentence
           )
-        )
+        ),
+        if (!is.null(density_sentence)) tags$div(style = "margin-top: 6px;", density_sentence)
       )
     }
 

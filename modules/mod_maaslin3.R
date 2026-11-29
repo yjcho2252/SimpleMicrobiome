@@ -5,16 +5,12 @@ mod_maaslin3_ui <- function(id) {
       width = 2,
       h4(icon("flask"), "MaAsLin3"),
       hr(),
-      selectInput(ns("primary"), "1. Primary Explanatory Variable", choices = NULL),
-      uiOutput(ns("primary_type_ui")),
-      checkboxInput(ns("use_subgroup"), "Select Subgroup of Primary Explanatory Variable", value = FALSE),
-      uiOutput(ns("subgroup_ui")),
-      uiOutput(ns("comparison_ui")),
-      uiOutput(ns("reference_ui")),
+      differential_group_selectors_ui(ns, primary_id = "primary", show_primary_type = TRUE),
       selectInput(ns("rank"), "4. Taxonomic Level", choices = NULL),
       numericInput(ns("q"), "5. Significance Threshold (q)", 0.1, min = 0.001, max = 1, step = 0.01),
       numericInput(ns("prevalence"), "6. Prevalence Filter (%)", 5, min = 0, max = 100, step = 1),
       tags$details(
+        class = "maaslin3-model-options",
         style = "margin-bottom: 12px;",
         tags$summary(strong("Advanced Options")),
         br(),
@@ -30,8 +26,7 @@ mod_maaslin3_ui <- function(id) {
         selectInput(ns("ordered"), "12. Ordered Contrasts (Optional)", choices = c("None" = "")),
         uiOutput(ns("ordered_levels_ui")),
         selectInput(ns("strata"), "13. Matched Strata (Optional)", choices = c("None" = "")),
-        helpText("Matched strata cannot be combined with random intercepts."),
-        verbatimTextOutput(ns("model"))
+        uiOutput(ns("model"))
       ),
       hr(),
       h4(icon("up-right-and-down-left-from-center"), "Display Options"),
@@ -41,6 +36,34 @@ mod_maaslin3_ui <- function(id) {
       actionButton(ns("run"), "Run MaAsLin3", class = "btn-danger maaslin3-run-btn",
                    style = "font-size: 12px;"),
       tags$script(HTML("
+        (() => {
+          function setDisabled(select, disabled) {
+            if (select.disabled === disabled) return;
+            if (select.selectize) {
+              if (disabled) select.selectize.disable();
+              else select.selectize.enable();
+            } else {
+              select.disabled = disabled;
+            }
+          }
+
+          function syncModelOptions(options) {
+            const subject = options.querySelector('select[id$=\"-subject\"]');
+            const strata = options.querySelector('select[id$=\"-strata\"]');
+            const hasSubject = subject.selectedOptions.length > 0;
+            const hasStrata = strata.value !== '';
+            // Keep both controls editable if a restored session contains conflicting values.
+            setDisabled(subject, hasStrata && !hasSubject);
+            setDisabled(strata, hasSubject && !hasStrata);
+          }
+
+          const selector = '.maaslin3-model-options select[id$=\"-subject\"], .maaslin3-model-options select[id$=\"-strata\"]';
+          $(document).on('change.maaslin3Model shiny:bound.maaslin3Model', selector, function () {
+            syncModelOptions(this.closest('.maaslin3-model-options'));
+          });
+          document.querySelectorAll('.maaslin3-model-options').forEach(syncModelOptions);
+        })();
+
         function setMaaslin3RunButton(button, running) {
           button.disabled = running;
           button.textContent = running ? 'Running...' : 'Run MaAsLin3';
@@ -123,7 +146,6 @@ mod_maaslin3_ui <- function(id) {
 
 mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
   moduleServer(id, function(input, output, session) {
-    output$run_prompt <- analysis_run_prompt("Run MaAsLin3")
     result <- reactiveVal(NULL)
     status <- reactiveVal("")
     running <- reactiveVal(FALSE)
@@ -156,67 +178,22 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       } else {
         "__feature_level__"
       }
-      selected_primary <- if (length(variables) > 0L) variables[1L] else ""
       updateSelectInput(session, "rank",
                         choices = rank_choices,
                         selected = selected_rank)
-      updateSelectInput(session, "primary", choices = variables, selected = selected_primary)
       updateSelectizeInput(session, "covariates", choices = variables, server = TRUE)
       updateSelectizeInput(session, "subject", choices = variables, server = TRUE)
       updateSelectInput(session, "strata", choices = c("None" = "", variables))
     })
 
-    numeric_primary <- reactive({
-      isTruthy(input$primary) && !is.null(ps_obj()) &&
-        is.numeric(metadata()[[input$primary]])
-    })
-
-    output$primary_type_ui <- renderUI({
-      req(numeric_primary())
-      selectInput(session$ns("primary_type"), "Treat as",
-                  choices = c("Continuous" = "continuous", "Categorical" = "categorical"))
-    })
-
-    categorical_primary <- reactive({
-      !numeric_primary() || identical(input$primary_type, "categorical")
-    })
-
-    output$subgroup_ui <- renderUI({
-      req(input$primary, input$primary %in% names(metadata()))
-      if (!isTRUE(input$use_subgroup)) return(NULL)
-      if (!categorical_primary()) {
-        return(helpText("Treat the primary explanatory variable as categorical to select a subgroup."))
-      }
-
-      primary_values <- as.character(metadata()[[input$primary]])
-      primary_levels <- levels(factor(primary_values[!is.na(primary_values) & nzchar(primary_values)]))
-      categorical_variables <- setdiff(
-        names(metadata())[!vapply(metadata(), is.numeric, logical(1))],
-        c("SampleID", input$primary)
-      )
-      tagList(
-        selectInput(session$ns("primary_level"), "Primary Explanatory Level to Include",
-                    choices = primary_levels,
-                    selected = if (isTruthy(isolate(input$primary_level)) &&
-                                  isolate(input$primary_level) %in% primary_levels) {
-                      isolate(input$primary_level)
-                    } else {
-                      head(primary_levels, 1L)
-                    }),
-        selectInput(session$ns("secondary"), "Secondary Grouping Variable",
-                    choices = categorical_variables,
-                    selected = if (isTruthy(isolate(input$secondary)) &&
-                                  isolate(input$secondary) %in% categorical_variables) {
-                      isolate(input$secondary)
-                    } else {
-                      head(categorical_variables, 1L)
-                    })
-      )
-    })
-
-    subgroup_active <- reactive({
-      isTRUE(input$use_subgroup) && categorical_primary()
-    })
+    groups <- register_differential_group_selectors(
+      input, output, session, ps_obj,
+      ids = c(primary = "primary", secondary = "secondary", levels = "comparison_groups", reference = "reference"),
+      allow_continuous = TRUE,
+      reference_available = function(group_var) !group_var %in% c(input$group, input$ordered)
+    )
+    output$run_prompt <- analysis_run_prompt("Run MaAsLin3", note = groups$run_note)
+    subgroup_active <- groups$subgroup_active
 
     analysis_primary <- reactive({
       if (subgroup_active() && isTruthy(input$secondary)) input$secondary else input$primary
@@ -227,9 +204,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       isTruthy(variable) && variable %in% names(metadata()) && is.numeric(metadata()[[variable]])
     })
 
-    analysis_categorical <- reactive({
-      if (subgroup_active()) TRUE else categorical_primary()
-    })
+    analysis_categorical <- groups$categorical
 
     observe({
       req(ps_obj())
@@ -261,53 +236,11 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
                         selected = if (length(ordered)) ordered else "")
     })
 
-    primary_levels <- reactive({
-      primary <- analysis_primary()
-      req(primary, primary %in% names(metadata()))
-      values_raw <- metadata()[[primary]]
-      if (analysis_categorical()) {
-        values <- as.character(values_raw)
-        levels(factor(values[!is.na(values) & nzchar(values)]))
-      } else {
-        character()
-      }
-    })
-
-    output$comparison_ui <- renderUI({
-      if (is.null(ps_obj()) || !isTruthy(input$primary)) {
-        return(selectizeInput(
-          session$ns("comparison_groups"),
-          "2. Explanatory Variable Levels to Compare",
-          choices = NULL,
-          multiple = TRUE,
-          options = list(
-            placeholder = "Select two or more levels to compare",
-            plugins = list("remove_button")
-          )
-        ))
-      }
-      available <- primary_levels()
-      if (length(available)) {
-        tagList(
-          selectizeInput(session$ns("comparison_groups"), "2. Explanatory Variable Levels to Compare",
-                         choices = available, selected = available, multiple = TRUE,
-                         options = list(plugins = list("remove_button"))),
-          if (length(available) > 10L) {
-            p(class = "text-warning-emphasis",
-              sprintf(
-                "This variable has %d observed levels. Review sample counts and keep the groups relevant to your analysis.",
-                length(available)
-              ))
-          }
-        )
-      }
-    })
-
     output$ordered_levels_ui <- renderUI({
       req(input$ordered, input$ordered %in% special_effect_choices())
       available <- levels(factor(metadata()[[input$ordered]]))
       if (identical(input$ordered, analysis_primary())) {
-        available <- intersect(available, input$comparison_groups)
+        available <- intersect(available, groups$selection()$selected_levels)
       }
       selectizeInput(session$ns("ordered_levels"), "Select Levels from Lowest to Highest",
                      choices = available, selected = intersect(isolate(input$ordered_levels), available),
@@ -333,42 +266,33 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
                            server = TRUE)
     })
 
-    output$reference_ui <- renderUI({
-      if (is.null(ps_obj()) || !isTruthy(input$primary)) {
-        return(selectInput(session$ns("reference"), "3. Reference Level", choices = NULL))
-      }
-      primary <- analysis_primary()
-      req(primary, primary %in% names(metadata()))
-      if (analysis_categorical() && !primary %in% c(input$group, input$ordered)) {
-        choices <- intersect(primary_levels(), input$comparison_groups)
-        previous <- isolate(input$reference)
-        selectInput(session$ns("reference"), "3. Reference Level", choices = choices,
-                    selected = if (isTruthy(previous) && previous %in% choices) previous else head(choices, 1L))
-      } else {
-        selectInput(session$ns("reference"), "3. Reference Level", choices = NULL)
-      }
-    })
 
-    settings <- reactive(list(
-      ps = ps_obj(), rank = input$rank, primary = analysis_primary(),
-      use_subgroup = subgroup_active(),
-      secondary = if (subgroup_active()) input$secondary else "",
-      filter_variable = if (subgroup_active()) input$primary else "",
-      filter_level = if (subgroup_active()) input$primary_level else "",
-      numeric_as_category = analysis_numeric() && analysis_categorical(),
-      comparison_groups = if (isTruthy(analysis_primary()) && !is.null(ps_obj())) {
-        intersect(primary_levels(), input$comparison_groups)
-      },
-      reference = input$reference, covariates = input$covariates,
-      interactions = if (!is.null(ps_obj())) {
-        pairs <- interaction_pairs()
-        unname(pairs[intersect(input$interactions, names(pairs))])
-      },
-      subject = input$subject, depth = input$depth, q = input$q,
-      group = input$group, ordered = input$ordered, ordered_levels = input$ordered_levels,
-      strata = input$strata,
-      prevalence = if (is.null(input$prevalence)) 5 else input$prevalence
-    ))
+    settings <- reactive({
+      ps <- ps_obj()
+      primary <- analysis_primary()
+      use_subgroup <- subgroup_active()
+      categorical <- analysis_categorical()
+      selection <- if (!is.null(ps) && isTruthy(primary) && categorical) groups$selection()
+      list(
+        ps = ps, rank = input$rank, primary = primary,
+        use_subgroup = use_subgroup,
+        secondary = if (use_subgroup) input$secondary else "",
+        filter_variable = if (use_subgroup) selection$primary_var else "",
+        filter_level = if (use_subgroup) selection$primary_level else "",
+        numeric_as_category = analysis_numeric() && categorical,
+        comparison_groups = selection$selected_levels,
+        comparison_ids = selection$selected_ids,
+        reference = if (categorical) input$reference, covariates = input$covariates,
+        interactions = if (!is.null(ps)) {
+          pairs <- interaction_pairs()
+          unname(pairs[intersect(input$interactions, names(pairs))])
+        },
+        subject = input$subject, depth = input$depth, q = input$q,
+        group = input$group, ordered = input$ordered, ordered_levels = input$ordered_levels,
+        strata = input$strata,
+        prevalence = if (is.null(input$prevalence)) 5 else input$prevalence
+      )
+    })
 
     prepare_model <- function(config) {
       ps <- config$ps
@@ -401,21 +325,13 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
 
       ids <- phyloseq::sample_names(ps)
       depth <- phyloseq::sample_sums(ps)[ids]
-      in_subgroup <- rep(TRUE, length(ids))
-      if (isTruthy(config$filter_variable)) {
-        if (!config$filter_variable %in% names(meta) || !isTruthy(config$filter_level)) {
-          stop("Select a valid primary explanatory variable subgroup.")
-        }
-        in_subgroup <- as.character(meta[ids, config$filter_variable]) == config$filter_level
-        in_subgroup[is.na(in_subgroup)] <- FALSE
-      }
       meta <- meta[ids, variables, drop = FALSE]
       in_comparison <- rep(TRUE, nrow(meta))
       if (!is.numeric(meta[[config$primary]])) {
         if (length(config$comparison_groups) < 2L) stop("Select at least two explanatory variable levels to compare.")
-        in_comparison <- meta[[config$primary]] %in% config$comparison_groups
+        in_comparison <- ids %in% config$comparison_ids
       }
-      keep <- in_subgroup & in_comparison & stats::complete.cases(meta) & is.finite(depth) & depth > 0
+      keep <- in_comparison & stats::complete.cases(meta) & is.finite(depth) & depth > 0
       if (sum(keep) < 3L) stop("At least three samples with complete metadata and positive read counts are required.")
       meta <- meta[keep, , drop = FALSE]
       for (name in variables) {
@@ -485,15 +401,15 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     }
 
     model <- reactive(prepare_model(settings()))
-    output$model <- renderText({
+    output$model <- renderUI({
       req(ps_obj(), input$primary)
-      tryCatch({
+      lines <- tryCatch({
         spec <- model()
         config <- settings()
         format_terms <- function(terms) {
           if (length(terms)) paste(terms, collapse = " + ") else "NULL"
         }
-        lines <- c(
+        c(
           if (isTruthy(spec$filter_variable)) {
             paste0("Primary explanatory variable filter: ", spec$filter_variable, " = ", spec$filter_level)
           },
@@ -517,8 +433,8 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
           paste("Read depth adjustment:", if (spec$adjusted_depth) "on" else "off"),
           sprintf("Samples: %d (%d excluded)", nrow(spec$metadata), spec$excluded)
         )
-        paste(lines, collapse = "\n")
       }, error = conditionMessage)
+      model_formula_box(lines)
     })
 
     observeEvent(input$run, {
@@ -722,10 +638,8 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         axis.title = ggplot2::element_text(size = font + 2),
         axis.text = ggplot2::element_text(size = font, colour = "black"),
         axis.text.x = ggplot2::element_text(size = font, colour = "black"),
-        legend.title = ggplot2::element_text(size = font + 2),
-        legend.text = ggplot2::element_text(size = font),
         strip.text = ggplot2::element_text(size = font)
-      )
+      ) + plot_legend_theme()
       style_panel <- function(panel) {
         fill_scale <- panel$scales$get_scales("fill")
         if (!is.null(fill_scale) && identical(fill_scale$name, "Beta coefficient")) {
@@ -858,6 +772,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
           )
         ) +
         ggplot2::theme_bw(base_size = req(input$summary_font)) +
+        plot_legend_theme() +
           plot_axis_label_theme(req(input$summary_font), 10) +
         ggplot2::theme(strip.text = ggplot2::element_text(face = "bold"), legend.position = "bottom")
     })
@@ -985,6 +900,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     detail_theme <- function() {
       req(isTruthy(input$summary_font), is.finite(input$summary_font))
       ggplot2::theme_minimal(base_size = input$summary_font) +
+      plot_legend_theme() +
         plot_axis_label_theme(input$summary_font, 10) +
         ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
                        panel.grid.major.x = ggplot2::element_blank(),

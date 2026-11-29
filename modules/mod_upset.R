@@ -312,23 +312,6 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       m[match(codes, ComplexHeatmap::comb_name(m))]
     })
 
-    core_taxa_table <- reactive({
-      data <- displayed_result()
-      req(identical(data$config$mode, "core"))
-      taxa <- rownames(data$membership)
-      groups <- colnames(data$membership)
-      rows <- data.frame(
-        Taxon = rep(taxa, times = length(groups)),
-        Group = rep(groups, each = length(taxa)),
-        DetectedSamples = as.vector(data$detected_counts),
-        TotalSamples = rep(as.integer(data$sample_counts), each = length(taxa)),
-        PrevalencePct = as.vector(data$prevalence),
-        MeanRelativeAbundancePct = as.vector(data$mean_relative_abundance),
-        Core = as.vector(data$membership) == 1L
-      )
-      rows[order(rows$Taxon, match(rows$Group, groups)), , drop = FALSE]
-    })
-
     indicator_result <- reactive({
       data <- displayed_result()
       req(identical(data$config$mode, "indval"))
@@ -617,16 +600,29 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         patterns <- patterns[patterns$Code == selected_core(), , drop = FALSE]
       }
       m <- combinations()
-      taxa <- unlist(lapply(patterns$Code, function(code) ComplexHeatmap::extract_comb(m, code)),
-                     use.names = FALSE)
-      rows <- core_taxa_table()
-      rows[rows$Taxon %in% taxa & rows$Core, names(rows) != "Core", drop = FALSE]
+      taxa_by_pattern <- lapply(patterns$Code, function(code) ComplexHeatmap::extract_comb(m, code))
+      taxa <- as.character(unlist(taxa_by_pattern, use.names = FALSE))
+      taxon_order <- order(taxa)
+      results <- data.frame(
+        Taxon = taxa[taxon_order],
+        Group = rep(patterns$Groups, lengths(taxa_by_pattern))[taxon_order]
+      )
+
+      data <- displayed_result()
+      for (group in data$config$groups) {
+        results[[paste0("Detected Samples - ", group)]] <- data$detected_counts[results$Taxon, group]
+        results[[paste0("Total Samples - ", group)]] <- rep(as.integer(data$sample_counts[[group]]), nrow(results))
+        results[[paste0("Prevalence (%) - ", group)]] <- data$prevalence[results$Taxon, group]
+        results[[paste0("Mean Relative Abundance (%) - ", group)]] <- data$mean_relative_abundance[results$Taxon, group]
+      }
+      results
     })
     output$core_taxa <- DT::renderDT({
-      table <- DT::datatable(displayed_core_taxa(), rownames = FALSE,
+      results <- displayed_core_taxa()
+      table <- DT::datatable(results, rownames = FALSE,
                              options = list(pageLength = 10, scrollX = TRUE))
-      table <- DT::formatRound(table, "PrevalencePct", digits = 2)
-      DT::formatRound(table, "MeanRelativeAbundancePct", digits = 4)
+      table <- DT::formatRound(table, which(startsWith(names(results), "Prevalence (%) - ")), digits = 2)
+      DT::formatRound(table, which(startsWith(names(results), "Mean Relative Abundance (%) - ")), digits = 4)
     })
     output$status_box <- renderUI({
       displayed_result()

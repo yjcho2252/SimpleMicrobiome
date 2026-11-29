@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.2.3**. See the [release notes](docs/releases/2026-11-29-v1.2.3.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.2.4**. See the [release notes](docs/releases/2026-11-29-v1.2.4.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -41,8 +41,8 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
   - **Taxa Comparison** shows group-wise abundance distributions and supports regression trend lines, paired comparisons, q-value filtering, and plot-only outlier exclusion.
 - **Diversity**
   - **Alpha Diversity** compares richness and diversity indices, with within-subject pairing available.
-  - **Beta Diversity** provides PCoA and NMDS, automatic rarefaction for Jaccard, sample color overlays, clustering, and EnvFit. The results include PERMDISP and a comparison of adjusted and unadjusted PERMANOVA on the same samples.
-  - **Constrained Ordination** uses dbRDA or CCA to model community composition with primary, additional, and conditioning variables and displays taxa scores and continuous explanatory vectors.
+  - **Beta Diversity** provides PCoA and NMDS with optional marginal density displays, clustering, and EnvFit. Results include PERMANOVA and PERMDISP with optional pairwise comparisons.
+  - **Constrained Ordination** uses dbRDA or CCA to model community composition with primary, additional, and conditioning variables. Plots can show taxa scores, explanatory vectors, and marginal densities.
 - **Differential Abundance**
   - **ANCOM-BC2** tests differential abundance and provides forest plots, contrast heatmaps, and sample-level plots linked to the results.
   - **MaAsLin2** tests multivariable associations with categorical or continuous predictors and provides association heatmaps and sample-level plots.
@@ -53,17 +53,17 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
   - **SPIEC-EASI** infers sparse networks of conditional associations between taxa.
   - Both modules support two-group network comparisons and export network plots, edge tables, and hub tables.
 - **Association**
-  - **Association Heatmap** shows abundance- or prevalence-based associations between taxa and metadata, with group and sample views, optional within-group sample clustering, and PNG and TSV exports.
+  - **Association Heatmap** compares taxa with selected metadata variables using effect colors and FDR markers. Group and sample views support axis swapping, and results can be exported as PNG or TSV.
   - **Taxa Correlogram** displays pairwise correlations among selected taxa.
   - **Core & Indicator Taxa** shows taxa shared across groups and tests indicator taxa for individual groups or group combinations. Plot selections link to the results table, with PNG and TSV exports.
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.2.3 Highlights
+## v1.2.4 Highlights
 
-- Optional Pairwise PERMANOVA with Holm-adjusted p-values in Beta Diversity.
-- More efficient plot and data processing in Taxa Bar Plot, Taxa Comparison, and Association Heatmap.
-- Updated plot controls, IndVal references, and input documentation.
+- Select multiple variables in Association Heatmap, view effect direction and size, and swap the axes in any view.
+- Run optional pairwise PERMDISP and add marginal density displays to ordination plots.
+- View differential-abundance summary heatmaps in ANCOM-BC2 and MaAsLin2.
 
 ## How to Use
 

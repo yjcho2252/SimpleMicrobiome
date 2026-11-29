@@ -84,6 +84,7 @@ The distance choice is the most important modeling decision in this module.
 
 - **Analysis Settings** groups the distance and taxonomic settings with PERMANOVA, PERMDISP, EnvFit, and Clustering.
 - Use **Analysis Method** at the top of **Analysis Settings** to switch between PCoA (the default) and NMDS.
+- Use **Show Marginal Density** to display sample distributions along the ordination axes.
 - Use **Plot (PNG)** at the bottom of the left panel to download the selected ordination.
 - Selecting NMDS runs the ordination. Use **Re-run NMDS** below the plot to run it again. **NMDS Run Details** appears when an NMDS plot and its run details are available.
 - **Clustering Results** and **EnvFit Results** appear independently after you first click their respective Run buttons.
@@ -94,7 +95,7 @@ PERMANOVA is the main hypothesis test shown in the results box.
 Enable **Run pairwise comparisons** under **PERMANOVA** to compare unpaired groups when at least three eligible groups are available. The table appears in the PERMANOVA results box and reports Holm-adjusted p-values.
 
 - **Adjust for covariates** fits a model for independent samples. The results compare adjusted and unadjusted group effects using the same complete samples and permutations.
-- **PERMDISP** compares within-group dispersion using the same distance metric and grouping variable. In pairing mode, only the dispersion plot is shown.
+- **PERMDISP** compares within-group dispersion using the same distance metric and grouping variable. With **Show PERMDISP Results** enabled, select **Run pairwise comparisons** to see permutation p-values and Holm-adjusted p-values for three or more unpaired groups. With two groups, the overall test already compares that pair. PERMDISP uses no covariate adjustment. In pairing mode, only the dispersion plot is shown.
 - **Tool used**: `vegan::adonis2()`
 - **Display fields**:
   - Grouping variable

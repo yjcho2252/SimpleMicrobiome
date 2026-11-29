@@ -1,11 +1,12 @@
+heatmap_bh_adjust <- function(p) {
+  valid <- is.finite(p)
+  p[!valid] <- NA_real_
+  p[valid] <- stats::p.adjust(p[valid], method = "BH")
+  p
+}
+
 heatmap_adjusted_pvalues <- function(plan) {
   values <- plan$values
-  adjusted <- function(p) {
-    valid <- is.finite(p)
-    p[!valid] <- NA_real_
-    p[valid] <- stats::p.adjust(p[valid], method = "BH")
-    p
-  }
   correlation_p <- function(x, y) {
     tryCatch(
       suppressWarnings(stats::cor.test(x, y, method = plan$method, exact = FALSE)$p.value),
@@ -18,13 +19,13 @@ heatmap_adjusted_pvalues <- function(plan) {
     p <- vapply(seq_len(nrow(pairs)), function(k) {
       correlation_p(values[pairs[k, 1L], ], values[pairs[k, 2L], ])
     }, numeric(1))
-    q[pairs] <- adjusted(p)
+    q[pairs] <- heatmap_bh_adjust(p)
     q[lower.tri(q)] <- t(q)[lower.tri(q)]
     return(q)
   }
   if (identical(plan$type, "continuous")) {
     p <- apply(values, 1, correlation_p, y = plan$group)
-    return(matrix(adjusted(p), ncol = 1L, dimnames = list(rownames(values), plan$columns)))
+    return(matrix(heatmap_bh_adjust(p), ncol = 1L, dimnames = list(rownames(values), plan$columns)))
   }
   p <- matrix(NA_real_, nrow(values), length(plan$columns),
               dimnames = list(rownames(values), plan$columns))
@@ -46,7 +47,102 @@ heatmap_adjusted_pvalues <- function(plan) {
       }, error = function(e) NA_real_)
     })
   }
-  adjusted(p)
+  heatmap_bh_adjust(p)
+}
+
+heatmap_metadata_variable <- function(group) {
+  if (is.numeric(group)) {
+    group[!is.finite(group)] <- NA_real_
+    if (length(unique(group[!is.na(group)])) <= 5L) return(factor(group))
+    return(group)
+  }
+  level_order <- if (is.factor(group)) levels(group) else NULL
+  group <- as.character(group)
+  group[!is.na(group) & !nzchar(trimws(group))] <- NA_character_
+  if (is.null(level_order)) factor(group) else droplevels(factor(group, levels = level_order))
+}
+
+heatmap_metadata_test <- function(taxon, group, prevalence, correlation_method) {
+  keep <- is.finite(taxon) & !is.na(group)
+  taxon <- taxon[keep]
+  group <- group[keep]
+  n <- length(taxon)
+  level_count <- length(unique(group))
+  result <- list(p = NA_real_, n = n, method = "Unavailable", effect = NA_real_, unit_effect = NA_real_)
+  if (n < 3L || level_count < 2L || length(unique(taxon)) < 2L) return(result)
+
+  if (is.factor(group)) {
+    binary_variable <- nlevels(group) == 2L
+    group <- droplevels(group)
+    if (prevalence) {
+      counts <- table(group, taxon)
+      result$method <- "Fisher's exact test"
+      result$p <- tryCatch(stats::fisher.test(counts)$p.value, error = function(e) NA_real_)
+      if (!is.finite(result$p) && level_count > 2L) {
+        result$method <- "Fisher test (Monte Carlo, 100,000 replicates)"
+        result$p <- tryCatch(
+          withr::with_seed(42L, stats::fisher.test(counts, simulate.p.value = TRUE, B = 100000L)$p.value),
+          error = function(e) NA_real_
+        )
+      }
+      if (binary_variable) {
+        # Add a half-count to every cell when a zero would yield infinite odds.
+        if (any(counts == 0L)) counts <- counts + 0.5
+        log_odds <- log(counts[, 2L]) - log(counts[, 1L])
+        result$effect <- unname(diff(log_odds))
+      }
+    } else if (level_count == 2L) {
+      result$method <- "Wilcoxon rank-sum test"
+      test <- stats::wilcox.test(taxon ~ group, exact = FALSE)
+      result$p <- test$p.value
+      if (binary_variable) {
+        # Wilcoxon W uses the first level. Orient the effect as second minus first.
+        result$effect <- 1 - 2 * unname(test$statistic) / prod(table(group))
+      }
+    } else {
+      result$method <- "Kruskal-Wallis test"
+      result$p <- stats::kruskal.test(taxon, group)$p.value
+    }
+  } else if (prevalence) {
+    result$method <- "Logistic regression likelihood-ratio test"
+    # Use the coefficient per standard deviation for color and retain the original-unit estimate.
+    spread <- stats::sd(group)
+    if (!is.finite(spread) || spread <= 0) return(result)
+    fit <- suppressWarnings(stats::glm.fit(cbind(1, (group - mean(group)) / spread), taxon,
+                                           family = stats::binomial()))
+    if (isTRUE(fit$converged) && is.finite(fit$deviance) && fit$rank == 2L) {
+      result$p <- stats::pchisq(max(0, fit$null.deviance - fit$deviance), df = 1L, lower.tail = FALSE)
+      absent <- group[taxon == 0]
+      present <- group[taxon == 1]
+      if (min(absent) < max(present) && min(present) < max(absent)) {
+        result$effect <- fit$coefficients[2L]
+        result$unit_effect <- result$effect / spread
+      }
+    }
+  } else {
+    result$method <- paste(tools::toTitleCase(correlation_method), "correlation test")
+    test <- stats::cor.test(taxon, group, method = correlation_method, exact = FALSE)
+    result$p <- test$p.value
+    result$effect <- unname(test$estimate)
+  }
+  result
+}
+
+heatmap_metadata_results <- function(values, metadata, prevalence, correlation_method) {
+  groups <- lapply(metadata, heatmap_metadata_variable)
+  tests <- lapply(groups, function(group) {
+    lapply(seq_len(nrow(values)), function(i) {
+      heatmap_metadata_test(values[i, ], group, prevalence, correlation_method)
+    })
+  })
+  test_matrix <- function(field) {
+    matrix(
+      unlist(lapply(tests, function(column) vapply(column, `[[`, numeric(1), field)), use.names = FALSE),
+      nrow(values), dimnames = list(rownames(values), names(groups))
+    )
+  }
+  list(tests = tests, groups = groups, q = heatmap_bh_adjust(test_matrix("p")),
+       effects = test_matrix("effect"), values = values)
 }
 
 ## UI
@@ -99,23 +195,22 @@ mod_heatmap_ui <- function(id) {
           choices = character(0),
           selected = NULL
         ),
-        selectInput(
-          ns("secondary_var"),
-          "Secondary Grouping Variable",
-          choices = "None",
-          selected = "None"
+        conditionalPanel("input.group_var === output.all_group_value", ns = ns,
+          selectizeInput(ns("metadata_variables"), "Metadata Variables", choices = NULL, multiple = TRUE,
+                         options = list(plugins = list("remove_button"), placeholder = "Select metadata variables"))
         ),
-        selectInput(ns("column_view"), "Column View", choices = c(
-          "Group Summary" = "group", "Individual Samples" = "samples"
-        )),
         conditionalPanel(
-          "input.column_view !== 'samples'", ns = ns,
-          selectInput(
+          "input.group_var !== output.all_group_value", ns = ns,
+          selectInput(ns("secondary_var"), "Secondary Grouping Variable", choices = "None"),
+          selectInput(ns("column_view"), "Column View", choices = c(
+            "Group Summary" = "group", "Individual Samples" = "samples"
+          )),
+          conditionalPanel("input.column_view !== 'samples'", ns = ns, selectInput(
             ns("group_type"),
             "Group Type",
             choices = c("Auto" = "auto", "Continuous" = "continuous", "Categorical" = "categorical"),
             selected = "auto"
-          )
+          ))
         ),
         hr(),
         h4(icon("sliders"), "Analysis & Plot Settings"),
@@ -137,22 +232,27 @@ mod_heatmap_ui <- function(id) {
           choices = c("TSS" = "tss", "CLR" = "clr"),
           selected = "clr"
         ),
-        selectInput(
+        conditionalPanel("input.group_var !== output.all_group_value", ns = ns, selectInput(
           ns("value_scale"),
           "Heatmap Value Scale",
           choices = c("Raw" = "raw", "Z-score (by taxa)" = "zscore"),
           selected = "raw"
-        ),
+        )),
         tags$details(
           tags$summary("Advanced Options"),
           conditionalPanel(
-            "input.column_view !== 'samples'", ns = ns,
+            "input.group_var !== output.all_group_value && input.column_view !== 'samples'", ns = ns,
             selectInput(
               ns("corr_method"),
               "Correlation Method",
               choices = c("Pearson" = "pearson", "Spearman" = "spearman"),
               selected = "pearson"
             )
+          ),
+          conditionalPanel(
+            "input.group_var === output.all_group_value && input.association_mode === 'abundance'", ns = ns,
+            selectInput(ns("metadata_corr_method"), "Correlation Method",
+                        choices = c("Spearman" = "spearman", "Pearson" = "pearson"))
           ),
           numericInput(
             ns("prevalence_filter_pct"),
@@ -178,19 +278,29 @@ mod_heatmap_ui <- function(id) {
             multiple = TRUE,
             options = list(placeholder = "If selected, only these taxa are shown")
           ),
-          checkboxInput(ns("show_row_dendrogram"), "Show Row Dendrogram (Cluster Row)", value = TRUE),
           conditionalPanel(
-            "input.column_view === 'samples'", ns = ns,
+            "input.group_var === output.all_group_value || input.column_view !== 'samples' || !input.taxa_on_x_axis", ns = ns,
+            checkboxInput(ns("show_row_dendrogram"), "Show Row Dendrogram (Cluster Row)", value = TRUE)
+          ),
+          conditionalPanel(
+            "input.group_var !== output.all_group_value && input.column_view === 'samples'", ns = ns,
             checkboxInput(ns("cluster_sample_columns"), "Cluster Samples Within Groups", value = FALSE)
           ),
           conditionalPanel(
-            "input.column_view !== 'samples'", ns = ns,
+            "input.group_var === output.all_group_value || input.column_view !== 'samples' || input.taxa_on_x_axis", ns = ns,
             checkboxInput(ns("show_col_dendrogram"), "Show Column Dendrogram (Cluster Column)", value = TRUE)
           ),
-          numericInput(ns("abs_limit"), "Signed Color Scale Abs Limit (0 = Auto)", value = 0, min = 0, max = 100, step = 0.1),
+          conditionalPanel("input.group_var !== output.all_group_value", ns = ns,
+            numericInput(ns("abs_limit"), "Signed Color Scale Abs Limit (0 = Auto)", value = 0, min = 0, max = 100, step = 0.1)
+          ),
           conditionalPanel(
-            "input.column_view !== 'samples'", ns = ns,
-            checkboxInput(ns("show_significance_marks"), "Show Significance Marks (*)", value = FALSE),
+            "input.group_var === output.all_group_value || input.column_view !== 'samples'", ns = ns,
+            conditionalPanel("input.group_var === output.all_group_value", ns = ns,
+              checkboxInput(ns("metadata_significance_marks"), "Show Significance Marks (*)", value = TRUE)
+            ),
+            conditionalPanel("input.group_var !== output.all_group_value", ns = ns,
+              checkboxInput(ns("show_significance_marks"), "Show Significance Marks (*)", value = FALSE)
+            ),
             checkboxInput(ns("apply_sig_filter"), "Mask Non-Significant Cells (FDR)", value = FALSE),
             numericInput(ns("q_cutoff"), "FDR Cutoff (q)", value = 0.05, min = 0.0001, max = 1, step = 0.01)
           )
@@ -204,6 +314,11 @@ mod_heatmap_ui <- function(id) {
           numericInput(ns("plot_height"), "Plot Height (px)", value = 700, min = 300, max = 2400, step = 50)
         ),
         numericInput(ns("base_size"), "Base Font Size", value = 10, min = 6, max = 30, step = 1),
+        conditionalPanel("input.group_var === output.all_group_value", ns = ns,
+          selectInput(ns("metadata_cell_color"), "Cell Color", choices = c(
+            "Effect direction and size" = "effect", "FDR-adjusted significance" = "fdr"
+          ))
+        ),
         selectInput(ns("x_label_angle"), "X-Axis Label Angle", choices = c(
           "0\u00b0 Horizontal" = "0", "45\u00b0 Diagonal" = "45", "90\u00b0 Vertical" = "90"
         ), selected = "90"),
@@ -216,6 +331,7 @@ mod_heatmap_ui <- function(id) {
           selectInput(ns("sequential_color_palette"), "Color Palette", sequential_plot_palettes, selected = "blues")
         ),
         checkboxInput(ns("show_cell_values"), "Show Cell Values", value = FALSE),
+        checkboxInput(ns("taxa_on_x_axis"), "Swap X and Y Axes", value = FALSE),
         hr(),
         h5(icon("download"), "Download"),
         tags$div(
@@ -255,28 +371,31 @@ mod_heatmap_ui <- function(id) {
             `data-heatmap-loading` = "true",
             tags$script(HTML(sprintf(
               "$(document).on('shiny:inputchanged', function(event) {
-                if (event.name !== '%s') return;
-                const plot = document.getElementById('%s');
+                 if (event.name !== '%1$s' && event.name !== '%2$s') return;
+                 const view = document.getElementById('%1$s');
+                 const swap = document.getElementById('%2$s');
+                 const plot = document.getElementById('%3$s');
                 if (!plot) return;
-                const stage = plot.parentElement;
-                stage.dataset.fitWidth = event.value === 'samples';
+                 plot.parentElement.dataset.fitWidth = view.value === 'samples' && !swap.checked;
               });",
-              ns("column_view"), ns("corr_heatmap_plot")
+               ns("column_view"), ns("taxa_on_x_axis"), ns("corr_heatmap_plot")
             ))),
-            plotOutput(ns("corr_heatmap_plot"), height = "auto"),
+             plotOutput(ns("corr_heatmap_plot"), height = "auto",
+                        click = clickOpts(ns("metadata_cell"), clip = FALSE)),
             conditionalPanel(
-              "input.column_view !== 'samples' && (input.show_significance_marks || input.apply_sig_filter) && (output.heatmap_test_state === 'off' || output.heatmap_test_state === 'waiting')",
+               "input.group_var !== output.all_group_value && input.column_view !== 'samples' && (input.show_significance_marks || input.apply_sig_filter) && (output.heatmap_test_state === 'off' || output.heatmap_test_state === 'waiting')",
               ns = ns,
               div(class = "heatmap-wait-overlay", role = "status", span("Calculating significance tests..."))
             ),
             conditionalPanel(
-              "input.column_view === 'samples' || !(input.show_significance_marks || input.apply_sig_filter) || (output.heatmap_test_state !== 'off' && output.heatmap_test_state !== 'waiting')",
+               "input.group_var === output.all_group_value || input.column_view === 'samples' || !(input.show_significance_marks || input.apply_sig_filter) || (output.heatmap_test_state !== 'off' && output.heatmap_test_state !== 'waiting')",
               ns = ns,
               div(class = "heatmap-wait-overlay heatmap-drawing-overlay", role = "status",
                   span("Preparing the heatmap. Please wait..."))
             )
           ),
-          plot_legend_output(ns, "heatmap_legend_box", c("corr_heatmap_plot")),
+           uiOutput(ns("metadata_cell_detail")),
+           plot_legend_output(ns, "heatmap_legend_box", c("corr_heatmap_plot")),
           uiOutput(ns("heatmap_status_separator")),
           h5(icon("circle-info"), "Heatmap Status"),
           uiOutput(ns("heatmap_status_box")),
@@ -390,10 +509,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       if (is.null(sd)) {
         return(data.frame())
       }
-      as.data.frame(sd, stringsAsFactors = FALSE)
+      as(sd, "data.frame")
     })
 
     secondary_var_resolved <- reactive({
+      if (all_metadata_view()) return(NULL)
       meta_df <- metadata_df()
       if (is.null(input$secondary_var) || identical(input$secondary_var, "None")) {
         return(NULL)
@@ -402,15 +522,35 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     })
 
     group_columns <- reactive(setdiff(colnames(metadata_df()), "SampleID"))
+    all_group_label <- "All Metadata Variables"
+    all_group_value <- reactive(tail(make.unique(c(group_columns(), "__all_metadata_variables__")), 1L))
+    all_metadata_view <- reactive(identical(input$group_var, all_group_value()))
+    output$all_group_value <- renderText(all_group_value())
+    outputOptions(output, "all_group_value", suspendWhenHidden = FALSE)
+    metadata_choices <- reactiveVal(character())
 
     observeEvent(group_columns(), {
       columns <- group_columns()
+      previous <- metadata_choices()
+      if (!identical(columns, previous)) {
+        selected_variables <- if (!length(previous) || setequal(input$metadata_variables, previous)) {
+          columns
+        } else intersect(columns, input$metadata_variables)
+        updateSelectizeInput(session, "metadata_variables", choices = columns, selected = selected_variables)
+        metadata_choices(columns)
+      }
+      choices <- if (length(columns)) c(columns, stats::setNames(all_group_value(), all_group_label)) else columns
       current <- isolate(input$group_var)
-      selected <- if (isTruthy(current) && current %in% columns) current else head(columns, 1L)
-      updateSelectInput(session, "group_var", choices = columns, selected = selected)
+      selected <- if (isTruthy(current) && current %in% choices) current else head(columns, 1L)
+      updateSelectInput(session, "group_var", choices = choices, selected = selected)
+    })
+
+    observeEvent(all_metadata_view(), {
+      if (all_metadata_view()) updateSelectInput(session, "column_view", selected = "group")
     })
 
     observeEvent(list(group_columns(), input$group_var), {
+      if (all_metadata_view()) return()
       columns <- group_columns()
       primary <- resolve_meta_colname(input$group_var, columns)
       valid_primary <- isTruthy(primary) && primary %in% columns
@@ -484,19 +624,24 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     })
 
 
-    samples_view <- reactive(identical(input$column_view, "samples"))
+    samples_view <- reactive(!all_metadata_view() && identical(input$column_view, "samples"))
 
     current_analysis_settings <- reactive({
+      all_metadata <- all_metadata_view()
       list(
         samples = samples_view(),
+        all_metadata = all_metadata,
         group_var = input$group_var,
-        secondary_var = input$secondary_var,
-        group_type = if (!samples_view()) input$group_type else NULL,
+        metadata_variables = if (all_metadata) intersect(group_columns(), input$metadata_variables) else NULL,
+        secondary_var = if (!all_metadata) input$secondary_var else NULL,
+        group_type = if (!samples_view() && !all_metadata) input$group_type else NULL,
         tax_level = input$tax_level,
         transform_method = input$transform_method,
         association_mode = input$association_mode,
-        corr_method = if (!samples_view()) input$corr_method else NULL,
-        value_scale = if (input$value_scale %in% tss_value_scales) "raw" else input$value_scale,
+        corr_method = if (all_metadata) {
+          if (identical(input$metadata_corr_method, "pearson")) "pearson" else "spearman"
+        } else if (!samples_view()) input$corr_method else NULL,
+        value_scale = if (all_metadata || input$value_scale %in% tss_value_scales) "raw" else input$value_scale,
         prevalence_filter_pct = as.numeric(input$prevalence_filter_pct),
         max_taxa = as.integer(input$max_taxa)
       )
@@ -505,22 +650,27 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     analysis_inputs <- reactive({
       ps <- ps_obj()
       validate(need(!is.null(ps), "Load and preprocess data to view the heatmap."))
-      list(ps = ps, config = current_analysis_settings())
+      settings <- current_analysis_settings()
+      if (settings$all_metadata) {
+        validate(need(length(settings$metadata_variables) > 0L, "Select at least one metadata variable."))
+      }
+      list(ps = ps, config = settings)
     })
 
     corr_payload <- automatic_analysis(active, analysis_inputs, function(request) {
       by_sample <- request$config$samples
+      all_metadata <- request$config$all_metadata
       validate(need(
-        all(vapply(list(input$tax_level, input$transform_method, input$association_mode,
-                        input$value_scale), isTruthy, logical(1))) &&
-          (by_sample || isTruthy(input$corr_method)),
+        all(vapply(list(input$tax_level, input$transform_method, input$association_mode), isTruthy, logical(1))) &&
+          (all_metadata || (isTruthy(input$value_scale) && (by_sample || isTruthy(input$corr_method)))),
         "Choose the required heatmap settings."
       ))
       ps_data <- request$ps
       minimum <- if (by_sample) 1L else 3L
       validate(
         need(phyloseq::nsamples(ps_data) >= minimum, if (by_sample) "At least one sample is required." else "At least 3 samples are required."),
-        need(phyloseq::ntaxa(ps_data) >= minimum, if (by_sample) "At least one taxon is required." else "At least 3 taxa are required.")
+        need(phyloseq::ntaxa(ps_data) >= if (all_metadata) 1L else minimum,
+             if (by_sample || all_metadata) "At least one taxon is required." else "At least 3 taxa are required.")
       )
 
       otu_mat <- heatmap_filtered_matrix()
@@ -554,7 +704,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       }
 
       validate(
-        need(nrow(otu_mat) >= minimum, "Too few taxa remain after prevalence filtering.")
+        need(nrow(otu_mat) >= if (all_metadata) 1L else minimum, "Too few taxa remain after prevalence filtering.")
       )
 
       transformed <- if (identical(input$transform_method, "clr")) {
@@ -572,7 +722,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         transformed
       }
 
-      if (!by_sample) {
+      if (!by_sample && !all_metadata) {
         taxa_var <- apply(analysis_mat, 1, stats::var, na.rm = TRUE)
         keep_var <- is.finite(taxa_var) & taxa_var > 0
         analysis_mat <- analysis_mat[keep_var, , drop = FALSE]
@@ -587,11 +737,21 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
       sig_note <- "Not computed."
       test_plan <- NULL
+      metadata_results <- NULL
 
       if (by_sample) {
         assoc_mat <- analysis_mat
         assoc_type <- if (identical(input$association_mode, "prevalence")) "Sample-level detection" else
           "Sample-level abundance"
+      } else if (all_metadata) {
+        metadata_results <- heatmap_metadata_results(
+          analysis_mat, meta_df[request$config$metadata_variables], identical(input$association_mode, "prevalence"),
+          request$config$corr_method
+        )
+        assoc_mat <- -log10(pmax(metadata_results$q, .Machine$double.xmin))
+        assoc_type <- "Taxa vs metadata variable tests"
+        sig_note <- paste("Each variable is tested separately. Benjamini-Hochberg correction covers all valid",
+                          "tests across the selected variables and taxa in the analysis, including taxa hidden by the display selection.")
       } else if (identical(analysis_target(), "taxa_taxa")) {
         corr_method_eff <- if (identical(input$association_mode, "prevalence")) "pearson" else input$corr_method
         assoc_mat <- stats::cor(t(analysis_mat), method = corr_method_eff, use = "pairwise.complete.obs")
@@ -694,10 +854,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           } else {
             primary_levels <- unique(primary_vec)
             validate(need(length(primary_levels) > 0L, "No samples have a valid primary level."))
-            column_panels <- expand.grid(
-              secondary = levels_keep, primary = primary_levels,
-              stringsAsFactors = FALSE
-            )
+            column_panels <- unique(data.frame(secondary = group_chr, primary = primary_vec))
+            column_panels <- column_panels[order(
+              match(column_panels$primary, primary_levels),
+              match(column_panels$secondary, levels_keep)
+            ), , drop = FALSE]
             column_levels <- column_panels$secondary
             column_ids <- make.unique(paste(column_panels$primary, column_levels, sep = " / "))
             rownames(column_panels) <- column_ids
@@ -741,7 +902,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         }
       }
 
-      assoc_mat[!is.finite(assoc_mat)] <- if (is.null(column_panels)) 0 else NA_real_
+      if (!all_metadata) assoc_mat[!is.finite(assoc_mat)] <- if (is.null(column_panels)) 0 else NA_real_
       raw_assoc_mat <- assoc_mat
 
       if (identical(analysis_target(), "taxa_taxa")) {
@@ -757,7 +918,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         diag(assoc_mat) <- 1
       }
 
-      if (identical(input$value_scale, "zscore") && !identical(input$association_mode, "prevalence")) {
+      if (!all_metadata && identical(input$value_scale, "zscore") && !identical(input$association_mode, "prevalence")) {
         z_by_row <- vapply(seq_len(nrow(assoc_mat)), function(i) {
           row_x <- assoc_mat[i, ]
           row_sd <- stats::sd(row_x, na.rm = TRUE)
@@ -789,6 +950,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         assoc_type = assoc_type,
         sig_note = sig_note,
         test_plan = test_plan,
+        metadata_results = metadata_results,
         run_settings = request$config
       )
     })
@@ -802,6 +964,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
     observe({
       req(heatmap_opened())
+      if (all_metadata_view()) return()
       choices <- c("Raw" = "raw", "Z-score (by taxa)" = "zscore")
       if (identical(input$association_mode, "abundance") && identical(input$transform_method, "tss") &&
           (samples_view() || is_tss_abundance(corr_payload()))) {
@@ -813,10 +976,13 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     })
 
     significance_requested <- reactive(
-      !samples_view() && (isTRUE(input$show_significance_marks) || isTRUE(input$apply_sig_filter))
+      !all_metadata_view() && !samples_view() && (isTRUE(input$show_significance_marks) || isTRUE(input$apply_sig_filter))
     )
     significance_enabled <- debounce(significance_requested, 150)
-    significance_q <- reactive(heatmap_adjusted_pvalues(corr_payload()$test_plan))
+    significance_q <- reactive({
+      payload <- corr_payload()
+      if (payload$run_settings$all_metadata) payload$metadata_results$q else heatmap_adjusted_pvalues(payload$test_plan)
+    })
 
     output$heatmap_test_state <- renderText({
       req(heatmap_opened())
@@ -839,15 +1005,24 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         payload$heat_df$Association <- transform(payload$heat_df$Association)
         payload$run_settings$value_scale <- scale
       }
-      payload$sig_tested <- significance_requested()
+      all_metadata <- payload$run_settings$all_metadata
+      payload$metadata_effect_color <- all_metadata && !identical(input$metadata_cell_color, "fdr")
+      payload$show_marks <- if (all_metadata) !identical(input$metadata_significance_marks, FALSE) else
+        !payload$run_settings$samples && isTRUE(input$show_significance_marks)
+      payload$sig_tested <- all_metadata || significance_requested()
       payload$heat_df$QValue <- NA_real_
       if (payload$sig_tested) {
-        req(isTRUE(significance_enabled()), cancelOutput = TRUE)
+        if (!all_metadata) req(isTRUE(significance_enabled()), cancelOutput = TRUE)
         q <- significance_q()
-        payload$heat_df$QValue <- q[cbind(
+        cell_indices <- cbind(
           match(as.character(payload$heat_df$AxisX), rownames(q)),
           match(as.character(payload$heat_df$AxisY), colnames(q))
-        )]
+        )
+        payload$heat_df$QValue <- q[cell_indices]
+        if (payload$metadata_effect_color) {
+          payload$assoc_mat <- payload$metadata_results$effects
+          payload$heat_df$Association <- payload$assoc_mat[cell_indices]
+        }
       }
       cutoff <- as.numeric(input$q_cutoff)
       if (length(cutoff) != 1L || !is.finite(cutoff)) cutoff <- 0.05
@@ -872,6 +1047,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       updateSelectizeInput(session, "selected_taxa", choices = taxa_choices, selected = selected_keep, server = TRUE)
     }, ignoreInit = FALSE)
 
+    heatmap_display_dpi <- 110
+    heatmap_max_auto_width <- 2400L
+    heatmap_max_sample_height <- 2400L
     heatmap_base_size <- reactive({
       size <- as.numeric(input$base_size)
       if (!isTruthy(size) || !is.finite(size)) size <- 10
@@ -886,13 +1064,14 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       }
     })
 
-    auto_cell_height <- function(n_rows) {
-      max(14, min(26, floor((700 - 230) / max(1, n_rows))))
+    auto_cell_size <- function(n_cells) {
+      max(14, min(26, floor((700 - 230) / max(1, n_cells))))
     }
 
     palette_mode <- reactive({
       payload <- display_corr_payload()
       req(payload)
+      if (payload$run_settings$all_metadata) return(if (payload$metadata_effect_color) "diverging" else "sequential")
       if (isTRUE(payload$run_settings$samples) && identical(input$association_mode, "prevalence")) {
         return("detection")
       }
@@ -935,7 +1114,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
     heatmap_legend_title <- function(payload) {
       settings <- payload$run_settings
-      if (cell_values_are_percent(payload)) {
+      if (payload$metadata_effect_color) {
+        if (identical(settings$association_mode, "prevalence")) "Log odds ratio" else "Correlation coefficient"
+      } else if (settings$all_metadata) {
+        "-log10(q-value)"
+      } else if (cell_values_are_percent(payload)) {
         if (isTRUE(settings$samples)) "Relative\nabundance (%)" else "Mean relative\nabundance (%)"
       } else if (identical(settings$value_scale, "hellinger")) {
         if (isTRUE(settings$samples)) "Square root of\nrelative abundance" else "Square root of mean\nrelative abundance"
@@ -985,12 +1168,32 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       result
     }
 
+    taxa_on_x_axis <- reactive(isTRUE(input$taxa_on_x_axis))
+
+    panel_label_width <- function(font_size) {
+      grid::unit(font_size, "pt") + grid::unit(3, "mm")
+    }
+
+    draw_panel_label <- function(label, border_gp, text_gp) {
+      grid::pushViewport(grid::viewport(clip = "on", gp = text_gp))
+      on.exit(grid::popViewport(), add = TRUE)
+      grid::grid.rect(gp = border_gp)
+      label_width <- grid::convertWidth(grid::stringWidth(label), "inches", valueOnly = TRUE)
+      available_height <- grid::convertHeight(grid::unit(0.9, "npc"), "inches", valueOnly = TRUE)
+      if (label_width > available_height) text_gp$fontsize <- max(4, text_gp$fontsize * available_height / label_width)
+      grid::grid.text(label, rot = 90, gp = text_gp)
+    }
+
     heatmap_plot_spec <- function(canvas_width_mm) {
       payload <- display_corr_payload()
       heat_df <- payload$heat_df
       assoc_mat <- payload$assoc_mat
       panels <- payload$column_panels
       by_sample <- isTRUE(payload$run_settings$samples)
+      transpose <- taxa_on_x_axis()
+      show_row_dend_opt <- (!transpose || is.null(panels)) && isTRUE(input$show_row_dendrogram)
+      show_col_dend_opt <- (transpose || is.null(panels)) && isTRUE(input$show_col_dendrogram)
+      cluster_groups <- if (transpose) show_row_dend_opt else show_col_dend_opt
       show_subfacets <- by_sample && !is.null(panels) && !is.null(payload$column_group)
       if (!is.null(panels)) {
         order_config <- plot_order()
@@ -1005,7 +1208,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         panels <- panels[panel_order, , drop = FALSE]
         assoc_mat <- assoc_mat[, rownames(panels), drop = FALSE]
         panel_split <- droplevels(primary_order[panel_order])
-      } else if (!is.null(payload$column_group) && !isTRUE(input$show_col_dendrogram)) {
+      } else if (!is.null(payload$column_group) && !cluster_groups) {
         columns <- colnames(assoc_mat)
         ordered <- levels(plot_order_factor(columns, payload$column_group, plot_order(), columns))
         assoc_mat <- assoc_mat[, ordered, drop = FALSE]
@@ -1024,24 +1227,31 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         need(requireNamespace("circlize", quietly = TRUE), "Package 'circlize' is required.")
       )
 
-      column_trees <- list()
+      sample_trees <- list()
       if (by_sample && !is.null(panels) && isTRUE(input$cluster_sample_columns)) {
         clustering <- sample_column_clustering(assoc_mat, panels)
-        column_trees <- clustering$trees
+        sample_trees <- clustering$trees
         assoc_mat <- assoc_mat[, clustering$order, drop = FALSE]
         panels <- panels[clustering$order, , drop = FALSE]
+        panel_split <- panel_split[clustering$order]
       }
 
       raw_tss_mean <- cell_values_are_percent(payload)
-      sequential_tss <- raw_tss_mean || length(tss_value_scale_label(payload)) > 0L
+      sequential_scale <- (payload$run_settings$all_metadata && !payload$metadata_effect_color) ||
+        raw_tss_mean || length(tss_value_scale_label(payload)) > 0L
       sample_detection <- by_sample && identical(input$association_mode, "prevalence")
       finite_associations <- heat_df$Association[is.finite(heat_df$Association)]
       if (sample_detection) {
         fill_limit <- 1
-      } else if (sequential_tss) {
+      } else if (sequential_scale) {
         fill_limit <- max(c(0, finite_associations))
         if (fill_limit <= 0) fill_limit <- max(c(0, assoc_mat[is.finite(assoc_mat)]))
-        if (fill_limit <= 0) fill_limit <- 0.01
+        if (fill_limit <= 0) fill_limit <- if (payload$run_settings$all_metadata) 1 else 0.01
+      } else if (payload$metadata_effect_color) {
+        fill_limit <- if (identical(payload$run_settings$association_mode, "prevalence")) {
+          limit <- max(c(0, abs(finite_associations)))
+          if (limit > 0) limit else 1
+        } else 1
       } else {
         absolute_values <- abs(finite_associations)
         fill_limit <- if (length(absolute_values)) {
@@ -1061,12 +1271,6 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       font_family <- "sans"
       sig_fontsize_pt <- max(9, base_size * 1.15)
 
-      # Let ComplexHeatmap allocate horizontal space after laying out labels and the legend.
-      body_height <- NULL
-      if (!identical(input$plot_size_mode, "manual")) {
-        body_height <- grid::unit(nrow(assoc_mat) * auto_cell_height(nrow(assoc_mat)) / 110, "inches")
-      }
-
       sig_mat <- matrix("", nrow = nrow(assoc_mat), ncol = ncol(assoc_mat), dimnames = dimnames(assoc_mat))
       if ("SigMark" %in% colnames(heat_df) && nrow(heat_df) > 0) {
         for (i in seq_len(nrow(heat_df))) {
@@ -1077,13 +1281,30 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           }
         }
       }
+      # Use the significance profiles for both metadata color views so the cell order stays stable.
+      cluster_mat <- if (payload$metadata_effect_color) {
+        corr_payload()$assoc_mat[rownames(assoc_mat), colnames(assoc_mat), drop = FALSE]
+      } else assoc_mat
+      if (transpose) {
+        assoc_mat <- t(assoc_mat)
+        sig_mat <- t(sig_mat)
+        cluster_mat <- t(cluster_mat)
+      }
+
+      # Let ComplexHeatmap allocate horizontal space after laying out labels and the legend.
+      body_height <- NULL
+      sample_dims <- if (transpose && by_sample && !identical(input$plot_size_mode, "manual")) plot_dims_px()
+      if (!identical(input$plot_size_mode, "manual") &&
+          (is.null(sample_dims) || sample_dims$height_px < heatmap_max_sample_height)) {
+        body_height <- grid::unit(nrow(assoc_mat) * auto_cell_size(nrow(assoc_mat)) / heatmap_display_dpi, "inches")
+      }
 
       colors <- heatmap_palette()$colors
       legend_ticks <- list()
       if (sample_detection) {
         col_fun <- circlize::colorRamp2(c(0, 1), colors)
         legend_ticks <- list(at = c(0, 1), labels = c("Absent", "Present"))
-      } else if (sequential_tss) {
+      } else if (sequential_scale) {
         col_fun <- circlize::colorRamp2(seq(0, fill_limit, length.out = length(colors)), colors)
         breaks <- pretty(c(0, fill_limit), n = 4)
         breaks <- c(0, breaks[breaks > 0 & breaks < fill_limit * 0.95], fill_limit)
@@ -1094,22 +1315,19 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
       legend_title <- heatmap_legend_title(payload)
 
-      show_row_dend_opt <- isTRUE(input$show_row_dendrogram)
-      show_col_dend_opt <- is.null(panels) && isTRUE(input$show_col_dendrogram)
-
-      # Recompute clustering on the currently displayed matrix (after taxa filtering)
+      # Recompute clustering after taxa filtering
       # so dendrogram size always matches matrix dimensions.
       row_hc_current <- NULL
       if (show_row_dend_opt && nrow(assoc_mat) >= 3) {
         row_hc_current <- tryCatch(
-          stats::hclust(stats::dist(assoc_mat, method = "euclidean"), method = "average"),
+          stats::hclust(stats::dist(cluster_mat, method = "euclidean"), method = "average"),
           error = function(e) NULL
         )
       }
       col_hc_current <- NULL
       if (show_col_dend_opt && ncol(assoc_mat) >= 3) {
         col_hc_current <- tryCatch(
-          stats::hclust(stats::dist(t(assoc_mat), method = "euclidean"), method = "average"),
+          stats::hclust(stats::dist(t(cluster_mat), method = "euclidean"), method = "average"),
           error = function(e) NULL
         )
       }
@@ -1122,7 +1340,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       }
 
       show_values <- isTRUE(input$show_cell_values)
-      show_marks <- !by_sample && isTRUE(input$show_significance_marks)
+      show_marks <- payload$show_marks
       labels <- matrix("", nrow = nrow(assoc_mat), ncol = ncol(assoc_mat))
       if (show_values) {
         finite <- is.finite(assoc_mat)
@@ -1135,7 +1353,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         }
       }
       if (show_marks) {
-        marked <- sig_mat == "*" & is.finite(assoc_mat)
+        marked <- sig_mat == "*" & (payload$metadata_effect_color | is.finite(assoc_mat))
         labels[marked] <- paste0(labels[marked], "*")
       }
 
@@ -1143,6 +1361,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       legend_params <- c(list(
         title = legend_title,
         title_position = "topcenter",
+        border = "black",
+        tick_length = grid::unit(0, "mm"),
+        legend_gp = grid::gpar(lineend = "butt"),
         title_gp = grid::gpar(fontfamily = font_family, fontsize = legend_fonts[["title"]]),
         labels_gp = grid::gpar(fontfamily = font_family, fontsize = legend_fonts[["labels"]])
       ), legend_ticks)
@@ -1152,22 +1373,32 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         # Match the relative text size and vertical margins of the Taxa Summary facet strips.
         facet_labels <- levels(panel_split)
         facet_gp <- grid::gpar(fontfamily = font_family, fontsize = base_size * 0.8, fontface = "bold")
+        facet_border <- grid::gpar(fill = "#F1F3F5", col = "#595959", lwd = 0.8)
         label_height <- max(grid::grobHeight(grid::textGrob(facet_labels, gp = facet_gp)))
-        primary_strip <- ComplexHeatmap::anno_block(
+        primary_strip <- if (transpose) {
+          ComplexHeatmap::anno_block(which = "row",
+            width = panel_label_width(facet_gp$fontsize),
+            panel_fun = function(index, levels) draw_panel_label(panels$primary[index[1L]], facet_border, facet_gp)
+          )
+        } else ComplexHeatmap::anno_block(
             labels = facet_labels,
-            gp = grid::gpar(fill = "#F1F3F5", col = "#595959", lwd = 0.8),
+            gp = facet_border,
             labels_gp = facet_gp,
             labels_offset = grid::unit(0.5, "npc"), labels_just = "center",
             height = label_height + grid::unit(base_size * 0.8, "pt")
         )
+        sample_annotation <- function(size, fun, ...) {
+          size_arg <- if (transpose) list(width = size) else list(height = size)
+          do.call(ComplexHeatmap::AnnotationFunction, c(list(
+            which = if (transpose) "row" else "column", n = nrow(panels), fun = fun, ...
+          ), size_arg))
+        }
         annotations <- list()
-        if (length(column_trees)) {
-          annotations$trees <- ComplexHeatmap::AnnotationFunction(
-            which = "column",
-            n = ncol(assoc_mat),
-            height = grid::unit(sample_tree_height_pt(base_size), "pt"),
+        if (length(sample_trees)) {
+          annotations$trees <- sample_annotation(
+            size = grid::unit(sample_tree_height_pt(base_size), "pt"),
             fun = function(index) {
-              for (entry in column_trees) {
+              for (entry in sample_trees) {
                 positions <- match(entry$columns, index)
                 if (anyNA(positions)) next
                 tree <- entry$tree
@@ -1185,11 +1416,16 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
                   right_y[k] <- if (right < 0L) 0 else node_y[right]
                   node_x[k] <- (left_x[k] + right_x[k]) / 2
                 }
-                grid::grid.segments(
-                  x0 = c(left_x, right_x, left_x), x1 = c(left_x, right_x, right_x),
-                  y0 = c(left_y, right_y, node_y), y1 = rep(node_y, 3L),
-                  gp = grid::gpar(col = "#595959")
-                )
+                along_start <- c(left_x, right_x, left_x)
+                along_end <- c(left_x, right_x, right_x)
+                depth_start <- c(left_y, right_y, node_y)
+                depth_end <- rep(node_y, 3L)
+                gp <- grid::gpar(col = "#595959")
+                if (transpose) {
+                  grid::grid.segments(1 - depth_start, 1 - along_start, 1 - depth_end, 1 - along_end, gp = gp)
+                } else {
+                  grid::grid.segments(along_start, depth_start, along_end, depth_end, gp = gp)
+                }
               }
             }
           )
@@ -1202,30 +1438,48 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
             panels$primary[previous] == panels$primary[previous + 1L] &
               secondary_labels[previous] != secondary_labels[previous + 1L]
           ] + 1L
-          secondary_strip <- ComplexHeatmap::AnnotationFunction(
-            which = "column",
-            n = ncol(assoc_mat),
-            height = grid::unit(base_size * 1.6, "pt"),
+          subgroup_gp <- grid::gpar(fontfamily = font_family, fontsize = base_size * 0.72)
+          subgroup_border <- grid::gpar(fill = "#FAFBFC", col = "#8A8A8A", lwd = 0.6)
+          annotations$subgroup <- sample_annotation(
+            size = if (transpose) panel_label_width(subgroup_gp$fontsize) else grid::unit(base_size * 1.6, "pt"),
+            var_import = list(secondary_labels = secondary_labels, transpose = transpose,
+                              subgroup_gp = subgroup_gp, subgroup_border = subgroup_border,
+                              draw_panel_label = draw_panel_label),
             fun = function(index) {
               blocks <- rle(secondary_labels[index])
               ends <- cumsum(blocks$lengths)
               for (k in seq_along(ends)) {
                 span <- blocks$lengths[k] / length(index)
                 center <- ends[k] / length(index) - span / 2
-                grid::pushViewport(grid::viewport(x = center, width = span, clip = "on"))
-                grid::grid.rect(gp = grid::gpar(fill = "#FAFBFC", col = "#8A8A8A", lwd = 0.6))
-                grid::grid.text(blocks$values[k], gp = grid::gpar(
-                  fontfamily = font_family, fontsize = base_size * 0.72
-                ))
+                if (transpose) {
+                  grid::pushViewport(grid::viewport(y = 1 - center, height = span, clip = "on"))
+                  draw_panel_label(blocks$values[k], subgroup_border, subgroup_gp)
+                } else {
+                  grid::pushViewport(grid::viewport(x = center, width = span, clip = "on"))
+                  grid::grid.rect(gp = subgroup_border)
+                  grid::grid.text(blocks$values[k], gp = subgroup_gp)
+                }
                 grid::popViewport()
               }
             }
           )
-          annotations$subgroup <- secondary_strip
         }
         panel_titles <- do.call(ComplexHeatmap::HeatmapAnnotation,
-                                c(annotations, list(show_annotation_name = FALSE)))
+                                c(annotations, list(which = if (transpose) "row" else "column", show_annotation_name = FALSE)))
       }
+      if (!is.null(panels)) {
+        grouped_labels <- if (by_sample) panels$sample else panels$secondary
+        if (!is.null(sample_dims) && sample_dims$sample_label_stride > 1L) {
+          keep <- seq.int(1L, length(grouped_labels), by = sample_dims$sample_label_stride)
+          grouped_labels[-keep] <- ""
+        }
+      }
+      row_gap <- grid::unit(1, "mm")
+      if (transpose && by_sample && !is.null(panels)) {
+        row_gap <- min(row_gap, grid::unit((heatmap_max_sample_height * 0.05 / heatmap_display_dpi) /
+                                           max(1L, nlevels(panel_split) - 1L), "inches"))
+      }
+      row_label_fraction <- if (transpose && !is.null(panels)) 0.25 else 0.35
       heatmap <- ComplexHeatmap::Heatmap(
         assoc_mat,
         name = legend_title,
@@ -1236,28 +1490,40 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         border_gp = grid::gpar(col = "#595959", lwd = 1.2),
         cluster_rows = cluster_rows_opt,
         cluster_columns = cluster_cols_opt,
-        column_split = if (is.null(panels)) NULL else panel_split,
+        row_split = if (transpose && !is.null(panels)) panel_split,
+        column_split = if (!transpose && !is.null(panels)) panel_split,
+        cluster_row_slices = FALSE,
         cluster_column_slices = FALSE,
-        column_labels = if (by_sample || is.null(panels)) colnames(assoc_mat) else panels$secondary,
+        row_gap = row_gap,
+        row_labels = if (transpose && !is.null(panels)) grouped_labels else rownames(assoc_mat),
+        column_labels = if (!transpose && !is.null(panels)) grouped_labels else colnames(assoc_mat),
         show_row_dend = show_row_dend_opt,
         show_column_dend = show_col_dend_opt,
         row_dend_side = "left",
-        row_names_side = if (show_row_dend_opt) "right" else "left",
+        row_names_side = if (transpose || show_row_dend_opt) "right" else "left",
         column_names_side = "bottom",
         column_names_rot = heatmap_x_label_angle(),
         row_names_gp = grid::gpar(fontfamily = font_family, fontsize = plot_axis_label_size(base_size, 10), col = "black"),
         column_names_gp = grid::gpar(fontfamily = font_family, fontsize = plot_axis_label_size(base_size, 10), col = "black"),
-        top_annotation = panel_titles,
-        row_names_max_width = grid::unit(min(60, canvas_width_mm * 0.35), "mm"),
+        left_annotation = if (transpose) panel_titles,
+        top_annotation = if (!transpose) panel_titles,
+        row_names_max_width = grid::unit(min(60, canvas_width_mm * row_label_fraction), "mm"),
         show_heatmap_legend = FALSE,
         height = body_height,
+        row_title = NULL,
         column_title = NULL,
         layer_fun = if (show_values || show_marks || length(secondary_breaks)) function(j, i, x, y, width, height, fill) {
-          boundaries <- which(!duplicated(j) & j %in% secondary_breaks)
+          panel_index <- if (transpose) i else j
+          boundaries <- which(!duplicated(panel_index) & panel_index %in% secondary_breaks)
           if (length(boundaries)) {
-            edge <- x[boundaries] - width[boundaries] / 2
-            grid::grid.segments(x0 = edge, x1 = edge, y0 = 0, y1 = 1,
-                                gp = grid::gpar(col = "#595959", lwd = 1.2))
+            gp <- grid::gpar(col = "#595959", lwd = 1.2)
+            if (transpose) {
+              edge <- y[boundaries] + height[boundaries] / 2
+              grid::grid.segments(x0 = 0, x1 = 1, y0 = edge, y1 = edge, gp = gp)
+            } else {
+              edge <- x[boundaries] - width[boundaries] / 2
+              grid::grid.segments(x0 = edge, x1 = edge, y0 = 0, y1 = 1, gp = gp)
+            }
           }
           text <- labels[cbind(i, j)]
           drawn <- which(nzchar(text))
@@ -1285,18 +1551,22 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           )
         } else NULL
       )
-      list(heatmap = heatmap, colors = col_fun, legend = legend_params)
+      list(heatmap = heatmap, colors = col_fun, legend = legend_params,
+           metadata_cells = if (payload$run_settings$all_metadata) dimnames(assoc_mat),
+           taxa_on_x_axis = transpose)
     }
 
     heatmap_legend_font_sizes <- reactive({
-      base_size <- heatmap_base_size()
-      c(title = max(6, base_size * 0.9), labels = max(5, base_size * 0.85))
+      # Match the apparent size of legend text in plots rendered at 96 DPI.
+      plot_legend_font_sizes(heatmap_base_size() * 96 / heatmap_display_dpi)
     })
 
     plot_dims_px <- reactive({
+      transpose <- taxa_on_x_axis()
       tree_space_px <- if (samples_view() && isTRUE(input$cluster_sample_columns)) {
-        ceiling(sample_tree_height_pt(heatmap_base_size()) * 110 / 72) + 4L
+        ceiling(sample_tree_height_pt(heatmap_base_size()) * heatmap_display_dpi / 72) + 4L
       } else 0L
+      top_tree_px <- if (transpose) 0L else tree_space_px
       if (identical(input$plot_size_mode, "manual")) {
         clamp_dimension <- function(value, fallback, minimum) {
           if (is.null(value) || !is.finite(value)) value <- fallback
@@ -1304,7 +1574,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         }
         return(list(
           width_px = clamp_dimension(input$plot_width, 900L, 400L),
-          height_px = clamp_dimension(input$plot_height, 700L, 300L) + tree_space_px
+          height_px = clamp_dimension(input$plot_height, 700L, 300L) + top_tree_px
         ))
       }
       payload <- tryCatch(display_corr_payload(), error = function(e) NULL)
@@ -1318,13 +1588,15 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           assoc_mat <- assoc_mat[taxa_keep, , drop = FALSE]
         }
       }
+      if (transpose) assoc_mat <- t(assoc_mat)
       n_cols <- ncol(assoc_mat)
       n_rows <- nrow(assoc_mat)
       base_size <- heatmap_base_size()
       label_size <- plot_axis_label_size(base_size, 10)
       panels <- payload$column_panels
       by_sample <- isTRUE(payload$run_settings$samples)
-      column_labels <- if (by_sample || is.null(panels)) colnames(assoc_mat) else panels$secondary
+      column_labels <- if (transpose || by_sample || is.null(panels)) colnames(assoc_mat) else panels$secondary
+      row_labels <- if (transpose && !is.null(panels) && !by_sample) panels$secondary else rownames(assoc_mat)
 
       # Measure label widths on a temporary device without creating a graphics file.
       grDevices::pdf(NULL)
@@ -1332,44 +1604,81 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       text_width_px <- function(labels, size) {
         grid::pushViewport(grid::viewport(gp = grid::gpar(fontfamily = "sans", fontsize = size)))
         on.exit(grid::popViewport(), add = TRUE)
-        max(grid::convertWidth(grid::stringWidth(labels), "inches", valueOnly = TRUE)) * 110
+        max(grid::convertWidth(grid::stringWidth(labels), "inches", valueOnly = TRUE)) * heatmap_display_dpi
       }
-      label_cap_px <- 60 / 25.4 * 110
-      row_labels_px <- min(label_cap_px, text_width_px(rownames(assoc_mat), label_size))
+      label_cap_px <- 60 / 25.4 * heatmap_display_dpi
+      row_labels_px <- min(label_cap_px, text_width_px(row_labels, label_size))
       column_label_width <- text_width_px(column_labels, label_size)
       radians <- heatmap_x_label_angle() * pi / 180
-      label_height <- label_size * 110 / 72
+      label_height <- label_size * heatmap_display_dpi / 72
       column_labels_px <- min(label_cap_px, column_label_width * sin(radians) + label_height * cos(radians))
       legend_fonts <- heatmap_legend_font_sizes()
       legend_px <- max(
         text_width_px(heatmap_legend_title(payload), legend_fonts[["title"]]),
         text_width_px("-100.00", legend_fonts[["labels"]]) + 36
       )
-      horizontal_space <- row_labels_px + legend_px + if (isTRUE(input$show_row_dendrogram)) 170 else 100
+      row_dendrogram <- (!transpose || is.null(panels)) && isTRUE(input$show_row_dendrogram)
+      horizontal_space <- row_labels_px + legend_px + if (row_dendrogram) 170 else 100
       vertical_space <- max(230, column_labels_px + if (isTRUE(input$show_col_dendrogram)) 120 else 80)
-      if (by_sample && !is.null(payload$column_group)) {
-        vertical_space <- vertical_space + ceiling(base_size * 1.6 * 110 / 72)
+      if (by_sample && !transpose && !is.null(payload$column_group)) {
+        vertical_space <- vertical_space + ceiling(base_size * 1.6 * heatmap_display_dpi / 72)
       }
       panel_gap_px <- if (is.null(panels)) 0 else 8 * (length(unique(panels$primary)) - 1L)
+      if (transpose && !is.null(panels)) {
+        strip_width <- panel_label_width(base_size * 0.8)
+        if (by_sample) {
+          horizontal_space <- horizontal_space + tree_space_px
+          if (!is.null(payload$column_group)) {
+            strip_width <- strip_width + panel_label_width(base_size * 0.72)
+          }
+          panel_gap_px <- min(panel_gap_px, heatmap_max_sample_height * 0.05)
+        }
+        horizontal_space <- horizontal_space + grid::convertWidth(strip_width, "inches", valueOnly = TRUE) * heatmap_display_dpi
+        vertical_space <- vertical_space + panel_gap_px
+        panel_gap_px <- 0
+      }
       label_span_px <- column_label_width * cos(radians) + label_height * sin(radians)
-      target_cell_width <- max(if (by_sample) 24 else 36, ceiling(base_size * 2.8), min(120, label_span_px + 8))
+      target_cell_width <- if (transpose) {
+        # Rotated taxon names use vertical space. Only horizontal names need their full width per cell.
+        label_spacing <- if (radians == 0) min(120, label_span_px + 8) else label_height / sin(radians) + 4
+        max(auto_cell_size(n_cols), ceiling(label_spacing))
+      } else {
+        max(if (by_sample) 24 else 36, ceiling(base_size * 2.8), min(120, label_span_px + 8))
+      }
       width_px <- as.integer(ceiling(max(500, n_cols * target_cell_width + horizontal_space + panel_gap_px)))
-      height_px <- as.integer(ceiling(max(700, n_rows * auto_cell_height(n_rows) + vertical_space))) + tree_space_px
+      if (transpose) width_px <- min(width_px, heatmap_max_auto_width)
+      height_px <- as.integer(ceiling(max(700, n_rows * auto_cell_size(n_rows) + vertical_space))) + top_tree_px
+      sample_label_stride <- 1L
+      if (transpose && by_sample && height_px > heatmap_max_sample_height) {
+        height_px <- heatmap_max_sample_height
+        sample_label_stride <- ceiling(n_rows * label_height / (height_px - vertical_space))
+      }
 
-      list(width_px = width_px, height_px = height_px)
+      list(width_px = width_px, height_px = height_px, taxa_on_x_axis = transpose,
+           sample_label_stride = sample_label_stride)
     })
 
     display_plot_width <- reactive({
-      width <- plot_dims_px()$width_px
-      if (samples_view() && !identical(input$plot_size_mode, "manual")) {
-        # Keep the render size independent of the output container's layout.
-        # The browser fits the resulting image to the available width.
-        width <- min(width, 2400L)
+      dims <- plot_dims_px()
+      width <- dims$width_px
+      if (identical(input$plot_size_mode, "manual")) return(width)
+      if (all_metadata_view() || isTRUE(dims$taxa_on_x_axis)) {
+        panel_width <- session$clientData[[paste0("output_", session$ns("corr_heatmap_plot"), "_width")]]
+        if (length(panel_width) == 1L && is.finite(panel_width) && panel_width > 0) {
+          # Keep a usable drawing width on narrow screens, with overflow confined to the plot stage.
+          return(min(width, max(400L, floor(panel_width)), heatmap_max_auto_width))
+        }
+        return(min(width, heatmap_max_auto_width))
       }
+      if (samples_view()) return(min(width, heatmap_max_auto_width))
       width
     })
 
-    draw_heatmap <- function() {
+    metadata_cell_bounds <- reactiveVal(NULL)
+    selected_metadata_cell <- reactiveVal(NULL)
+    observeEvent(analysis_inputs(), selected_metadata_cell(NULL), ignoreInit = TRUE)
+
+    draw_heatmap <- function(record_cells = FALSE) {
       grid::grid.newpage()
       canvas_width <- grid::convertWidth(grid::unit(1, "npc"), "mm", valueOnly = TRUE)
       canvas_height <- grid::convertHeight(grid::unit(1, "npc"), "mm", valueOnly = TRUE)
@@ -1401,41 +1710,142 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       grid::pushViewport(grid::viewport(layout.pos.row = 1, layout.pos.col = 1,
                                        clip = "on", name = "association_heatmap_panel"))
       left_pad_mm <- if (isTRUE(input$show_row_dendrogram)) 16 else 10
-      ComplexHeatmap::draw(spec$heatmap, newpage = FALSE, show_heatmap_legend = FALSE,
-                           padding = grid::unit(c(10, 4, 6, left_pad_mm), "mm"))
+      drawn <- ComplexHeatmap::draw(spec$heatmap, newpage = FALSE, show_heatmap_legend = FALSE,
+                                   padding = grid::unit(c(10, 4, 6, left_pad_mm), "mm"))
+      if (record_cells && !is.null(spec$metadata_cells)) {
+        ComplexHeatmap::decorate_heatmap_body(spec$legend$title, {
+          lower <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
+          upper <- grid::deviceLoc(grid::unit(1, "npc"), grid::unit(1, "npc"), valueOnly = TRUE)
+          size <- grDevices::dev.size("in")
+          pixels_per_inch <- grDevices::dev.size("px") / size
+          bounds <- list(x = c(lower$x, upper$x) * pixels_per_inch[1L],
+                         y = (size[2L] - c(upper$y, lower$y)) * pixels_per_inch[2L])
+        }, envir = environment())
+        bounds$rows <- spec$metadata_cells[[1L]][ComplexHeatmap::row_order(drawn)]
+        bounds$columns <- spec$metadata_cells[[2L]][ComplexHeatmap::column_order(drawn)]
+        bounds$taxa_on_x_axis <- spec$taxa_on_x_axis
+        metadata_cell_bounds(bounds)
+      }
       grid::seekViewport("association_heatmap_layout")
       grid::pushViewport(grid::viewport(layout.pos.row = if (place_right) 1 else 2,
                                        layout.pos.col = if (place_right) 2 else 1,
                                        clip = "on", name = "association_heatmap_legend"))
-      ComplexHeatmap::draw(legend, x = grid::unit(0.5, "npc"), y = grid::unit(0.5, "npc"),
+      legend_x <- grid::unit(0.5, "npc")
+      if (place_right) legend_x <- legend_x - grid::unit(5, "mm")
+      ComplexHeatmap::draw(legend, x = legend_x, y = grid::unit(0.5, "npc"),
                            just = c("center", "center"))
       grid::upViewport(0)
       invisible(NULL)
     }
 
     output$corr_heatmap_plot <- renderPlot(
-      draw_heatmap(),
+      {
+        metadata_cell_bounds(NULL)
+        draw_heatmap(record_cells = TRUE)
+      },
       width = function() display_plot_width(),
       height = function() plot_dims_px()$height_px,
-      res = 110
+      res = heatmap_display_dpi,
+      execOnResize = TRUE
     )
     # Draw while the result panel is still hidden so the "Preparing the heatmap"
     # prompt stays visible until the finished image is ready.
     outputOptions(output, "corr_heatmap_plot", suspendWhenHidden = FALSE)
 
+    observeEvent(input$metadata_cell, {
+      req(all_metadata_view(), metadata_cell_bounds())
+      bounds <- metadata_cell_bounds()
+      point <- input$metadata_cell$coords_img
+      req(length(point$x) == 1L, length(point$y) == 1L)
+      x <- (point$x - bounds$x[1L]) / diff(bounds$x)
+      y <- (point$y - bounds$y[1L]) / diff(bounds$y)
+      if (all(is.finite(c(x, y))) && x >= 0 && x < 1 && y >= 0 && y < 1) {
+        row <- bounds$rows[floor(y * length(bounds$rows)) + 1L]
+        column <- bounds$columns[floor(x * length(bounds$columns)) + 1L]
+        selected_metadata_cell(if (bounds$taxa_on_x_axis) {
+          list(taxon = column, variable = row)
+        } else {
+          list(taxon = row, variable = column)
+        })
+      }
+    })
+
+    output$metadata_cell_detail <- renderUI({
+      if (!all_metadata_view()) return(NULL)
+      payload <- corr_payload()
+      cell <- selected_metadata_cell()
+      if (is.null(cell)) return(tags$p("Click a cell to see its test and sample summary."))
+      results <- payload$metadata_results
+      row <- match(cell$taxon, rownames(results$values))
+      test <- results$tests[[cell$variable]][[row]]
+      group <- results$groups[[cell$variable]]
+      prevalence <- identical(payload$run_settings$association_mode, "prevalence")
+      format_stat <- function(value) if (is.finite(value)) format(value, digits = 4) else "Unavailable"
+      summary <- if (is.factor(group)) {
+        values <- results$values[row, ]
+        keep <- is.finite(values) & !is.na(group)
+        by_level <- split(values[keep], group[keep], drop = TRUE)
+        percent <- prevalence || identical(payload$run_settings$transform_method, "tss")
+        measure <- if (prevalence) "Detected (%)" else if (percent) "Mean relative abundance (%)" else "Mean CLR abundance"
+        tagList(
+          if (nlevels(group) == 2L) {
+            effect_label <- if (prevalence) "Log odds ratio" else "Rank-biserial correlation"
+            tags$p(sprintf("%s (%s vs %s): %s", effect_label, levels(group)[2L], levels(group)[1L], format_stat(test$effect)))
+          },
+          tags$table(class = "table table-condensed",
+            tags$thead(tags$tr(tags$th("Level"), tags$th("Samples"), tags$th(measure))),
+            tags$tbody(lapply(names(by_level), function(level) {
+              measured <- by_level[[level]]
+              tags$tr(tags$td(level), tags$td(length(measured)),
+                      tags$td(format_stat(mean(measured) * if (percent) 100 else 1)))
+            }))
+          )
+        )
+      } else if (prevalence) {
+        tagList(
+          tags$p("Log odds ratio per standard deviation: ", format_stat(test$effect)),
+          tags$p("Odds ratio per original unit: ", format_stat(exp(test$unit_effect)))
+        )
+      } else {
+        tags$p("Correlation coefficient: ", format_stat(test$effect))
+      }
+      tags$div(class = "app-result-card",
+        style = sprintf("width: %dpx; max-width: 100%%; overflow-x: auto;", display_plot_width()),
+        tags$h5(paste(cell$taxon, "\u00d7", cell$variable)),
+        tags$p(test$method, " \u00b7 Samples: ", test$n, " \u00b7 p: ", format_stat(test$p),
+               " \u00b7 q: ", format_stat(results$q[cell$taxon, cell$variable])),
+        summary
+      )
+    })
+
     output$heatmap_status <- renderText({
       req(display_corr_payload())
       payload <- display_corr_payload()
+      if (payload$run_settings$all_metadata) {
+        settings <- payload$run_settings
+        return(paste(c(
+          paste0("Primary grouping variable: ", all_group_label),
+          paste0("Metadata variables: ", ncol(payload$assoc_mat)),
+          paste0("Taxonomic level: ", settings$tax_level),
+          paste0("Mode: ", if (identical(settings$association_mode, "prevalence")) "Prevalence (detection)" else
+            paste(toupper(settings$transform_method), "abundance")),
+          paste0("Heatmap scale: ", heatmap_legend_title(payload)),
+          paste0("Valid tests: ", payload$n_tests),
+          paste0("Cells with q \u2264 ", format(payload$q_cutoff), ": ", payload$n_sig),
+          payload$sig_note
+        ), collapse = "\n"))
+      }
       by_sample <- isTRUE(payload$run_settings$samples)
       sample_detection <- by_sample && identical(input$association_mode, "prevalence")
       primary_group_label <- if (is.null(input$group_var) || !nzchar(input$group_var)) "(Not selected)" else input$group_var
       current_secondary_var <- secondary_var_resolved()
       secondary_group_label <- if (is.null(current_secondary_var)) "(None)" else current_secondary_var
       analysis_scope_label <- if (by_sample) {
+        sample_axis <- if (taxa_on_x_axis()) "row" else "column"
         if (is.null(payload$column_group)) {
-          "Each column is one sample. Primary groups define panels."
+          paste("Each", sample_axis, "is one sample. Primary groups define panels.")
         } else {
-          "Each column is one sample. Primary groups define panels with labeled secondary subpanels."
+          paste("Each", sample_axis, "is one sample. Primary groups define panels with labeled secondary subpanels.")
         }
       } else if (is.null(current_secondary_var)) {
         "Primary groups are used directly."
@@ -1556,7 +1966,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         box_width <- 600
       }
       tags$div(
-        style = paste(sprintf("width: %spx;", box_width), "min-width: 0; height: auto; overflow: visible;"),
+        style = paste(sprintf("width: %spx;", box_width), "max-width: 100%; min-width: 0; height: auto;"),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55; white-space: normal; overflow-wrap: anywhere;",
           heatmap_figure_legend(payload)
@@ -1588,7 +1998,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         "Significance tests are calculated when significance marks or FDR masking is enabled."
       if (payload$sig_tested) {
         significance_text <- payload$sig_note
-        if (isTRUE(input$show_significance_marks)) {
+        if (payload$show_marks) {
           significance_text <- paste0(
             "An asterisk (*) marks a cell with a Benjamini-Hochberg-adjusted p-value (q) at or below ",
             format(payload$q_cutoff), ". ", significance_text
@@ -1620,7 +2030,22 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           paste0("Colors show log10(x + 1), where x is ", quantity, " expressed as a percentage.")
         }
       }
-      body_text <- if (by_sample) {
+      body_text <- if (settings$all_metadata) {
+        axis_text <- if (taxa_on_x_axis()) "Each row represents a metadata variable." else
+          "Each column represents a metadata variable."
+        if (payload$metadata_effect_color) {
+          effect_text <- if (identical(settings$association_mode, "prevalence")) {
+            "Colors show log odds ratios per standard deviation of a continuous variable or for a two-level comparison."
+          } else {
+            "Colors show correlations for continuous variables or rank-biserial correlations for two-level comparisons."
+          }
+          paste(axis_text, effect_text, "Cell details identify the reference level for each comparison.",
+                "Gray marks unavailable effects, variables with three or more levels, or cells hidden by the FDR mask.")
+        } else {
+          paste(axis_text, "Darker colors indicate smaller adjusted p-values.",
+                "Gray cells indicate unavailable results or results hidden by the FDR mask.")
+        }
+      } else if (by_sample) {
         measurement <- if (identical(settings$association_mode, "prevalence")) {
           "Cell color shows whether the taxon was detected in that sample."
         } else if (identical(settings$value_scale, "zscore")) {
@@ -1633,7 +2058,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           "Cell color shows CLR-transformed abundance in that sample."
         }
         paste(
-          "Each column is one sample, labeled by SampleID.",
+          paste("Each", if (taxa_on_x_axis()) "row" else "column", "is one sample."),
+          if (taxa_on_x_axis() && isTRUE(plot_dims_px()$sample_label_stride > 1L)) {
+            "Sample IDs are shown at intervals to fit the figure height."
+          } else "Samples are labeled by SampleID.",
           paste0("Panels show ", settings$group_var, " groups."),
           if (!is.null(payload$column_group)) paste0("Labeled subpanels show ", payload$column_group, " groups within each panel.") else "",
           measurement,
@@ -1652,7 +2080,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           )
         }
         paste0(
-          "Panels represent ", input$group_var, ", and columns within each panel represent ",
+           "Panels represent ", input$group_var, ", and ", if (taxa_on_x_axis()) "rows" else "columns",
+           " within each panel represent ",
           group_label, ". ", cell_summary,
           " Panels share the same color scale. Gray marks unavailable or masked values."
         )
@@ -1703,6 +2132,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         tags$div(
           style = "white-space: normal; overflow-wrap: anywhere;",
           tags$div(body_text),
+          if (length(input$selected_taxa) == 0L) {
+            tags$div(
+              "If more taxa pass the prevalence filter than the Max Taxa limit, taxa are selected by highest total count across all included samples before transformation."
+            )
+          },
           if (isTRUE(input$show_cell_values)) {
             tags$div(
               if (cell_values_are_percent(payload)) {
@@ -1720,6 +2154,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
     output$download_heatmap_png <- downloadHandler(
       filename = function() {
+        if (all_metadata_view()) return(paste0("association_heatmap_all_metadata_", Sys.Date(), ".png"))
         paste0(
           "association_heatmap_",
           analysis_target(),
@@ -1738,8 +2173,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         dpi_val <- 300
         grDevices::png(
           filename = file,
-          width = dims$width_px / 110,
-          height = dims$height_px / 110,
+          width = dims$width_px / heatmap_display_dpi,
+          height = dims$height_px / heatmap_display_dpi,
           units = "in",
           res = dpi_val,
           bg = "white"
@@ -1750,10 +2185,12 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     )
 
     output$download_corr_tsv <- downloadHandler(
-      filename = function() paste0("association_matrix_", analysis_target(), "_", Sys.Date(), ".tsv"),
+      filename = function() paste0("association_matrix_", if (all_metadata_view()) "all_metadata" else analysis_target(),
+                                   "_", Sys.Date(), ".tsv"),
       content = function(file) {
-        req(display_corr_payload())
-        mat_df <- as.data.frame(display_corr_payload()$assoc_mat, stringsAsFactors = FALSE)
+        payload <- display_corr_payload()
+        export_mat <- if (payload$run_settings$all_metadata) corr_payload()$assoc_mat else payload$assoc_mat
+        mat_df <- as.data.frame(export_mat, stringsAsFactors = FALSE)
         mat_df <- cbind(Taxon = rownames(mat_df), mat_df, stringsAsFactors = FALSE)
         utils::write.table(mat_df, file = file, sep = "\t", quote = FALSE, row.names = FALSE)
       }
