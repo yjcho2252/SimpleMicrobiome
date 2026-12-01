@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-01] v1.3.0
+
+- Added a shared background queue for all analysis menus, with live job status, queue positions, and wait estimates. Up to four jobs can run at once by default.
+- Added BIOENV with a Global BEST permutation test in Beta Diversity and refined heatmap displays and result downloads. See the [release notes](docs/releases/2026-12-01-v1.3.0.md).
+
 ## [2026-11-29] v1.2.4
 
 - Association Heatmap supports selecting multiple metadata variables, coloring cells by effect direction and size, and swapping axes in every view.

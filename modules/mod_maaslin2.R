@@ -134,7 +134,14 @@ mod_maaslin2_ui <- function(id) {
              el.style.width = msg.width;
              el.style.maxWidth = '100%';
            });"
-        ))
+        )),
+        differential_download_section(
+          ns, "run_maaslin2_btn",
+          differential_download_button(ns("download_association_heatmap"), "Heatmap (PNG)"),
+          differential_download_button(ns("download_volcano"), "Volcano plot (PNG)"),
+          differential_download_button(ns("download_barplot"), "Bar plot (PNG)"),
+          differential_download_button(ns("download_maaslin2_table"), "Results table (TSV)")
+        )
       ),
       mainPanel(
         h4("MaAsLin2"),
@@ -148,24 +155,20 @@ mod_maaslin2_ui <- function(id) {
             tabPanel("Summary Plot",
                      numericInput(ns("association_q"), "q-value threshold", 0.05, min = 0, max = 1, step = 0.01),
                      numericInput(ns("association_top"), "Maximum taxa", 20, min = 1, max = 50, step = 1),
-                     downloadButton(ns("download_association_heatmap"), "Download heatmap (PNG)"),
                      p("Click a cell to see its coefficient and q-value."),
                      uiOutput(ns("association_heatmap_container")),
                      textOutput(ns("association_detail"))),
             tabPanel("Volcano plot",
-                     downloadButton(ns("download_volcano"), "Download plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
                        style = "margin-top: 8px;",
                        plotOutput(ns("maaslin2_plot"), height = "auto")
                      )),
             tabPanel("Bar plot",
-                     downloadButton(ns("download_barplot"), "Download plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
                        style = "margin-top: 8px;",
                        plotOutput(ns("maaslin2_barplot"), height = "auto")
                      )),
             tabPanel("Table",
-                     downloadButton(ns("download_maaslin2_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
                        style = "position: relative; z-index: 1; margin-bottom: 18px;",
                        p("Select a result row to inspect the observed values."),
@@ -217,7 +220,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     observe({
       width_px <- suppressWarnings(as.integer(input$plot_width))
-      if (!is.finite(width_px) || is.na(width_px) || width_px <= 0) width_px <- 900L
+      if (length(width_px) != 1L || !is.finite(width_px) || width_px <= 0) width_px <- 900L
       session$sendCustomMessage(
         "set-tab-container-width",
         list(id = session$ns("maaslin2_tab_container"), width = paste0(width_px, "px"))
@@ -459,34 +462,33 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       paste(lines, collapse = "\n")
     })
 
-    ps_filtered <- reactive({
-      req(ps_obj(), input$group_var, input$tax_level)
-
-      info <- group_selection_info()
+    filter_model_input <- function(request) {
+      config <- request$settings
+      info <- request$groups
       selected_levels <- info$selected_levels
 
       validate(
-        need(continuous_primary() || length(selected_levels) >= 2, "ERROR: Select at least two group levels.")
+        need(config$continuous || length(selected_levels) >= 2, "ERROR: Select at least two group levels.")
       )
       validate(
-        need(continuous_primary() || input$reference_level %in% selected_levels,
+        need(config$continuous || config$reference_level %in% selected_levels,
              "ERROR: Select a valid reference level from included levels.")
       )
 
-      ps <- ps_obj()
+      ps <- request$ps
       selected_ids <- info$selected_ids
       validate(
         need(length(selected_ids) > 0, "ERROR: No samples found for selected filter combination.")
       )
-      if (continuous_primary()) {
+      if (config$continuous) {
         values <- phyloseq::sample_data(ps)[[info$group_var]]
         validate(need(length(unique(values[is.finite(values)])) >= 2,
                       "The continuous primary variable must have at least two distinct finite values."))
       }
       ps_sub <- phyloseq::prune_samples(selected_ids, ps)
 
-      if (input$tax_level != "ASV") {
-        tax_rank <- input$tax_level
+      if (config$tax_level != "ASV") {
+        tax_rank <- config$tax_level
         validate(
           need(!is.null(phyloseq::tax_table(ps_sub)), "ERROR: Taxonomic table missing for aggregation.")
         )
@@ -511,7 +513,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
 
       ps_sub
-    })
+    }
 
     maaslin2_running <- reactiveVal(FALSE)
     maaslin2_run_nonce <- reactiveVal(0L)
@@ -568,15 +570,6 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       !is.null(previous) && !identical(previous, current_analysis_settings())
     })
 
-    update_run_button <- function(running) {
-      session$sendCustomMessage("toggle-maaslin2-run-btn", list(
-        id = session$ns("run_maaslin2_btn"),
-        disabled = running,
-        running = running,
-        label = if (running) "Running..." else "Run MaAsLin2"
-      ))
-    }
-
     observeEvent(input$run_maaslin2_btn, {
       now_ts <- Sys.time()
       next_allowed <- maaslin2_next_allowed_at()
@@ -587,7 +580,6 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
 
       if (!is.na(next_allowed) && now_ts < next_allowed) {
-        update_run_button(FALSE)
         wait_sec <- ceiling(as.numeric(difftime(next_allowed, now_ts, units = "secs")))
         showNotification(
           paste0("Please wait ", wait_sec, " second(s) before running again."),
@@ -601,371 +593,365 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       maaslin2_run_nonce(maaslin2_run_nonce() + 1L)
     }, ignoreInit = TRUE)
 
-    maaslin2_res <- eventReactive(maaslin2_run_nonce(), {
-      on.exit({
-        maaslin2_running(FALSE)
-        update_run_button(FALSE)
-      }, add = TRUE)
-      req(ps_filtered())
-
+    maaslin2_job <- queued_analysis("MaAsLin2", function() {
+      req(ps_obj(), input$group_var, input$tax_level)
+      list(ps = ps_obj(), groups = group_selection_info(), settings = current_analysis_settings())
+    }, function(request) {
+      validate(need(requireNamespace("Maaslin2", quietly = TRUE),
+                    "MaAsLin2 package is not installed. Please install 'Maaslin2' first."))
+      config <- request$settings
+      current_group_var <- request$groups$group_var
+      notices <- character()
+      ps_current <- filter_model_input(request)
+      otu_for_var <- as.matrix(phyloseq::otu_table(ps_current))
+      if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
+        otu_for_var <- t(otu_for_var)
+      }
+      taxa_var <- apply(otu_for_var, 1, stats::var, na.rm = TRUE)
+      keep_taxa <- rownames(otu_for_var)[is.finite(taxa_var) & taxa_var > 0]
+      removed_taxa <- setdiff(phyloseq::taxa_names(ps_current), keep_taxa)
+      if (length(removed_taxa) > 0) {
+        ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
+        preview_removed <- paste(utils::head(removed_taxa, 5), collapse = ", ")
+        more_suffix <- if (length(removed_taxa) > 5) paste0(" ... (+", length(removed_taxa) - 5, " more)") else ""
+        notices <- paste0("Removed ", length(removed_taxa),
+                          " zero-variance taxa before MaAsLin2: ", preview_removed, more_suffix)
+      }
       validate(
-        need(requireNamespace("Maaslin2", quietly = TRUE),
-             "MaAsLin2 package is not installed. Please install 'Maaslin2' first.")
+        need(phyloseq::ntaxa(ps_current) > 0, "No taxa remain after removing zero-variance taxa.")
       )
 
-      current_group_var <- group_selection_info()$group_var
-      maaslin2_running(TRUE)
+      otu_mat <- as.matrix(phyloseq::otu_table(ps_current))
+      if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
+        otu_mat <- t(otu_mat)
+      }
+      input_data <- as.data.frame(t(otu_mat), stringsAsFactors = FALSE, check.names = FALSE)
 
-      update_run_button(TRUE)
+      input_metadata <- as(phyloseq::sample_data(ps_current), "data.frame")
+      input_metadata$SampleID <- rownames(input_metadata)
+      rownames(input_metadata) <- input_metadata$SampleID
 
-      result <- tryCatch({
-        withProgress(message = "Running MaAsLin2...", value = 0, {
-          ps_current <- ps_filtered()
-          otu_for_var <- as.matrix(phyloseq::otu_table(ps_current))
-          if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
-            otu_for_var <- t(otu_for_var)
-          }
-          taxa_var <- apply(otu_for_var, 1, stats::var, na.rm = TRUE)
-          keep_taxa <- rownames(otu_for_var)[is.finite(taxa_var) & taxa_var > 0]
-          removed_taxa <- setdiff(phyloseq::taxa_names(ps_current), keep_taxa)
-          if (length(removed_taxa) > 0) {
-            ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
-            preview_removed <- paste(utils::head(removed_taxa, 5), collapse = ", ")
-            more_suffix <- if (length(removed_taxa) > 5) paste0(" ... (+", length(removed_taxa) - 5, " more)") else ""
-            showNotification(
-              paste0(
-                "Removed ",
-                length(removed_taxa),
-                " zero-variance taxa before MaAsLin2: ",
-                preview_removed,
-                more_suffix
-              ),
-              type = "warning",
-              duration = 8
-            )
-          }
-          validate(
-            need(phyloseq::ntaxa(ps_current) > 0, "No taxa remain after removing zero-variance taxa.")
-          )
+      common_samples <- intersect(rownames(input_data), rownames(input_metadata))
+      input_data <- input_data[common_samples, , drop = FALSE]
+      input_metadata <- input_metadata[common_samples, , drop = FALSE]
 
-          otu_mat <- as.matrix(phyloseq::otu_table(ps_current))
-          if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
-            otu_mat <- t(otu_mat)
-          }
-          input_data <- as.data.frame(t(otu_mat), stringsAsFactors = FALSE, check.names = FALSE)
-
-          input_metadata <- as(phyloseq::sample_data(ps_current), "data.frame")
-          input_metadata$SampleID <- rownames(input_metadata)
-          rownames(input_metadata) <- input_metadata$SampleID
-
-          common_samples <- intersect(rownames(input_data), rownames(input_metadata))
-          input_data <- input_data[common_samples, , drop = FALSE]
-          input_metadata <- input_metadata[common_samples, , drop = FALSE]
-
-          covariates <- input$fix_covariates
-          if (is.null(covariates) || length(covariates) == 0) {
-            covariates <- character(0)
-          }
-          covariates <- covariates[nzchar(covariates)]
-          covariates <- unique(setdiff(covariates, current_group_var))
-          interaction_terms <- input$fix_interactions
-          if (is.null(interaction_terms) || length(interaction_terms) == 0) {
-            interaction_terms <- character(0)
-          }
-          interaction_terms <- interaction_terms[nzchar(interaction_terms)]
-          valid_interactions <- build_interaction_choices(current_group_var, covariates)
-          interaction_terms <- intersect(interaction_terms, valid_interactions)
-          random_effects <- input$random_effects
-          if (is.null(random_effects) || length(random_effects) == 0) {
-            random_effects <- character(0)
-          }
-          random_effects <- random_effects[nzchar(random_effects)]
-          random_effects <- unique(setdiff(random_effects, "SampleID"))
-          main_effects <- c(current_group_var, covariates)
-
-          validate(
-            need(all(main_effects %in% colnames(input_metadata)),
-                 "One or more fixed-effect metadata columns are missing.")
-          )
-          validate(
-            need(all(random_effects %in% colnames(input_metadata)),
-                 "One or more random-effect metadata columns are missing.")
-          )
-
-          metadata_cols <- unique(c("SampleID", main_effects, random_effects))
-          input_metadata <- input_metadata[, metadata_cols, drop = FALSE]
-          input_metadata <- as.data.frame(input_metadata, stringsAsFactors = FALSE, check.names = FALSE)
-          colnames(input_metadata) <- make.unique(colnames(input_metadata))
-
-          for (col in unique(c(main_effects, random_effects))) {
-            if (col %in% colnames(input_metadata)) {
-              if (is.data.frame(input_metadata[[col]])) {
-                input_metadata[[col]] <- input_metadata[[col]][, 1, drop = TRUE]
-              }
-              if (is.list(input_metadata[[col]])) {
-                input_metadata[[col]] <- vapply(input_metadata[[col]], function(x) as.character(x)[1], character(1))
-              }
-              input_metadata[[col]] <- as.vector(input_metadata[[col]])
-            }
-          }
-
-          if (!continuous_primary()) {
-            input_metadata[[current_group_var]] <- stats::relevel(
-              factor(input_metadata[[current_group_var]]), ref = input$reference_level
-            )
-          }
-          expanded_interactions <- expand_interaction_columns(input_metadata, interaction_terms)
-          input_metadata <- expanded_interactions$metadata
-          interaction_effects <- expanded_interactions$interaction_effects
-          fixed_effects <- unique(c(main_effects, interaction_effects))
-          random_effects_arg <- if (length(random_effects) > 0) random_effects else NULL
-
-          prevalence_cutoff <- input$prevalence_filter_pct
-          if (is.null(prevalence_cutoff) || length(prevalence_cutoff) == 0 || is.na(prevalence_cutoff)) {
-            prevalence_cutoff <- 5
-          }
-          prevalence_cutoff <- max(0, min(20, as.numeric(prevalence_cutoff)))
-
-          taxa_before_filter <- phyloseq::ntaxa(ps_current)
-
-          otu_mat <- as.matrix(phyloseq::otu_table(ps_current))
-          if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
-            otu_mat <- t(otu_mat)
-          }
-
-          taxa_prevalence_pct <- rowMeans(otu_mat > 0) * 100
-          keep_taxa <- taxa_prevalence_pct > prevalence_cutoff
-          ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
-
-          taxa_after_filter <- phyloseq::ntaxa(ps_current)
-          taxa_counts(list(before = taxa_before_filter, after = taxa_after_filter))
-
-          validate(
-            need(
-              phyloseq::ntaxa(ps_current) > 0,
-              paste0(
-                "ERROR: No taxa remain after prevalence filtering (cutoff = ",
-                prevalence_cutoff,
-                "%). Lower the cutoff."
-              )
-            )
-          )
-
-          if (length(interaction_terms) > 0 && length(interaction_effects) == 0) {
-            showNotification(
-              "Selected interaction terms could not be encoded and were skipped.",
-              type = "warning",
-              duration = 8
-            )
-          }
-
-          make_reference <- function(var_name, ref_level) {
-            paste0(var_name, ",", ref_level)
-          }
-
-          reference_terms <- character(0)
-          if (!continuous_primary()) {
-            reference_terms <- c(reference_terms, make_reference(current_group_var, input$reference_level))
-          }
-
-          for (col in setdiff(main_effects, current_group_var)) {
-            if (!col %in% colnames(input_metadata)) {
-              next
-            }
-            col_vals <- input_metadata[[col]]
-            if (is.numeric(col_vals)) {
-              next
-            }
-            lvl <- unique(as.character(col_vals))
-            lvl <- lvl[!is.na(lvl) & nzchar(lvl)]
-            if (length(lvl) > 2) {
-              ref_level <- sort(lvl)[1]
-              reference_terms <- c(reference_terms, make_reference(col, ref_level))
-            }
-          }
-
-          out_dir <- file.path(tempdir(), paste0("maaslin2_", session$token, "_", as.integer(Sys.time())))
-          dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-
-          input_data_path <- file.path(out_dir, "maaslin2_input_data.tsv")
-          input_metadata_path <- file.path(out_dir, "maaslin2_input_metadata.tsv")
-
-          input_data_out <- tibble::rownames_to_column(input_data, var = "SampleID")
-          readr::write_tsv(input_data_out, input_data_path)
-          readr::write_tsv(input_metadata, input_metadata_path)
-
-          analysis_method_selected <- input$analysis_method
-          if (is.null(analysis_method_selected) || !analysis_method_selected %in% c("LM", "ZINB")) {
-            analysis_method_selected <- "LM"
-          }
-          normalization_selected <- if (identical(analysis_method_selected, "ZINB")) "NONE" else "TSS"
-          transform_selected <- if (identical(analysis_method_selected, "ZINB")) "NONE" else "LOG"
-
-          fit <- Maaslin2::Maaslin2(
-            input_data = input_data_path,
-            input_metadata = input_metadata[, setdiff(names(input_metadata), "SampleID"), drop = FALSE],
-            output = out_dir,
-            fixed_effects = fixed_effects,
-            reference = if (length(reference_terms)) reference_terms else NULL,
-            random_effects = random_effects_arg,
-            normalization = normalization_selected,
-            transform = transform_selected,
-            analysis_method = analysis_method_selected,
-            standardize = FALSE,
-            cores = 4,
-            max_significance = 1,
-            plot_heatmap = FALSE,
-            plot_scatter = FALSE
-          )
-
-          res <- fit$results
-          if (is.null(res) || nrow(res) == 0) {
-            results_path <- file.path(out_dir, "all_results.tsv")
-            if (file.exists(results_path)) {
-              res <- readr::read_tsv(results_path, show_col_types = FALSE)
-            }
-          }
-
-          validate(
-            need(!is.null(res) && nrow(res) > 0, "MaAsLin2 returned no results.")
-          )
-
-          res <- as.data.frame(res, stringsAsFactors = FALSE)
-          association_results <- res
-          taxonomy <- as.data.frame(phyloseq::tax_table(ps_current))
-          association_results$taxon_label <- as.character(association_results$feature)
-          if (input$tax_level %in% names(taxonomy)) {
-            association_results$taxon_label <- as.character(
-              taxonomy[match(association_results$feature, rownames(taxonomy)), input$tax_level]
-            )
-          }
-          if ("metadata" %in% colnames(res)) {
-            metadata_chr <- as.character(res$metadata)
-            metadata_chr[is.na(metadata_chr)] <- ""
-            metadata_keep <- metadata_chr == current_group_var
-            if (!any(metadata_keep)) {
-              metadata_keep <- endsWith(metadata_chr, current_group_var)
-            }
-            if (!any(metadata_keep)) {
-              metadata_keep <- grepl(current_group_var, metadata_chr, fixed = TRUE)
-            }
-            res <- res[metadata_keep, , drop = FALSE]
-          }
-          if (!continuous_primary() && "value" %in% colnames(res)) {
-            selected_levels <- group_selection_info()$selected_levels
-            contrast_levels <- setdiff(selected_levels, input$reference_level)
-            value_chr <- as.character(res$value)
-            value_chr[is.na(value_chr)] <- ""
-
-            normalize_value_to_level <- function(v, levels, group_var_name) {
-              if (!nzchar(v)) return(NA_character_)
-              if (v %in% levels) return(v)
-
-              prefix <- paste0(group_var_name)
-              if (startsWith(v, prefix)) {
-                candidate <- substring(v, nchar(prefix) + 1)
-                if (candidate %in% levels) return(candidate)
-              }
-
-              suffix_hits <- levels[endsWith(v, levels)]
-              if (length(suffix_hits) == 1) return(suffix_hits)
-              if (length(suffix_hits) > 1) return(suffix_hits[which.max(nchar(suffix_hits))])
-
-              contains_hits <- levels[grepl(v, levels, fixed = TRUE)]
-              if (length(contains_hits) == 1) return(contains_hits)
-              if (length(contains_hits) > 1) return(contains_hits[which.max(nchar(contains_hits))])
-
-              NA_character_
-            }
-
-            value_norm <- vapply(
-              value_chr,
-              normalize_value_to_level,
-              character(1),
-              levels = contrast_levels,
-              group_var_name = current_group_var
-            )
-
-            res$value <- value_norm
-            res <- res[!is.na(res$value) & nzchar(res$value), , drop = FALSE]
-          }
-          validate(
-            need(nrow(res) > 0, "No results were found for the primary variable.")
-          )
-
-          source_id <- if ("feature" %in% colnames(res)) as.character(res$feature) else as.character(rownames(res))
-          res$feature_id <- source_id
-
-          tax_table_current <- phyloseq::tax_table(ps_current)
-          if (!is.null(tax_table_current)) {
-            tax_df <- as.data.frame(tax_table_current)
-            tax_df$feature_id <- as.character(rownames(tax_df))
-            res <- dplyr::left_join(res, tax_df, by = "feature_id")
-          }
-
-          taxonomy_ranks <- c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species")
-          rank_default_unassigned <- c(
-            Kingdom = "k__Unassigned",
-            Phylum = "p__Unassigned",
-            Class = "c__Unassigned",
-            Order = "o__Unassigned",
-            Family = "f__Unassigned",
-            Genus = "g__Unassigned",
-            Species = "s__Unassigned",
-            Strain = "t__Unassigned"
-          )
-          for (rk in taxonomy_ranks) {
-            if (!rk %in% colnames(res)) {
-              res[[rk]] <- NA_character_
-            }
-            vals <- as.character(res[[rk]])
-            vals <- gsub("_+$", "", vals)
-            vals[is.na(vals) | !nzchar(trimws(vals))] <- rank_default_unassigned[[rk]]
-            res[[rk]] <- vals
-          }
-
-          current_labels <- resolve_current_taxa_labels(res, input$tax_level)
-          res$feature_id <- current_labels
-          if ("feature" %in% colnames(res)) {
-            res$feature <- NULL
-          }
-          row_key <- if ("value" %in% colnames(res)) {
-            paste0(res$feature_id, "__", as.character(res$value))
-          } else {
-            as.character(res$feature_id)
-          }
-          row_key <- make.unique(row_key)
-          res$feature_id <- row_key
-          rownames(res) <- row_key
-          attr(res, "association_results") <- association_results
-          transformed_path <- file.path(out_dir, "features", "filtered_data_norm_transformed.tsv")
-          if (file.exists(transformed_path)) {
-            abundances <- readr::read_tsv(transformed_path, show_col_types = FALSE,
-                                          name_repair = "minimal",
-                                          col_types = readr::cols(.default = readr::col_character()))
-            attr(res, "table_association_data") <- list(
-              features = setNames(source_id, row_key),
-              abundance = abundances,
-              predictor = setNames(input_metadata[[current_group_var]], rownames(input_metadata)),
-              variable = current_group_var,
-              method = analysis_method_selected,
-              reference = if (!continuous_primary()) input$reference_level
-            )
-          }
-
-          res
-        })
-      }, error = function(e) {
-        showNotification(paste("MaAsLin2 Execution Failed:", e$message), type = "error", duration = NULL)
-        NULL
-      })
+      covariates <- config$fix_covariates
+      if (is.null(covariates) || length(covariates) == 0) {
+        covariates <- character(0)
+      }
+      covariates <- covariates[nzchar(covariates)]
+      covariates <- unique(setdiff(covariates, current_group_var))
+      interaction_terms <- config$fix_interactions
+      if (is.null(interaction_terms) || length(interaction_terms) == 0) {
+        interaction_terms <- character(0)
+      }
+      interaction_terms <- interaction_terms[nzchar(interaction_terms)]
+      valid_interactions <- build_interaction_choices(current_group_var, covariates)
+      interaction_terms <- intersect(interaction_terms, valid_interactions)
+      random_effects <- config$random_effects
+      if (is.null(random_effects) || length(random_effects) == 0) {
+        random_effects <- character(0)
+      }
+      random_effects <- random_effects[nzchar(random_effects)]
+      random_effects <- unique(setdiff(random_effects, "SampleID"))
+      main_effects <- c(current_group_var, covariates)
 
       validate(
-        need(!is.null(result), "MaAsLin2 analysis failed. Check the error message above.")
+        need(all(main_effects %in% colnames(input_metadata)),
+             "One or more fixed-effect metadata columns are missing.")
+      )
+      validate(
+        need(all(random_effects %in% colnames(input_metadata)),
+             "One or more random-effect metadata columns are missing.")
       )
 
-      last_run_settings(isolate(current_analysis_settings()))
-      result
+      metadata_cols <- unique(c("SampleID", main_effects, random_effects))
+      input_metadata <- input_metadata[, metadata_cols, drop = FALSE]
+      input_metadata <- as.data.frame(input_metadata, stringsAsFactors = FALSE, check.names = FALSE)
+      colnames(input_metadata) <- make.unique(colnames(input_metadata))
+
+      for (col in unique(c(main_effects, random_effects))) {
+        if (col %in% colnames(input_metadata)) {
+          if (is.data.frame(input_metadata[[col]])) {
+            input_metadata[[col]] <- input_metadata[[col]][, 1, drop = TRUE]
+          }
+          if (is.list(input_metadata[[col]])) {
+            input_metadata[[col]] <- vapply(input_metadata[[col]], function(x) as.character(x)[1], character(1))
+          }
+          input_metadata[[col]] <- as.vector(input_metadata[[col]])
+        }
+      }
+
+      if (!config$continuous) {
+        input_metadata[[current_group_var]] <- stats::relevel(
+          factor(input_metadata[[current_group_var]]), ref = config$reference_level
+        )
+      }
+      expanded_interactions <- expand_interaction_columns(input_metadata, interaction_terms)
+      input_metadata <- expanded_interactions$metadata
+      interaction_effects <- expanded_interactions$interaction_effects
+      fixed_effects <- unique(c(main_effects, interaction_effects))
+      random_effects_arg <- if (length(random_effects) > 0) random_effects else NULL
+
+      prevalence_cutoff <- config$prevalence_filter_pct
+      if (is.null(prevalence_cutoff) || length(prevalence_cutoff) == 0 || is.na(prevalence_cutoff)) {
+        prevalence_cutoff <- 5
+      }
+      prevalence_cutoff <- max(0, min(20, as.numeric(prevalence_cutoff)))
+
+      taxa_before_filter <- phyloseq::ntaxa(ps_current)
+
+      otu_mat <- as.matrix(phyloseq::otu_table(ps_current))
+      if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
+        otu_mat <- t(otu_mat)
+      }
+
+      taxa_prevalence_pct <- rowMeans(otu_mat > 0) * 100
+      keep_taxa <- taxa_prevalence_pct > prevalence_cutoff
+      ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
+
+      taxa_after_filter <- phyloseq::ntaxa(ps_current)
+
+      validate(
+        need(
+          phyloseq::ntaxa(ps_current) > 0,
+          paste0(
+            "ERROR: No taxa remain after prevalence filtering (cutoff = ",
+            prevalence_cutoff,
+            "%). Lower the cutoff."
+          )
+        )
+      )
+
+      if (length(interaction_terms) > 0 && length(interaction_effects) == 0) {
+        notices <- c(notices, "Selected interaction terms could not be encoded and were skipped.")
+      }
+
+      make_reference <- function(var_name, ref_level) {
+        paste0(var_name, ",", ref_level)
+      }
+
+      reference_terms <- character(0)
+      if (!config$continuous) {
+        reference_terms <- c(reference_terms, make_reference(current_group_var, config$reference_level))
+      }
+
+      for (col in setdiff(main_effects, current_group_var)) {
+        if (!col %in% colnames(input_metadata)) {
+          next
+        }
+        col_vals <- input_metadata[[col]]
+        if (is.numeric(col_vals)) {
+          next
+        }
+        lvl <- unique(as.character(col_vals))
+        lvl <- lvl[!is.na(lvl) & nzchar(lvl)]
+        if (length(lvl) > 2) {
+          ref_level <- sort(lvl)[1]
+          reference_terms <- c(reference_terms, make_reference(col, ref_level))
+        }
+      }
+
+      out_dir <- tempfile("maaslin2-")
+      dir.create(out_dir)
+      on.exit(unlink(out_dir, recursive = TRUE), add = TRUE)
+
+      input_data_path <- file.path(out_dir, "maaslin2_input_data.tsv")
+      input_metadata_path <- file.path(out_dir, "maaslin2_input_metadata.tsv")
+
+      input_data_out <- tibble::rownames_to_column(input_data, var = "SampleID")
+      readr::write_tsv(input_data_out, input_data_path)
+      readr::write_tsv(input_metadata, input_metadata_path)
+
+      analysis_method_selected <- config$analysis_method
+      if (is.null(analysis_method_selected) || !analysis_method_selected %in% c("LM", "ZINB")) {
+        analysis_method_selected <- "LM"
+      }
+      normalization_selected <- if (identical(analysis_method_selected, "ZINB")) "NONE" else "TSS"
+      transform_selected <- if (identical(analysis_method_selected, "ZINB")) "NONE" else "LOG"
+
+      fit <- Maaslin2::Maaslin2(
+        input_data = input_data_path,
+        input_metadata = input_metadata[, setdiff(names(input_metadata), "SampleID"), drop = FALSE],
+        output = out_dir,
+        fixed_effects = fixed_effects,
+        reference = if (length(reference_terms)) reference_terms else NULL,
+        random_effects = random_effects_arg,
+        normalization = normalization_selected,
+        transform = transform_selected,
+        analysis_method = analysis_method_selected,
+        standardize = FALSE,
+        cores = 1,
+        max_significance = 1,
+        plot_heatmap = FALSE,
+        plot_scatter = FALSE
+      )
+
+      res <- fit$results
+      if (is.null(res) || nrow(res) == 0) {
+        results_path <- file.path(out_dir, "all_results.tsv")
+        if (file.exists(results_path)) {
+          res <- readr::read_tsv(results_path, show_col_types = FALSE)
+        }
+      }
+
+      validate(
+        need(!is.null(res) && nrow(res) > 0, "MaAsLin2 returned no results.")
+      )
+
+      res <- as.data.frame(res, stringsAsFactors = FALSE)
+      association_results <- res
+      taxonomy <- as.data.frame(phyloseq::tax_table(ps_current))
+      association_results$taxon_label <- as.character(association_results$feature)
+      if (config$tax_level %in% names(taxonomy)) {
+        association_results$taxon_label <- as.character(
+          taxonomy[match(association_results$feature, rownames(taxonomy)), config$tax_level]
+        )
+      }
+      if ("metadata" %in% colnames(res)) {
+        metadata_chr <- as.character(res$metadata)
+        metadata_chr[is.na(metadata_chr)] <- ""
+        metadata_keep <- metadata_chr == current_group_var
+        if (!any(metadata_keep)) {
+          metadata_keep <- endsWith(metadata_chr, current_group_var)
+        }
+        if (!any(metadata_keep)) {
+          metadata_keep <- grepl(current_group_var, metadata_chr, fixed = TRUE)
+        }
+        res <- res[metadata_keep, , drop = FALSE]
+      }
+      if (!config$continuous && "value" %in% colnames(res)) {
+        selected_levels <- request$groups$selected_levels
+        contrast_levels <- setdiff(selected_levels, config$reference_level)
+        value_chr <- as.character(res$value)
+        value_chr[is.na(value_chr)] <- ""
+
+        normalize_value_to_level <- function(v, levels, group_var_name) {
+          if (!nzchar(v)) return(NA_character_)
+          if (v %in% levels) return(v)
+
+          prefix <- paste0(group_var_name)
+          if (startsWith(v, prefix)) {
+            candidate <- substring(v, nchar(prefix) + 1)
+            if (candidate %in% levels) return(candidate)
+          }
+
+          suffix_hits <- levels[endsWith(v, levels)]
+          if (length(suffix_hits) == 1) return(suffix_hits)
+          if (length(suffix_hits) > 1) return(suffix_hits[which.max(nchar(suffix_hits))])
+
+          contains_hits <- levels[grepl(v, levels, fixed = TRUE)]
+          if (length(contains_hits) == 1) return(contains_hits)
+          if (length(contains_hits) > 1) return(contains_hits[which.max(nchar(contains_hits))])
+
+          NA_character_
+        }
+
+        value_norm <- vapply(
+          value_chr,
+          normalize_value_to_level,
+          character(1),
+          levels = contrast_levels,
+          group_var_name = current_group_var
+        )
+
+        res$value <- value_norm
+        res <- res[!is.na(res$value) & nzchar(res$value), , drop = FALSE]
+      }
+      validate(
+        need(nrow(res) > 0, "No results were found for the primary variable.")
+      )
+
+      source_id <- if ("feature" %in% colnames(res)) as.character(res$feature) else as.character(rownames(res))
+      res$feature_id <- source_id
+
+      tax_table_current <- phyloseq::tax_table(ps_current)
+      if (!is.null(tax_table_current)) {
+        tax_df <- as.data.frame(tax_table_current)
+        tax_df$feature_id <- as.character(rownames(tax_df))
+        res <- dplyr::left_join(res, tax_df, by = "feature_id")
+      }
+
+      taxonomy_ranks <- c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species")
+      rank_default_unassigned <- c(
+        Kingdom = "k__Unassigned",
+        Phylum = "p__Unassigned",
+        Class = "c__Unassigned",
+        Order = "o__Unassigned",
+        Family = "f__Unassigned",
+        Genus = "g__Unassigned",
+        Species = "s__Unassigned",
+        Strain = "t__Unassigned"
+      )
+      for (rk in taxonomy_ranks) {
+        if (!rk %in% colnames(res)) {
+          res[[rk]] <- NA_character_
+        }
+        vals <- as.character(res[[rk]])
+        vals <- gsub("_+$", "", vals)
+        vals[is.na(vals) | !nzchar(trimws(vals))] <- rank_default_unassigned[[rk]]
+        res[[rk]] <- vals
+      }
+
+      current_labels <- resolve_current_taxa_labels(res, config$tax_level)
+      res$feature_id <- current_labels
+      if ("feature" %in% colnames(res)) {
+        res$feature <- NULL
+      }
+      row_key <- if ("value" %in% colnames(res)) {
+        paste0(res$feature_id, "__", as.character(res$value))
+      } else {
+        as.character(res$feature_id)
+      }
+      row_key <- make.unique(row_key)
+      res$feature_id <- row_key
+      rownames(res) <- row_key
+      attr(res, "association_results") <- association_results
+      transformed_path <- file.path(out_dir, "features", "filtered_data_norm_transformed.tsv")
+      if (file.exists(transformed_path)) {
+        abundances <- readr::read_tsv(transformed_path, show_col_types = FALSE,
+                                      name_repair = "minimal",
+                                      col_types = readr::cols(.default = readr::col_character()))
+        attr(res, "table_association_data") <- list(
+          features = setNames(source_id, row_key),
+          abundance = abundances,
+          predictor = setNames(input_metadata[[current_group_var]], rownames(input_metadata)),
+          variable = current_group_var,
+          method = analysis_method_selected,
+          reference = if (!config$continuous) config$reference_level
+        )
+      }
+
+      list(result = res, settings = config, notices = notices,
+           counts = list(before = taxa_before_filter, after = taxa_after_filter))
+    }, helpers = list(
+      filter_model_input = filter_model_input,
+      apply_disambiguated_taxrank = apply_disambiguated_taxrank,
+      build_interaction_choices = build_interaction_choices,
+      expand_interaction_columns = expand_interaction_columns,
+      resolve_current_taxa_labels = resolve_current_taxa_labels
+    ), trigger = function() if (maaslin2_run_nonce() > 0L) maaslin2_run_nonce(),
+       report_errors = TRUE)
+
+    register_queue_button(maaslin2_job, maaslin2_running, session, "toggle-maaslin2-run-btn",
+                          "run_maaslin2_btn", "Run MaAsLin2")
+    observe({
+      outcome <- queued_analysis_outcome(maaslin2_job)
+      if (!outcome$ok) {
+        showNotification(paste("MaAsLin2 execution failed:", outcome$message), type = "error", duration = NULL)
+        return(invisible(NULL))
+      }
+      run <- outcome$value
+      last_run_settings(run$settings)
+      taxa_counts(run$counts)
+      for (notice in run$notices) showNotification(notice, type = "warning", duration = 8)
+    })
+
+    maaslin2_res <- reactive({
+      run <- tryCatch(maaslin2_job(),
+        `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+      )
+      run$result
     })
 
     display_maaslin2_res <- reactive({
@@ -1589,7 +1575,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
           return(invisible(NULL))
         }
         if (isTRUE(maaslin2_running())) {
-          draw_wait_message("MaAsLin2 is running. Please wait...")
+          draw_wait_message("MaAsLin2 is queued or running.")
           return(invisible(NULL))
         }
         volcano_plot_reactive()
@@ -1615,7 +1601,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
           return(invisible(NULL))
         }
         if (isTRUE(maaslin2_running())) {
-          draw_wait_message("MaAsLin2 is running. Please wait...")
+          draw_wait_message("MaAsLin2 is queued or running.")
           return(invisible(NULL))
         }
         bar_plot_reactive()

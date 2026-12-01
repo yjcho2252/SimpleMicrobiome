@@ -100,17 +100,27 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
                         selected = if (isTruthy(selected) && selected %in% ranks) selected else default_rank)
     })
 
-    rank_counts <- reactive({
+    rank_counts <- queued_analysis("Taxa Bubble Plot / Taxonomic aggregation", function() {
+      require_analysis_queue_tab(session, "Taxa Bubble Plot")
       metadata()
-      taxa_rank_counts(ps_obj(), req(input$rank))
+      list(ps = ps_obj(), rank = req(input$rank))
+    }, function(request) {
+      taxa_rank_counts(request$ps, request$rank)
     })
 
-    taxa_summary <- reactive({
-      rank <- rank_counts()
+    taxa_summary <- queued_analysis("Taxa Bubble Plot / Prevalence and abundance", function() {
+      list(rank = rank_counts(), metadata = metadata(), order = plot_order(),
+        settings = list(
+          primary = input$primary,
+          secondary = input$secondary,
+          top_n = input$top_n
+        ))
+    }, function(request) {
+      rank <- request$rank
       sample_ids <- colnames(rank$counts)
-      meta <- metadata()[sample_ids, , drop = FALSE]
-      primary <- input$primary
-      secondary <- input$secondary
+      meta <- request$metadata[sample_ids, , drop = FALSE]
+      primary <- request$settings$primary
+      secondary <- request$settings$secondary
       has_primary <- isTruthy(primary) && primary %in% names(meta)
       has_secondary <- has_primary && isTruthy(secondary) && secondary %in% setdiff(names(meta), primary)
       primary_values <- if (has_primary) trimws(as.character(meta[[primary]])) else rep("All samples", nrow(meta))
@@ -121,7 +131,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         !is.na(secondary_values) & nzchar(secondary_values)
       validate(need(any(keep), "No samples have positive read counts and complete group labels."))
 
-      order_config <- plot_order()
+      order_config <- request$order
       primary_groups <- plot_order_factor(primary_values[keep], primary, order_config)
       x_groups <- if (has_secondary) {
         plot_order_factor(secondary_values[keep], secondary, order_config)
@@ -136,7 +146,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
 
       counts <- rank$counts[, keep, drop = FALSE]
       relative <- sweep(counts, 2, totals[keep], "/") * 100
-      top_n <- input$top_n
+      top_n <- request$settings$top_n
       if (!isTruthy(top_n) || !is.finite(top_n)) top_n <- 20L
       selected <- head(order(rowMeans(relative), decreasing = TRUE), max(1L, min(100L, as.integer(top_n))))
       taxa <- rank$labels[selected]
@@ -233,6 +243,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
     outputOptions(output, "figure_legend", suspendWhenHidden = FALSE, priority = -10)
 
     label_angle <- reactive(if (isTruthy(input$x_label_angle)) as.numeric(input$x_label_angle) else 45)
+    x_title_gap <- reactive(switch(as.character(label_angle()), "45" = 14, "90" = 6, 8))
     base_font <- reactive(if (isTruthy(input$base_size)) input$base_size else 12)
     bubble_marker_size <- reactive({
       fixed <- is.null(bubble_metrics()$size)
@@ -240,11 +251,21 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (isTruthy(size)) size else 7
     })
 
-    vertical_title_offset <- reactive({
+    rotated_title_offset <- reactive({
       summary <- taxa_summary()
-      if (label_angle() != 90 || !isTruthy(summary$x_label)) return(0)
-      label_width <- max(nchar(levels(summary$cells$x), type = "width"))
-      ceiling(label_width * plot_axis_label_size(base_font(), 12)) + 16
+      if (label_angle() == 0 || !isTruthy(summary$x_label)) return(0)
+
+      # Measure the longest tick label across all panels and project it onto the vertical axis.
+      label_size <- plot_axis_label_size(base_font(), 12)
+      ragg::agg_capture(res = 96)
+      on.exit(grDevices::dev.off())
+      grid::pushViewport(grid::viewport(gp = grid::gpar(fontfamily = "sans", fontsize = label_size)))
+      label_width <- max(grid::convertWidth(
+        grid::stringWidth(levels(summary$cells$x)), "inches", valueOnly = TRUE
+      )) * 96
+      angle <- label_angle() * pi / 180
+      label_depth <- label_width * sin(angle) + label_size * 96 / 72 * cos(angle)
+      ceiling(label_depth + x_title_gap() * 96 / 72 + 4)
     })
 
     summary_plot <- function() {
@@ -266,7 +287,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
       angle <- label_angle()
       radius_px <- bubble_marker_size() * 96 / 25.4 / 2 + 5
-      panel_height <- plot_dimensions()$height - vertical_title_offset() - 145
+      panel_height <- plot_dimensions()$height - rotated_title_offset() - 145
       y_padding <- max(0.85, (nlevels(cells$taxon) - 1L) * radius_px /
                          max(75, panel_height - 2 * radius_px))
       p <- ggplot2::ggplot(observed, ggplot2::aes(x = x, y = taxon, text = detail)) +
@@ -284,10 +305,12 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
             angle = angle, hjust = if (angle == 0) 0.5 else 1, vjust = if (angle == 90) 0.5 else 1
           ),
           axis.text.y = ggplot2::element_text(margin = ggplot2::margin(r = 8)),
-          axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = if (angle == 90) 10 else 8))
+          axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = x_title_gap()))
         )
       if (summary$faceted) {
-        p <- p + ggplot2::facet_grid(cols = ggplot2::vars(panel), scales = "free_x", space = "free_x")
+        p <- p +
+          ggplot2::facet_grid(cols = ggplot2::vars(panel), scales = "free_x", space = "free_x") +
+          ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = 0.5))
       }
 
       metrics <- bubble_metrics()
@@ -337,7 +360,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       per_column <- min(50, max(28, 110 / sqrt(n_columns)))
       auto_width <- ceiling(min(2200, max(500, 350 + n_columns * per_column)))
       list(width = "100%", max_width = auto_width,
-           height = max(380, 700 + 18 * (nlevels(cells$taxon) - 20)) + vertical_title_offset())
+           height = max(380, 700 + 18 * (nlevels(cells$taxon) - 20)) + rotated_title_offset())
     })
 
     plot_container <- function(id) {
@@ -354,18 +377,18 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       plot_container("bubble")
     })
     interactive_plot <- function() {
+      summary <- taxa_summary()
       dimensions <- plot_dimensions()
       manual <- is.numeric(dimensions$width)
       width <- if (manual) dimensions$width else NULL
       plot <- summary_plot()
-      offset <- vertical_title_offset()
+      offset <- rotated_title_offset()
       if (offset > 0) plot <- plot + ggplot2::labs(x = NULL)
       widget <- plotly::ggplotly(
         plot, width = width, height = dimensions$height, tooltip = "text"
       )
-      widget$x$layout <- plotly_axis_title_spacing(
-        widget$x$layout, x_gap = if (label_angle() == 90) 13 else 11
-      )
+      widget$x$layout <- plotly_axis_title_spacing(widget$x$layout)
+      if (summary$faceted) widget$x$layout <- plotly_free_x_domains(widget$x$layout)
       font_family <- "sans-serif"
       legend_fonts <- plot_legend_font_sizes(base_font())
       compact_colorbar <- function(bar) {
@@ -437,9 +460,9 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         annotation
       })
       if (offset > 0) {
-        # Position the shared title below the vertical tick labels in single and faceted plots.
+        # Position the shared title below the rotated tick labels in single and faceted plots.
         axis_title <- list(
-          text = htmltools::htmlEscape(taxa_summary()$x_label),
+          text = htmltools::htmlEscape(summary$x_label),
           xref = "paper", yref = "paper", x = 0.5, y = 0, yshift = -offset,
           yanchor = "top", showarrow = FALSE,
           font = list(family = font_family, size = base_font() * 96 / 72)
@@ -459,7 +482,6 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         )
       )
       widget <- plotly::config(widget, responsive = !manual)
-      summary <- taxa_summary()
       bubble_legend_data(list(
         summary = list(faceted = summary$faceted, x_label = summary$x_label,
                        n_taxa = nlevels(summary$cells$taxon)),

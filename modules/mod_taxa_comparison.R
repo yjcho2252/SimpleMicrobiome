@@ -100,6 +100,7 @@ mod_taxa_comparison_ui <- function(id) {
           tags$summary(
             h4(icon("sliders"), "Statistical Testing", style = "display: inline; margin: 0;")
           ),
+          br(),
           checkboxInput(ns("show_p_val"), "Show p-value Bars", value = TRUE),
           conditionalPanel(
             condition = sprintf("input['%s'] == true", ns("show_p_val")),
@@ -388,22 +389,24 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
     }, ignoreInit = TRUE)
 
-    taxa_abundance_matrix <- reactive({
+    taxa_abundance_matrix <- queued_analysis("Taxa Comparison / Abundance transformation", function() {
       req_active_analysis(is_active_tab)
-      ps <- tax_level_ps_raw()
+      list(ps = tax_level_ps_raw(), settings = list(tax_level = input$tax_level, abundance_mode = input$abundance_mode))
+    }, function(request) {
+      ps <- request$ps
       otu <- phyloseq::otu_table(ps)
       abundance <- as(otu, "matrix")
       if (!phyloseq::taxa_are_rows(otu)) abundance <- t(abundance)
 
       labels <- rownames(abundance)
-      if (!identical(input$tax_level, "ASV")) {
+      if (!identical(request$settings$tax_level, "ASV")) {
         taxonomy <- as(phyloseq::tax_table(ps), "matrix")
-        labels <- taxonomy[rownames(abundance), input$tax_level]
+        labels <- taxonomy[rownames(abundance), request$settings$tax_level]
         missing <- is.na(labels) | !nzchar(labels)
         labels[missing] <- rownames(abundance)[missing]
       }
 
-      mode <- input$abundance_mode
+      mode <- request$settings$abundance_mode
       if (identical(mode, "relative") || identical(mode, "log_tss")) {
         totals <- colSums(abundance)
         totals[totals == 0 & !is.na(totals)] <- 1
@@ -441,9 +444,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       list(metadata = metadata, samples = which(keep))
     })
 
-    build_taxa_long_data <- function(selected_taxa = NULL) {
-      data <- taxa_abundance_matrix()
-      grouped <- taxa_grouped_samples()
+    build_taxa_long_data <- function(data, grouped, selected_taxa = NULL) {
       taxa <- if (is.null(selected_taxa)) seq_along(data$labels) else which(data$labels %in% selected_taxa)
       values <- data$values[taxa, grouped$samples, drop = FALSE]
       cells <- which(is.finite(values), arr.ind = TRUE)
@@ -458,9 +459,11 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       df[order(df$Abundance, decreasing = TRUE), , drop = FALSE]
     }
 
-    taxa_mean_abundance <- reactive({
-      data <- taxa_abundance_matrix()
-      values <- data$values[, taxa_grouped_samples()$samples, drop = FALSE]
+    taxa_mean_abundance <- queued_analysis("Taxa Comparison / Abundance means", function() {
+      list(data = taxa_abundance_matrix(), samples = taxa_grouped_samples()$samples)
+    }, function(request) {
+      data <- request$data
+      values <- data$values[, request$samples, drop = FALSE]
       finite <- is.finite(values)
       values[!finite] <- 0
       totals <- rowsum(cbind(total = rowSums(values), n = rowSums(finite)), data$labels)
@@ -469,14 +472,25 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
                  mean_abundance = totals[keep, "total"] / totals[keep, "n"])
     })
 
-    taxa_stats <- reactive({
+    taxa_stats <- queued_analysis("Taxa Comparison / Statistical tests", function() {
       req_active_analysis(is_active_tab)
-      df <- build_taxa_long_data()
-      trend_group_type <- input$trend_group_type
-      trend_method <- input$trend_line_method
-      show_regression_line <- isTRUE(input$show_trend_line)
-      subject_col <- resolve_meta_colname(input$subject_id_var, names(df))
-      has_subject <- isTRUE(input$enable_longitudinal) &&
+      list(data = taxa_abundance_matrix(), grouped = taxa_grouped_samples(),
+        settings = list(
+          trend_group_type = input$trend_group_type,
+          trend_line_method = input$trend_line_method,
+          show_trend_line = input$show_trend_line,
+          subject_id_var = input$subject_id_var,
+          enable_longitudinal = input$enable_longitudinal,
+          stat_method = input$stat_method,
+          p_adjust_method = input$p_adjust_method
+        ))
+    }, function(request) {
+      df <- build_taxa_long_data(request$data, request$grouped)
+      trend_group_type <- request$settings$trend_group_type
+      trend_method <- request$settings$trend_line_method
+      show_regression_line <- isTRUE(request$settings$show_trend_line)
+      subject_col <- resolve_meta_colname(request$settings$subject_id_var, names(df))
+      has_subject <- isTRUE(request$settings$enable_longitudinal) &&
         !is.null(subject_col) &&
         nzchar(subject_col) &&
         subject_col %in% names(df)
@@ -507,7 +521,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
               }
             } else if (n_groups == 2) {
               if (!has_subject) {
-                if (identical(input$stat_method, "t.test")) {
+                if (identical(request$settings$stat_method, "t.test")) {
                   stats::t.test(AbundancePlot ~ Group)$p.value
                 } else {
                   stats::wilcox.test(AbundancePlot ~ Group)$p.value
@@ -540,7 +554,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
                   return(NA_real_)
                 }
 
-                if (identical(input$stat_method, "t.test")) {
+                if (identical(request$settings$stat_method, "t.test")) {
                   stats::t.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
                 } else {
                   stats::wilcox.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
@@ -577,7 +591,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           }, error = function(e) NA_real_),
           .groups = "drop"
         )
-      p_adjust_method <- input$p_adjust_method
+      p_adjust_method <- request$settings$p_adjust_method
       if (is.null(p_adjust_method) || !p_adjust_method %in% c("none", "holm", "BH", "bonferroni")) {
         p_adjust_method <- "none"
       }
@@ -591,13 +605,16 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       }
       out_stats
-    })
+    },
+      helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data))
     
-    tax_level_ps_raw <- reactive({
+    tax_level_ps_raw <- queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
       req_active_analysis(is_active_tab)
       req(ps_obj(), input$tax_level)
-      ps <- ps_obj()
-      tax_level <- input$tax_level
+      list(ps = ps_obj(), settings = list(tax_level = input$tax_level))
+    }, function(request) {
+      ps <- request$ps
+      tax_level <- request$settings$tax_level
       
       if (tax_level != "ASV") {
         validate(
@@ -611,13 +628,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         ps <- phyloseq::tax_glom(ps, taxrank = tax_level, NArm = FALSE)
       }
       ps
-    })
+    },
+      helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
     
-    tax_matrices <- reactive({
+    tax_matrices <- queued_analysis("Taxa Comparison / Abundance tables", function() {
       req_active_analysis(is_active_tab)
-      req(tax_level_ps_raw(), input$tax_level)
-      ps <- tax_level_ps_raw()
-      tax_level <- input$tax_level
+      list(ps = req(tax_level_ps_raw()), settings = list(tax_level = input$tax_level))
+    }, function(request) {
+      ps <- request$ps
+      tax_level <- request$settings$tax_level
       
       otu_mat <- as(phyloseq::otu_table(ps), "matrix")
       if (!phyloseq::taxa_are_rows(ps)) {
@@ -727,7 +746,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       ))
       
-      df_sub <- build_taxa_long_data(selected_taxa)
+      df_sub <- build_taxa_long_data(taxa_abundance_matrix(), taxa_grouped_samples(), selected_taxa)
       
       selected_order <- unique(as.character(selected_taxa))
       available_taxa <- unique(as.character(df_sub$Taxa))
@@ -764,7 +783,83 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       values < quartiles[1L] - 1.5 * spread | values > quartiles[2L] + 1.5 * spread
     }
 
-    pairwise_test_cache <- NULL
+    pairwise_taxa_tests <- queued_calculation("Taxa Comparison / Pairwise tests", function(request) {
+      compute_pairwise_p <- function(sub_data, comp_levels) {
+        if (!all(comp_levels %in% unique(as.character(sub_data$Group)))) {
+          return(NA_real_)
+        }
+
+        if (!request$paired) {
+          d1 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[1]]
+          d2 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[2]]
+          if (length(d1) <= 1 || length(d2) <= 1) {
+            return(NA_real_)
+          }
+          return(
+            tryCatch({
+              if (request$method == "wilcox.test") {
+                stats::wilcox.test(d1, d2)$p.value
+              } else {
+                stats::t.test(d1, d2)$p.value
+              }
+            }, error = function(e) NA_real_)
+          )
+        }
+
+        validate_subject <- !is.na(sub_data$LongitudinalSubject) & nzchar(sub_data$LongitudinalSubject)
+        sub_data <- sub_data[validate_subject, , drop = FALSE]
+        if (nrow(sub_data) == 0) {
+          return(NA_real_)
+        }
+
+        g1 <- sub_data[sub_data$Group == comp_levels[1], c("LongitudinalSubject", "AbundancePlot"), drop = FALSE]
+        g2 <- sub_data[sub_data$Group == comp_levels[2], c("LongitudinalSubject", "AbundancePlot"), drop = FALSE]
+        if (nrow(g1) == 0 || nrow(g2) == 0) {
+          return(NA_real_)
+        }
+
+        g1 <- g1 %>%
+          dplyr::group_by(LongitudinalSubject) %>%
+          dplyr::summarise(v1 = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
+        g2 <- g2 %>%
+          dplyr::group_by(LongitudinalSubject) %>%
+          dplyr::summarise(v2 = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
+
+        paired_df <- dplyr::inner_join(g1, g2, by = "LongitudinalSubject")
+        paired_df <- paired_df[is.finite(paired_df$v1) & is.finite(paired_df$v2), , drop = FALSE]
+        if (nrow(paired_df) <= 1) {
+          return(NA_real_)
+        }
+
+        tryCatch({
+          if (request$method == "wilcox.test") {
+            stats::wilcox.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
+          } else {
+            stats::t.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
+          }
+        }, error = function(e) NA_real_)
+      }
+      lapply(request$data, function(sub_data) {
+        vapply(request$comparisons, function(comparison) compute_pairwise_p(sub_data, comparison), numeric(1))
+      })
+    })
+
+    taxa_trend_tests <- queued_calculation("Taxa Comparison / Trend tests", function(request) {
+      vapply(request$data, function(sub_data) {
+        x <- sub_data$x
+        y <- sub_data$y
+        ok <- is.finite(x) & is.finite(y)
+        if (sum(ok) < 3L) return(NA_real_)
+        tryCatch({
+          if (identical(request$method, "spearman")) {
+            suppressWarnings(stats::cor.test(x[ok], y[ok], method = "spearman", exact = FALSE)$p.value)
+          } else {
+            suppressWarnings(stats::cor.test(x[ok], y[ok], method = "pearson")$p.value)
+          }
+        }, error = function(e) NA_real_)
+      }, numeric(1))
+    })
+
     taxa_plot_reactive <- reactive({
       req_active_analysis(is_active_tab)
       req(taxa_plot_data())
@@ -1061,29 +1156,18 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           facet_split <- interaction(trend_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
           trend_facet_data <- split(trend_df, facet_split)
           trend_p_rows <- vector("list", length(trend_facet_data))
-          trend_p_vals <- rep(NA_real_, length(trend_facet_data))
-          trend_facet_keys <- character(length(trend_facet_data))
+          trend_p_vals <- taxa_trend_tests(list(
+            data = lapply(trend_facet_data, function(facet) list(x = facet$TrendX, y = facet[[y_plot_col]])),
+            method = trend_method
+          ))
+          trend_facet_keys <- names(trend_facet_data)
           trend_idx <- 0L
 
-          facet_i <- 0L
-          for (sub_data in trend_facet_data) {
-            facet_i <- facet_i + 1L
-            trend_facet_keys[facet_i] <- names(trend_facet_data)[facet_i]
-            if (nrow(sub_data) < 3) next
-            x_vals <- sub_data$TrendX
+          for (facet_i in seq_along(trend_facet_data)) {
+            sub_data <- trend_facet_data[[facet_i]]
+            if (!is.finite(trend_p_vals[[facet_i]])) next
             y_vals <- sub_data[[y_plot_col]]
-            ok <- is.finite(x_vals) & is.finite(y_vals)
-            if (sum(ok) < 3) next
-
-            p_val <- tryCatch({
-              if (identical(trend_method, "spearman")) {
-                suppressWarnings(stats::cor.test(x_vals[ok], y_vals[ok], method = "spearman", exact = FALSE)$p.value)
-              } else {
-                suppressWarnings(stats::cor.test(x_vals[ok], y_vals[ok], method = "pearson")$p.value)
-              }
-            }, error = function(e) NA_real_)
-            if (!is.finite(p_val)) next
-            trend_p_vals[facet_i] <- p_val
+            ok <- is.finite(sub_data$TrendX) & is.finite(y_vals)
 
             displayed <- ok & !sub_data$.plot_outlier
             x_min <- suppressWarnings(min(sub_data$PlotX[displayed], na.rm = TRUE))
@@ -1191,62 +1275,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
         pairwise_vjust <- if (sig_as_marks) 0.50 else -0.15
 
-        compute_pairwise_p <- function(sub_data, comp_levels) {
-          if (!all(comp_levels %in% unique(as.character(sub_data$Group)))) {
-            return(NA_real_)
-          }
-
-          if (!paired_mode) {
-            d1 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[1]]
-            d2 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[2]]
-            if (length(d1) <= 1 || length(d2) <= 1) {
-              return(NA_real_)
-            }
-            return(
-              tryCatch({
-                if (input$stat_method == "wilcox.test") {
-                  stats::wilcox.test(d1, d2)$p.value
-                } else {
-                  stats::t.test(d1, d2)$p.value
-                }
-              }, error = function(e) NA_real_)
-            )
-          }
-
-          validate_subject <- !is.na(sub_data$LongitudinalSubject) & nzchar(sub_data$LongitudinalSubject)
-          sub_data <- sub_data[validate_subject, , drop = FALSE]
-          if (nrow(sub_data) == 0) {
-            return(NA_real_)
-          }
-
-          g1 <- sub_data[sub_data$Group == comp_levels[1], c("LongitudinalSubject", "AbundancePlot"), drop = FALSE]
-          g2 <- sub_data[sub_data$Group == comp_levels[2], c("LongitudinalSubject", "AbundancePlot"), drop = FALSE]
-          if (nrow(g1) == 0 || nrow(g2) == 0) {
-            return(NA_real_)
-          }
-
-          g1 <- g1 %>%
-            dplyr::group_by(LongitudinalSubject) %>%
-            dplyr::summarise(v1 = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
-          g2 <- g2 %>%
-            dplyr::group_by(LongitudinalSubject) %>%
-            dplyr::summarise(v2 = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
-
-          paired_df <- dplyr::inner_join(g1, g2, by = "LongitudinalSubject")
-          paired_df <- paired_df[is.finite(paired_df$v1) & is.finite(paired_df$v2), , drop = FALSE]
-          if (nrow(paired_df) <= 1) {
-            return(NA_real_)
-          }
-
-          tryCatch({
-            if (input$stat_method == "wilcox.test") {
-              stats::wilcox.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
-            } else {
-              stats::t.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
-            }
-          }, error = function(e) NA_real_)
-        }
-
         format_p_value <- function(pv) {
           if (!is.finite(pv)) return(NA_character_)
           if (pv < 0.001) return("< 0.001")
@@ -1269,20 +1297,16 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           rownames(columns) <- NULL
           columns
         })
-        test_key <- list(data = test_inputs, comparisons = all_comps, method = input$stat_method)
-        if (is.null(pairwise_test_cache) || !identical(pairwise_test_cache$key, test_key)) {
-          p_values <- lapply(test_inputs, function(sub_data) {
-            vapply(all_comps, function(comparison) compute_pairwise_p(sub_data, comparison), numeric(1))
-          })
-          pairwise_test_cache <<- list(key = test_key, p_values = p_values)
-        }
+        p_values <- pairwise_taxa_tests(list(
+          data = test_inputs, comparisons = all_comps, method = input$stat_method, paired = paired_mode
+        ))
         annotation_rows <- vector("list", length(facet_data))
         row_idx <- 0L
 
         for (i in seq_along(facet_data)) {
           sub_data <- facet_data[[i]]
           if (nrow(sub_data) == 0) next
-          adj_p <- pairwise_test_cache$p_values[[i]]
+          adj_p <- p_values[[i]]
           if (p_adjust_method != "none") {
             ok <- is.finite(adj_p)
             if (any(ok)) {
@@ -1591,15 +1615,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         ""
       }
       regression_sentence <- if (isTRUE(input$show_trend_line)) {
-        method_label <- switch(
-          input$trend_line_method,
-          "pearson" = "Pearson correlation",
-          "Spearman correlation"
-        )
+        fit_sentence <- if (identical(input$trend_line_method, "pearson")) {
+          " The line shows a linear regression fit, with significance assessed by a Pearson correlation test."
+        } else {
+          " The curve shows a LOESS fit, with significance assessed by a Spearman correlation test."
+        }
         paste0(
-          " Regression line mode is enabled (",
-          method_label,
-          "), and pairwise significance bars are hidden."
+          fit_sentence,
+          " The gray band shows the pointwise 95% confidence interval for the fitted mean.",
+          " Pairwise significance bars are hidden in regression line mode."
         )
       } else {
         ""

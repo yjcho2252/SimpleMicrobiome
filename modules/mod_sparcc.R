@@ -232,7 +232,7 @@ mod_sparcc_server <- function(id, ps_obj) {
 
     observe({
       width_px <- suppressWarnings(as.integer(input$plot_width))
-      if (!is.finite(width_px) || is.na(width_px) || width_px <= 0) width_px <- 800L
+      if (length(width_px) != 1L || !is.finite(width_px) || width_px <= 0) width_px <- 800L
       session$sendCustomMessage(
         "set-tab-container-width",
         list(id = session$ns("sparcc_tab_container"), width = paste0(width_px, "px"))
@@ -421,27 +421,25 @@ mod_sparcc_server <- function(id, ps_obj) {
       updateSelectInput(session, "node_color_by", choices = color_choices, selected = selected_color)
     })
 
-    build_network_inputs <- reactive({
-      req(ps_obj())
-      ps <- ps_obj()
+    build_network_inputs <- function(ps, settings) {
       validate(
         need(phyloseq::nsamples(ps) > 2, "At least 3 samples are required for network analysis."),
         need(phyloseq::ntaxa(ps) > 2, "At least 3 taxa are required for network analysis.")
       )
 
       ps_use <- ps
-      if (input$tax_level != "ASV") {
+      if (settings$tax_level != "ASV") {
         validate(
           need(!is.null(phyloseq::tax_table(ps_use, errorIfNULL = FALSE)), "Taxonomy table is required to aggregate by taxonomic level.")
         )
         tax_cols <- colnames(phyloseq::tax_table(ps_use))
         validate(
-          need(input$tax_level %in% tax_cols, paste("Taxonomic rank", input$tax_level, "not found in taxonomy table."))
+          need(settings$tax_level %in% tax_cols, paste("Taxonomic rank", settings$tax_level, "not found in taxonomy table."))
         )
-        ps_use <- apply_disambiguated_taxrank(ps_use, input$tax_level)
-        ps_use <- phyloseq::tax_glom(ps_use, taxrank = input$tax_level, NArm = TRUE)
+        ps_use <- apply_disambiguated_taxrank(ps_use, settings$tax_level)
+        ps_use <- phyloseq::tax_glom(ps_use, taxrank = settings$tax_level, NArm = TRUE)
         tax_df <- as.data.frame(phyloseq::tax_table(ps_use), stringsAsFactors = FALSE)
-        rank_values <- as.character(tax_df[[input$tax_level]])
+        rank_values <- as.character(tax_df[[settings$tax_level]])
         rank_values[is.na(rank_values) | rank_values == ""] <- phyloseq::taxa_names(ps_use)[is.na(rank_values) | rank_values == ""]
         phyloseq::taxa_names(ps_use) <- make.unique(rank_values)
       }
@@ -449,15 +447,15 @@ mod_sparcc_server <- function(id, ps_obj) {
       otu_mat <- as.matrix(phyloseq::otu_table(ps_use))
       if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_use))) otu_mat <- t(otu_mat)
 
-      prevalence_cutoff <- as.numeric(input$prevalence_filter_pct)
-      if (is.na(prevalence_cutoff)) prevalence_cutoff <- 10
+      prevalence_cutoff <- as.numeric(settings$prevalence_filter_pct)
+      if (length(prevalence_cutoff) != 1L || !is.finite(prevalence_cutoff)) prevalence_cutoff <- 10
       prevalence_cutoff <- max(0, min(100, prevalence_cutoff))
       keep_prev <- rowMeans(otu_mat > 0) * 100 >= prevalence_cutoff
       otu_mat <- otu_mat[keep_prev, , drop = FALSE]
       validate(need(nrow(otu_mat) >= 3, "Too few taxa remain after prevalence filtering. Lower the cutoff."))
 
-      max_taxa <- as.integer(input$max_taxa)
-      if (is.na(max_taxa) || max_taxa < 3) max_taxa <- 200
+      max_taxa <- as.integer(settings$max_taxa)
+      if (length(max_taxa) != 1L || is.na(max_taxa) || max_taxa < 3L) max_taxa <- 200
       if (nrow(otu_mat) > max_taxa) {
         otu_mat <- otu_mat[order(rowSums(otu_mat), decreasing = TRUE)[seq_len(max_taxa)], , drop = FALSE]
       }
@@ -482,7 +480,7 @@ mod_sparcc_server <- function(id, ps_obj) {
       }
 
       list(otu_mat = otu_mat, sample_df = sample_df, taxa_annotation = taxa_annotation)
-    })
+    }
 
     network_running <- reactiveVal(FALSE)
 
@@ -534,6 +532,7 @@ mod_sparcc_server <- function(id, ps_obj) {
           ),
           metadata_values = metadata_values
         ),
+        use_subgroup = isTRUE(input$use_subgroup),
         tax_level = normalize_setting(input$tax_level),
         group_var = normalize_setting(input$group_var),
         primary_level = normalize_setting(input$primary_level),
@@ -552,15 +551,6 @@ mod_sparcc_server <- function(id, ps_obj) {
       !identical(previous, current_analysis_settings())
     })
 
-    update_run_button <- function(running) {
-      session$sendCustomMessage("toggle-sparcc-run-btn", list(
-        id = session$ns("run_network_btn"),
-        disabled = running,
-        running = running,
-        label = if (running) "Running..." else "Run SparCC"
-      ))
-    }
-
     observeEvent(input$run_network_btn, {
       now_ts <- Sys.time()
       next_allowed <- network_next_allowed_at()
@@ -569,7 +559,6 @@ mod_sparcc_server <- function(id, ps_obj) {
         return(invisible(NULL))
       }
       if (!is.na(next_allowed) && now_ts < next_allowed) {
-        update_run_button(FALSE)
         wait_sec <- ceiling(as.numeric(difftime(next_allowed, now_ts, units = "secs")))
         showNotification(paste0("Please wait ", wait_sec, " second(s) before running again."), type = "message", duration = 2)
         return(invisible(NULL))
@@ -580,214 +569,232 @@ mod_sparcc_server <- function(id, ps_obj) {
       network_run_nonce(current_nonce + 1L)
     }, ignoreInit = TRUE)
 
-    network_result <- eventReactive(network_run_nonce(), {
-      on.exit({
-        network_running(FALSE)
-        update_run_button(FALSE)
-      }, add = TRUE)
-      req(!is.null(input$run_network_btn) && input$run_network_btn > 0)
-      req(build_network_inputs())
+    network_job <- queued_analysis("SparCC", function() {
+      req(ps_obj(), input$tax_level)
+      list(
+        ps = ps_obj(), settings = current_analysis_settings(),
+        primary = group_var_resolved(), secondary = secondary_var_selected(),
+        primary_level = input$primary_level, group_levels = input$group_levels,
+        analysis_mode = if (is.null(input$analysis_mode)) "Single network" else input$analysis_mode
+      )
+    }, function(request) {
       validate(
         need(requireNamespace("NetCoMi", quietly = TRUE), "NetCoMi package is not installed. Please install 'NetCoMi'."),
         need(requireNamespace("igraph", quietly = TRUE), "igraph package is not installed. Please install 'igraph'.")
       )
-      network_running(TRUE)
-      run_settings <- isolate(current_analysis_settings())
-
-      update_run_button(TRUE)
-
-      set.seed(as.integer(input$seed))
-      built <- build_network_inputs()
+      run_settings <- request$settings
+      set.seed(run_settings$seed)
+      built <- build_network_inputs(request$ps, run_settings)
       otu_mat <- built$otu_mat
       sample_df <- built$sample_df
-      primary_var_resolved <- group_var_resolved()
-      secondary_var_resolved <- secondary_var_selected()
+      primary_var_resolved <- request$primary
+      secondary_var_resolved <- request$secondary
       effective_group_var <- if (is.null(secondary_var_resolved)) primary_var_resolved else secondary_var_resolved
 
-      result <- tryCatch({
-        withProgress(message = "Running NetCoMi SparCC...", value = 0, {
-          sample_ids <- colnames(otu_mat)
-          if (!is.null(primary_var_resolved) && primary_var_resolved %in% colnames(sample_df)) {
-            primary_values <- as.character(sample_df[[primary_var_resolved]])
-            names(primary_values) <- rownames(sample_df)
-            primary_values <- primary_values[sample_ids]
-          } else {
-            primary_values <- rep("All", length(sample_ids))
-            names(primary_values) <- sample_ids
+      sample_ids <- colnames(otu_mat)
+      if (!is.null(primary_var_resolved) && primary_var_resolved %in% colnames(sample_df)) {
+        primary_values <- as.character(sample_df[[primary_var_resolved]])
+        names(primary_values) <- rownames(sample_df)
+        primary_values <- primary_values[sample_ids]
+      } else {
+        primary_values <- rep("All", length(sample_ids))
+        names(primary_values) <- sample_ids
+      }
+
+      if (!is.null(secondary_var_resolved) && secondary_var_resolved %in% colnames(sample_df)) {
+        selected_primary_level <- request$primary_level
+        if (is.null(selected_primary_level) || identical(as.character(selected_primary_level), "All")) {
+          sample_ids <- sample_ids[!is.na(primary_values)]
+        } else {
+          sample_ids <- sample_ids[!is.na(primary_values) & primary_values == selected_primary_level]
+        }
+      }
+
+      if (!is.null(effective_group_var) && effective_group_var != "All" && effective_group_var %in% colnames(sample_df)) {
+        group_values <- as.character(sample_df[[effective_group_var]])
+        names(group_values) <- rownames(sample_df)
+        group_values <- group_values[sample_ids]
+        group_values <- trimws(group_values)
+        group_values[is.na(group_values) | group_values == ""] <- "(Missing)"
+        group_samples <- split(sample_ids, group_values)
+      } else {
+        group_samples <- list(All = sample_ids)
+      }
+
+      selected_levels <- request$group_levels
+      analysis_mode <- request$analysis_mode
+      if (!is.null(effective_group_var) && effective_group_var != "All") {
+        if (is.null(selected_levels)) selected_levels <- character(0)
+        selected_levels <- trimws(as.character(selected_levels))
+        selected_levels <- selected_levels[nzchar(selected_levels)]
+        validate(need(length(selected_levels) > 0, "Select one or more group levels."))
+        if (identical(analysis_mode, "Compare two groups")) {
+          validate(need(length(selected_levels) == 2, "Compare mode requires selecting exactly 2 group levels."))
+        }
+        available_levels <- names(group_samples)
+        available_levels_key <- trimws(as.character(available_levels))
+        selected_levels_key <- trimws(as.character(selected_levels))
+        matched_levels <- available_levels[available_levels_key %in% selected_levels_key]
+        debug_msg <- paste0(
+          "No selected group levels are available for network estimation.\n",
+          "Selected (raw): ", paste(selected_levels, collapse = ", "), "\n",
+          "Available (raw): ", paste(available_levels, collapse = ", "), "\n",
+          "Selected (normalized): ", paste(selected_levels_key, collapse = ", "), "\n",
+          "Available (normalized): ", paste(available_levels_key, collapse = ", "), "\n",
+          "Group variable (effective): ", as.character(effective_group_var)
+        )
+        validate(need(length(matched_levels) > 0, debug_msg))
+        group_samples <- group_samples[matched_levels]
+      }
+      validate(need(length(group_samples) > 0, "No group level is available for network estimation."))
+      if (identical(analysis_mode, "Compare two groups")) {
+        validate(need(length(group_samples) == 2, "Compare mode requires exactly 2 eligible groups."))
+      }
+
+      build_group_network <- function(group_name, ids) {
+        sub_otu <- otu_mat[, ids, drop = FALSE]
+        net_obj <- NetCoMi::netConstruct(
+          data = t(sub_otu),
+          dataType = "counts",
+          measure = "sparcc",
+          measurePar = list(ncpus = 4),
+          verbose = 0
+        )
+        adja <- net_obj$adjaMat1
+        if (is.null(adja)) adja <- net_obj$adjaMat
+        validate(need(!is.null(adja), paste("NetCoMi returned no adjacency matrix for SparCC group:", group_name)))
+
+        adja_mat <- as.matrix(adja)
+        assoc <- net_obj$assoMat1
+        if (is.null(assoc)) assoc <- net_obj$assoMat
+        if (!is.null(assoc)) assoc <- as.matrix(assoc)
+
+        weight_mat <- adja_mat
+        if (!is.null(assoc) &&
+            is.matrix(assoc) &&
+            nrow(assoc) == nrow(adja_mat) &&
+            ncol(assoc) == ncol(adja_mat)) {
+          if (!is.null(rownames(adja_mat)) &&
+              !is.null(colnames(adja_mat)) &&
+              !is.null(rownames(assoc)) &&
+              !is.null(colnames(assoc)) &&
+              all(rownames(adja_mat) %in% rownames(assoc)) &&
+              all(colnames(adja_mat) %in% colnames(assoc))) {
+            assoc <- assoc[rownames(adja_mat), colnames(adja_mat), drop = FALSE]
           }
+          weight_mat[adja_mat != 0] <- assoc[adja_mat != 0]
+        }
 
-          if (!is.null(secondary_var_resolved) && secondary_var_resolved %in% colnames(sample_df)) {
-            selected_primary_level <- input$primary_level
-            if (is.null(selected_primary_level) || identical(as.character(selected_primary_level), "All")) {
-              sample_ids <- sample_ids[!is.na(primary_values)]
-            } else {
-              sample_ids <- sample_ids[!is.na(primary_values) & primary_values == selected_primary_level]
-            }
-          }
+        graph <- igraph::graph_from_adjacency_matrix(weight_mat, mode = "undirected", weighted = TRUE, diag = FALSE)
+        edge_df <- igraph::as_data_frame(graph, what = "edges")
+        if (nrow(edge_df) > 0 && "weight" %in% colnames(edge_df)) {
+          edge_df$weight <- as.numeric(edge_df$weight)
+          edge_df$sign <- ifelse(edge_df$weight > 0, "Positive", ifelse(edge_df$weight < 0, "Negative", "Zero"))
+        } else {
+          edge_df$weight <- numeric(0)
+          edge_df$sign <- character(0)
+        }
+        edge_df$group <- rep(group_name, nrow(edge_df))
 
-          if (!is.null(effective_group_var) && effective_group_var != "All" && effective_group_var %in% colnames(sample_df)) {
-            group_values <- as.character(sample_df[[effective_group_var]])
-            names(group_values) <- rownames(sample_df)
-            group_values <- group_values[sample_ids]
-            group_values <- trimws(group_values)
-            group_values[is.na(group_values) | group_values == ""] <- "(Missing)"
-            group_samples <- split(sample_ids, group_values)
-          } else {
-            group_samples <- list(All = sample_ids)
-          }
+        sample_totals <- colSums(sub_otu, na.rm = TRUE)
+        sample_totals[sample_totals <= 0 | is.na(sample_totals)] <- 1
+        sub_otu_rel <- sweep(sub_otu, 2, sample_totals, "/")
+        abundance <- rowMeans(sub_otu_rel, na.rm = TRUE)
+        list(graph = graph, edge_table = edge_df, abundance = abundance, net_obj = net_obj)
+      }
 
-          selected_levels <- input$group_levels
-          analysis_mode <- if (is.null(input$analysis_mode)) "Single network" else input$analysis_mode
-          if (!is.null(effective_group_var) && effective_group_var != "All") {
-            if (is.null(selected_levels)) selected_levels <- character(0)
-            selected_levels <- trimws(as.character(selected_levels))
-            selected_levels <- selected_levels[nzchar(selected_levels)]
-            validate(need(length(selected_levels) > 0, "Select one or more group levels."))
-            if (identical(analysis_mode, "Compare two groups")) {
-              validate(need(length(selected_levels) == 2, "Compare mode requires selecting exactly 2 group levels."))
-            }
-            available_levels <- names(group_samples)
-            available_levels_key <- trimws(as.character(available_levels))
-            selected_levels_key <- trimws(as.character(selected_levels))
-            matched_levels <- available_levels[available_levels_key %in% selected_levels_key]
-            debug_msg <- paste0(
-              "No selected group levels are available for network estimation.\n",
-              "Selected (raw): ", paste(selected_levels, collapse = ", "), "\n",
-              "Available (raw): ", paste(available_levels, collapse = ", "), "\n",
-              "Selected (normalized): ", paste(selected_levels_key, collapse = ", "), "\n",
-              "Available (normalized): ", paste(available_levels_key, collapse = ", "), "\n",
-              "Group variable (effective): ", as.character(effective_group_var)
-            )
-            validate(need(length(matched_levels) > 0, debug_msg))
-            group_samples <- group_samples[matched_levels]
-          }
-          validate(need(length(group_samples) > 0, "No group level is available for network estimation."))
-          if (identical(analysis_mode, "Compare two groups")) {
-            validate(need(length(group_samples) == 2, "Compare mode requires exactly 2 eligible groups."))
-          }
-
-          build_group_network <- function(group_name, ids) {
-            sub_otu <- otu_mat[, ids, drop = FALSE]
-            net_obj <- NetCoMi::netConstruct(
-              data = t(sub_otu),
-              dataType = "counts",
-              measure = "sparcc",
-              measurePar = list(ncpus = 4),
-              verbose = 0
-            )
-            adja <- net_obj$adjaMat1
-            if (is.null(adja)) adja <- net_obj$adjaMat
-            validate(need(!is.null(adja), paste("NetCoMi returned no adjacency matrix for SparCC group:", group_name)))
-
-            adja_mat <- as.matrix(adja)
-            assoc <- net_obj$assoMat1
-            if (is.null(assoc)) assoc <- net_obj$assoMat
-            if (!is.null(assoc)) assoc <- as.matrix(assoc)
-
-            weight_mat <- adja_mat
-            if (!is.null(assoc) &&
-                is.matrix(assoc) &&
-                nrow(assoc) == nrow(adja_mat) &&
-                ncol(assoc) == ncol(adja_mat)) {
-              if (!is.null(rownames(adja_mat)) &&
-                  !is.null(colnames(adja_mat)) &&
-                  !is.null(rownames(assoc)) &&
-                  !is.null(colnames(assoc)) &&
-                  all(rownames(adja_mat) %in% rownames(assoc)) &&
-                  all(colnames(adja_mat) %in% colnames(assoc))) {
-                assoc <- assoc[rownames(adja_mat), colnames(adja_mat), drop = FALSE]
-              }
-              weight_mat[adja_mat != 0] <- assoc[adja_mat != 0]
-            }
-
-            graph <- igraph::graph_from_adjacency_matrix(weight_mat, mode = "undirected", weighted = TRUE, diag = FALSE)
-            edge_df <- igraph::as_data_frame(graph, what = "edges")
-            if (nrow(edge_df) > 0 && "weight" %in% colnames(edge_df)) {
-              edge_df$weight <- as.numeric(edge_df$weight)
-              edge_df$sign <- ifelse(edge_df$weight > 0, "Positive", ifelse(edge_df$weight < 0, "Negative", "Zero"))
-            } else {
-              edge_df$weight <- numeric(0)
-              edge_df$sign <- character(0)
-            }
-            edge_df$group <- rep(group_name, nrow(edge_df))
-
-            sample_totals <- colSums(sub_otu, na.rm = TRUE)
-            sample_totals[sample_totals <= 0 | is.na(sample_totals)] <- 1
-            sub_otu_rel <- sweep(sub_otu, 2, sample_totals, "/")
-            abundance <- rowMeans(sub_otu_rel, na.rm = TRUE)
-            list(graph = graph, edge_table = edge_df, abundance = abundance, net_obj = net_obj)
-          }
-
-          networks <- list()
-          group_status <- list()
-          for (gname in names(group_samples)) {
-            n_samp <- length(group_samples[[gname]])
-            if (n_samp < 3) {
-              group_status[[gname]] <- data.frame(
-                group = gname,
-                n_samples = n_samp,
-                status = "Skipped (<3 samples)",
-                nodes = NA_integer_,
-                edges = NA_integer_,
-                message = "At least 3 samples are required.",
-                stringsAsFactors = FALSE
-              )
-              next
-            }
-
-            g_res <- tryCatch(
-              build_group_network(gname, group_samples[[gname]]),
-              error = function(e) e
-            )
-            if (inherits(g_res, "error")) {
-              group_status[[gname]] <- data.frame(
-                group = gname,
-                n_samples = n_samp,
-                status = "Failed",
-                nodes = NA_integer_,
-                edges = NA_integer_,
-                message = conditionMessage(g_res),
-                stringsAsFactors = FALSE
-              )
-            } else {
-              networks[[gname]] <- g_res
-              group_status[[gname]] <- data.frame(
-                group = gname,
-                n_samples = n_samp,
-                status = "Success",
-                nodes = igraph::vcount(g_res$graph),
-                edges = igraph::ecount(g_res$graph),
-                message = "",
-                stringsAsFactors = FALSE
-              )
-            }
-          }
-
-          validate(need(length(networks) > 0, "No group network was successfully estimated."))
-          edge_table <- do.call(rbind, lapply(networks, `[[`, "edge_table"))
-          if (is.null(edge_table)) edge_table <- data.frame()
-          status_df <- do.call(rbind, group_status)
-          if (is.null(status_df)) status_df <- data.frame()
-
-          list(
-            networks = networks,
-            edge_table = edge_table,
-            n_taxa = nrow(otu_mat),
-            n_samples = ncol(otu_mat),
-            group_var = if (is.null(effective_group_var) || effective_group_var == "All") "All" else effective_group_var,
-            group_status = status_df,
-            taxa_annotation = built$taxa_annotation
+      networks <- list()
+      group_status <- list()
+      for (gname in names(group_samples)) {
+        n_samp <- length(group_samples[[gname]])
+        if (n_samp < 3) {
+          group_status[[gname]] <- data.frame(
+            group = gname,
+            n_samples = n_samp,
+            status = "Skipped (<3 samples)",
+            nodes = NA_integer_,
+            edges = NA_integer_,
+            message = "At least 3 samples are required.",
+            stringsAsFactors = FALSE
           )
-        })
-      }, error = function(e) {
-        showNotification(paste("SparCC execution failed:", e$message), type = "error", duration = NULL)
-        NULL
-      })
+          next
+        }
 
-      validate(need(!is.null(result), "Network analysis failed. Check the error message above."))
-      result$run_settings <- run_settings
-      last_run_settings(run_settings)
-      result
+        g_res <- tryCatch(
+          build_group_network(gname, group_samples[[gname]]),
+          error = function(e) e
+        )
+        if (inherits(g_res, "error")) {
+          group_status[[gname]] <- data.frame(
+            group = gname,
+            n_samples = n_samp,
+            status = "Failed",
+            nodes = NA_integer_,
+            edges = NA_integer_,
+            message = conditionMessage(g_res),
+            stringsAsFactors = FALSE
+          )
+        } else {
+          networks[[gname]] <- g_res
+          group_status[[gname]] <- data.frame(
+            group = gname,
+            n_samples = n_samp,
+            status = "Success",
+            nodes = igraph::vcount(g_res$graph),
+            edges = igraph::ecount(g_res$graph),
+            message = "",
+            stringsAsFactors = FALSE
+          )
+        }
+      }
+
+      if (!length(networks)) {
+        details <- vapply(group_status, function(group) paste0(group$group, ": ", group$message), character(1))
+        validate(need(FALSE, paste(c("No group network was successfully estimated.", details), collapse = "\n")))
+      }
+      edge_table <- do.call(rbind, lapply(networks, `[[`, "edge_table"))
+      if (is.null(edge_table)) edge_table <- data.frame()
+      status_df <- do.call(rbind, group_status)
+      if (is.null(status_df)) status_df <- data.frame()
+
+      topology <- lapply(networks, summarize_network_structure)
+      networks <- lapply(networks, function(network) {
+        network$net_obj <- NULL
+        network
+      })
+      list(
+        networks = networks,
+        topology = topology,
+        run_settings = run_settings,
+        edge_table = edge_table,
+        n_taxa = nrow(otu_mat),
+        n_samples = ncol(otu_mat),
+        group_var = if (is.null(effective_group_var) || effective_group_var == "All") "All" else effective_group_var,
+        group_status = status_df,
+        taxa_annotation = built$taxa_annotation
+      )
+    }, helpers = list(
+      build_network_inputs = build_network_inputs,
+      apply_disambiguated_taxrank = apply_disambiguated_taxrank,
+      summarize_network_structure = summarize_network_structure
+    ), trigger = function() if (isTRUE(network_run_nonce() > 0L)) network_run_nonce(),
+       report_errors = TRUE)
+
+    register_queue_button(network_job, network_running, session, "toggle-sparcc-run-btn",
+                          "run_network_btn", "Run SparCC")
+    observe({
+      outcome <- queued_analysis_outcome(network_job)
+      if (!outcome$ok) {
+        showNotification(paste("SparCC execution failed:", outcome$message), type = "error", duration = NULL)
+        return(invisible(NULL))
+      }
+      last_run_settings(outcome$value$run_settings)
+    })
+
+    network_result <- reactive({
+      tryCatch(network_job(),
+        `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+      )
     })
 
     display_network_result <- reactive({
@@ -846,7 +853,13 @@ mod_sparcc_server <- function(id, ps_obj) {
         input$group_var
       }
       analysis_mode <- if (is.null(input$analysis_mode)) "Single network" else input$analysis_mode
-      built <- tryCatch(build_network_inputs(), error = function(e) NULL)
+      ps <- ps_obj()
+      built <- if (!is.null(ps) && phyloseq::nsamples(ps) >= 3L) {
+        metadata <- phyloseq::sample_data(ps, errorIfNULL = FALSE)
+        samples <- if (is.null(metadata)) data.frame(row.names = phyloseq::sample_names(ps)) else
+          as.data.frame(metadata, stringsAsFactors = FALSE)
+        list(sample_df = samples)
+      }
       sample_count_line <- "Sample counts by level: (run data not ready)"
       if (!is.null(built) && selected_group_var != "All" && selected_group_var %in% colnames(built$sample_df)) {
         gvals <- as.character(built$sample_df[[selected_group_var]])
@@ -863,7 +876,7 @@ mod_sparcc_server <- function(id, ps_obj) {
           sample_count_line <- paste("Sample counts by level:", paste(count_labels, collapse = ", "))
         }
       } else if (!is.null(built) && selected_group_var == "All") {
-        sample_count_line <- paste0("Sample counts by level: All=", ncol(built$otu_mat), " (ok)")
+        sample_count_line <- paste0("Sample counts by level: All=", nrow(built$sample_df), " (ok)")
       }
 
       res <- tryCatch(network_result(), error = function(e) NULL)
@@ -873,7 +886,7 @@ mod_sparcc_server <- function(id, ps_obj) {
           paste0("Mode: ", analysis_mode),
           paste0("Group variable: ", selected_group_var),
           sample_count_line,
-          "Status: Run network to compute available groups.",
+          if (isTRUE(network_running())) "Status: Queued or running." else "Status: Run network to compute available groups.",
           sep = "\n"
         ))
       }
@@ -1008,10 +1021,7 @@ mod_sparcc_server <- function(id, ps_obj) {
       )
     }
 
-    network_topology <- reactive({
-      res <- display_network_result()
-      lapply(res$networks, summarize_network_structure)
-    })
+    network_topology <- reactive(display_network_result()$topology)
 
     comparison_metrics <- reactive({
       res <- display_network_result()
@@ -1252,7 +1262,7 @@ mod_sparcc_server <- function(id, ps_obj) {
         return(invisible(NULL))
       }
       if (isTRUE(network_running())) {
-        draw_wait_message("SparCC analysis is running. Please wait...")
+        draw_wait_message("SparCC analysis is queued or running.")
         return(invisible(NULL))
       }
       res <- display_network_result()
@@ -1535,7 +1545,7 @@ mod_sparcc_server <- function(id, ps_obj) {
         return(invisible(NULL))
       }
       if (isTRUE(network_running())) {
-        draw_wait_message("SparCC analysis is running. Please wait...")
+        draw_wait_message("SparCC analysis is queued or running.")
         return(invisible(NULL))
       }
       res <- display_network_result()
@@ -1560,7 +1570,7 @@ mod_sparcc_server <- function(id, ps_obj) {
         return(invisible(NULL))
       }
       if (isTRUE(network_running())) {
-        draw_wait_message("SparCC analysis is running. Please wait...")
+        draw_wait_message("SparCC analysis is queued or running.")
         return(invisible(NULL))
       }
       res <- display_network_result()

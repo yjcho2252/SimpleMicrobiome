@@ -285,37 +285,48 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       min(phyloseq::sample_sums(ps_obj()))
     })
     
-    alpha_long_reactive <- reactive({
+    alpha_long_reactive <- queued_analysis("Alpha Diversity / Richness and diversity", function() {
       req_active_analysis(is_active_tab)
       req(ps_obj(), input$group_var, input$alpha_methods)
+      list(
+        ps = ps_obj(), depth = rarefaction_size(),
+        settings = list(
+          group_var = input$group_var,
+          secondary_group_var = input$secondary_group_var,
+          subject_id_var = input$subject_id_var,
+          enable_within_subject_pairing = input$enable_within_subject_pairing,
+          alpha_methods = input$alpha_methods
+        )
+      )
+    }, function(request) {
       physeq_rarefied <- phyloseq::rarefy_even_depth(
-        ps_obj(), sample.size = rarefaction_size(), rngseed = 42, replace = FALSE, verbose = FALSE
+        request$ps, sample.size = request$depth, rngseed = 42, replace = FALSE, verbose = FALSE
       )
       meta_data <- as(phyloseq::sample_data(physeq_rarefied), "data.frame")
-      primary_col <- resolve_meta_colname(input$group_var, colnames(meta_data))
-      secondary_col <- resolve_meta_colname(input$secondary_group_var, colnames(meta_data))
-      subject_col <- resolve_meta_colname(input$subject_id_var, colnames(meta_data))
+      primary_col <- resolve_meta_colname(request$settings$group_var, colnames(meta_data))
+      secondary_col <- resolve_meta_colname(request$settings$secondary_group_var, colnames(meta_data))
+      subject_col <- resolve_meta_colname(request$settings$subject_id_var, colnames(meta_data))
       is_secondary <- !is.null(secondary_col) && secondary_col != "none"
-      has_subject <- isTRUE(input$enable_within_subject_pairing) &&
+      has_subject <- isTRUE(request$settings$enable_within_subject_pairing) &&
         !is.null(subject_col) &&
         nzchar(subject_col) &&
         subject_col %in% colnames(meta_data)
-      validate(need(primary_col %in% colnames(meta_data), paste0("Primary grouping variable '", input$group_var, "' was not found in metadata.")))
+      validate(need(primary_col %in% colnames(meta_data), paste0("Primary grouping variable '", request$settings$group_var, "' was not found in metadata.")))
       if (is_secondary) {
-        validate(need(secondary_col %in% colnames(meta_data), paste0("Secondary grouping variable '", input$secondary_group_var, "' was not found in metadata.")))
+        validate(need(secondary_col %in% colnames(meta_data), paste0("Secondary grouping variable '", request$settings$secondary_group_var, "' was not found in metadata.")))
       }
       valid_cols <- c(primary_col, if (is_secondary) secondary_col else NULL, if (has_subject) subject_col else NULL)
       valid_samples <- complete.cases(meta_data[, valid_cols, drop = FALSE])
       physeq_filtered <- phyloseq::prune_samples(valid_samples, physeq_rarefied)
       meta_filtered <- meta_data[valid_samples, , drop = FALSE]
-      alpha_df <- phyloseq::estimate_richness(physeq_filtered, measures = input$alpha_methods)
+      alpha_df <- phyloseq::estimate_richness(physeq_filtered, measures = request$settings$alpha_methods)
       alpha_df[[primary_col]] <- factor(meta_filtered[[primary_col]])
       if (is_secondary) alpha_df[[secondary_col]] <- factor(meta_filtered[[secondary_col]])
       if (has_subject) alpha_df$SubjectID <- as.character(meta_filtered[[subject_col]])
       alpha_df$SampleID <- rownames(alpha_df)
       out_long <- tidyr::pivot_longer(
         alpha_df,
-        cols = tidyselect::any_of(input$alpha_methods),
+        cols = tidyselect::any_of(request$settings$alpha_methods),
         names_to = "Alpha_Index",
         values_to = "Value"
       )
@@ -325,8 +336,149 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         out_long$Alpha_Index
       )
       out_long
-    })
+    },
+      helpers = list(resolve_meta_colname = resolve_meta_colname))
     
+    alpha_tests <- queued_calculation("Alpha Diversity / Statistical comparisons", function(request) {
+      alpha_long <- request$data
+      x_axis_col <- request$x_axis
+      group_levels <- request$groups
+      all_comps <- utils::combn(group_levels, 2, simplify = FALSE)
+      p_adjust_method <- request$adjust
+      if (is.null(p_adjust_method) || !p_adjust_method %in% c("none", "holm", "BH", "bonferroni")) {
+        p_adjust_method <- "none"
+      }
+
+      format_p_value <- function(pv) {
+        if (!is.finite(pv)) return(NA_character_)
+        if (pv < 0.001) return("< 0.001")
+        sprintf("%.3f", pv)
+      }
+      signif_mark <- function(pv) {
+        if (!is.finite(pv)) return("ns")
+        if (pv < 0.001) return("***")
+        if (pv < 0.01) return("**")
+        if (pv < 0.05) return("*")
+        "ns"
+      }
+
+      facet_vars <- request$facet_vars
+      facet_split <- interaction(alpha_long[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
+      facet_data <- split(alpha_long, facet_split)
+      annotation_rows <- vector("list", length(facet_data))
+      row_idx <- 0L
+
+      for (sub_data in facet_data) {
+        if (nrow(sub_data) == 0) next
+        if (identical(request$method, "friedman.test") && request$paired) {
+          paired_subjects <- sub_data[!is.na(sub_data$SubjectID) & nzchar(sub_data$SubjectID), , drop = FALSE]
+          if (nrow(paired_subjects) == 0) next
+          paired_subjects$SubjectID <- as.character(paired_subjects$SubjectID)
+          paired_subjects$Group <- factor(paired_subjects[[x_axis_col]], levels = group_levels)
+          paired_subjects <- paired_subjects %>%
+            dplyr::group_by(SubjectID, Group) %>%
+            dplyr::summarise(Value = stats::median(Value, na.rm = TRUE), .groups = "drop")
+          expected_groups <- dplyr::n_distinct(paired_subjects$Group)
+          paired_subjects <- paired_subjects %>%
+            dplyr::group_by(SubjectID) %>%
+            dplyr::filter(dplyr::n_distinct(Group) == expected_groups) %>%
+            dplyr::ungroup()
+          kw_res <- tryCatch(
+            stats::friedman.test(Value ~ Group | SubjectID, data = paired_subjects),
+            error = function(e) NULL
+          )
+          if (!is.null(kw_res) && is.finite(kw_res$p.value)) {
+            observed_groups <- group_levels[group_levels %in% paired_subjects$Group]
+            ann_df <- data.frame(
+              group1 = observed_groups[1L],
+              group2 = observed_groups[2L],
+              p.adj = kw_res$p.value,
+              stringsAsFactors = FALSE
+            )
+            ann_df$p.signif <- signif_mark(ann_df$p.adj)
+            ann_df$p.format <- paste0("p-value = ", format_p_value(ann_df$p.adj))
+            for (fv in facet_vars) {
+              ann_df[[fv]] <- sub_data[[fv]][1]
+            }
+            row_idx <- row_idx + 1L
+            annotation_rows[[row_idx]] <- ann_df
+          }
+        } else {
+          comp_pvals <- vapply(all_comps, function(this_comp) {
+            if (!request$paired) {
+              d1 <- sub_data$Value[sub_data[[x_axis_col]] == this_comp[1]]
+              d2 <- sub_data$Value[sub_data[[x_axis_col]] == this_comp[2]]
+              if (length(d1) <= 1 || length(d2) <= 1) {
+                return(NA_real_)
+              }
+              return(tryCatch(
+                if (identical(request$method, "wilcox.test")) stats::wilcox.test(d1, d2)$p.value else stats::t.test(d1, d2)$p.value,
+                error = function(e) NA_real_
+              ))
+            }
+
+            valid_subject <- !is.na(sub_data$SubjectID) & nzchar(as.character(sub_data$SubjectID))
+            paired_data <- sub_data[valid_subject, , drop = FALSE]
+            if (nrow(paired_data) == 0) {
+              return(NA_real_)
+            }
+
+            g1 <- paired_data[paired_data[[x_axis_col]] == this_comp[1], c("SubjectID", "Value"), drop = FALSE]
+            g2 <- paired_data[paired_data[[x_axis_col]] == this_comp[2], c("SubjectID", "Value"), drop = FALSE]
+            if (nrow(g1) == 0 || nrow(g2) == 0) {
+              return(NA_real_)
+            }
+            colnames(g1) <- c("SubjectID", "v1")
+            colnames(g2) <- c("SubjectID", "v2")
+            g1 <- g1 %>%
+              dplyr::group_by(SubjectID) %>%
+              dplyr::summarise(v1 = stats::median(v1, na.rm = TRUE), .groups = "drop")
+            g2 <- g2 %>%
+              dplyr::group_by(SubjectID) %>%
+              dplyr::summarise(v2 = stats::median(v2, na.rm = TRUE), .groups = "drop")
+            paired_df <- dplyr::inner_join(g1, g2, by = "SubjectID")
+            paired_df <- paired_df[is.finite(paired_df$v1) & is.finite(paired_df$v2), , drop = FALSE]
+            if (nrow(paired_df) <= 1) {
+              return(NA_real_)
+            }
+            tryCatch(
+              if (identical(request$method, "wilcox.test")) stats::wilcox.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value else stats::t.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value,
+              error = function(e) NA_real_
+            )
+          }, numeric(1))
+
+          adj_pvals <- comp_pvals
+          if (p_adjust_method != "none") {
+            ok <- is.finite(adj_pvals)
+            if (any(ok)) {
+              adj_pvals[ok] <- stats::p.adjust(adj_pvals[ok], method = p_adjust_method)
+            }
+          }
+
+          valid_idx <- which(is.finite(adj_pvals))
+          if (length(valid_idx) == 0) next
+
+          ann_df <- data.frame(
+            group1 = vapply(all_comps[valid_idx], `[[`, character(1), 1),
+            group2 = vapply(all_comps[valid_idx], `[[`, character(1), 2),
+            p.adj = adj_pvals[valid_idx],
+            stringsAsFactors = FALSE
+          )
+          ann_df$p.signif <- vapply(ann_df$p.adj, signif_mark, character(1))
+          ann_df$p.format <- vapply(ann_df$p.adj, format_p_value, character(1))
+          for (fv in facet_vars) {
+            ann_df[[fv]] <- sub_data[[fv]][1]
+          }
+
+          row_idx <- row_idx + 1L
+          annotation_rows[[row_idx]] <- ann_df
+        }
+      }
+
+      annotation_rows <- annotation_rows[seq_len(row_idx)]
+      if (length(annotation_rows)) do.call(rbind, annotation_rows)
+    })
+
     alpha_plot_reactive <- reactive({
       req_active_analysis(is_active_tab)
       req(alpha_long <- alpha_long_reactive())
@@ -363,7 +515,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       pattern_angle_values <- rep(c(45, -45, 0, 0), length.out = n_groups)
       names(pattern_angle_values) <- group_levels
       
-      p <- ggplot2::ggplot(alpha_long, ggplot2::aes_string(x = x_axis_col, y = "Value", fill = x_axis_col)) +
+      p <- ggplot2::ggplot(alpha_long, ggplot2::aes(x = .data[[x_axis_col]], y = Value, fill = .data[[x_axis_col]])) +
         ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
           plot_axis_label_theme(base_size, 14) +
@@ -572,146 +724,18 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         p <- p + ggplot2::facet_wrap(~ Alpha_Index, scales = "free_y", ncol = 2)
       }
       
-      if (input$show_p_val && num_groups >= 2) {
-        all_comps <- utils::combn(group_levels, 2, simplify = FALSE)
-        sig_only <- isTRUE(input$show_sig_only)
+      if (isTRUE(input$show_p_val) && num_groups >= 2) {
         sig_as_marks <- isTRUE(input$show_sig_as_marks)
-        p_adjust_method <- input$p_adjust_method
-        if (is.null(p_adjust_method) || !p_adjust_method %in% c("none", "holm", "BH", "bonferroni")) {
-          p_adjust_method <- "none"
+        facet_vars <- c("Alpha_Index", if (is_secondary) primary_col)
+        annotation_df <- alpha_tests(list(
+          data = alpha_long, facet_vars = facet_vars, x_axis = x_axis_col, groups = group_levels,
+          method = paired_stat_method(), paired = isTRUE(paired_ready()), adjust = input$p_adjust_method
+        ))
+        if (!is.null(annotation_df) && isTRUE(input$show_sig_only) &&
+            !(isTRUE(paired_ready()) && identical(paired_stat_method(), "friedman.test"))) {
+          annotation_df <- annotation_df[annotation_df$p.adj < 0.05, , drop = FALSE]
         }
-
-        format_p_value <- function(pv) {
-          if (!is.finite(pv)) return(NA_character_)
-          if (pv < 0.001) return("< 0.001")
-          sprintf("%.3f", pv)
-        }
-        signif_mark <- function(pv) {
-          if (!is.finite(pv)) return("ns")
-          if (pv < 0.001) return("***")
-          if (pv < 0.01) return("**")
-          if (pv < 0.05) return("*")
-          "ns"
-        }
-
-        facet_vars <- c("Alpha_Index")
-        if (is_secondary) facet_vars <- c(facet_vars, primary_col)
-        facet_split <- interaction(alpha_long[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
-        facet_data <- split(alpha_long, facet_split)
-        annotation_rows <- vector("list", length(facet_data))
-        row_idx <- 0L
-
-        for (sub_data in facet_data) {
-          if (nrow(sub_data) == 0) next
-          if (identical(paired_stat_method(), "friedman.test") && isTRUE(paired_ready())) {
-            paired_subjects <- sub_data[!is.na(sub_data$SubjectID) & nzchar(sub_data$SubjectID), , drop = FALSE]
-            if (nrow(paired_subjects) == 0) next
-            paired_subjects$SubjectID <- as.character(paired_subjects$SubjectID)
-            paired_subjects$Group <- factor(paired_subjects[[x_axis_col]], levels = group_levels)
-            paired_subjects <- paired_subjects %>%
-              dplyr::group_by(SubjectID, Group) %>%
-              dplyr::summarise(Value = stats::median(Value, na.rm = TRUE), .groups = "drop")
-            expected_groups <- dplyr::n_distinct(paired_subjects$Group)
-            paired_subjects <- paired_subjects %>%
-              dplyr::group_by(SubjectID) %>%
-              dplyr::filter(dplyr::n_distinct(Group) == expected_groups) %>%
-              dplyr::ungroup()
-            kw_res <- tryCatch(
-              stats::friedman.test(Value ~ Group | SubjectID, data = paired_subjects),
-              error = function(e) NULL
-            )
-            if (!is.null(kw_res) && is.finite(kw_res$p.value)) {
-              observed_groups <- group_levels[group_levels %in% paired_subjects$Group]
-              ann_df <- data.frame(
-                group1 = observed_groups[1L],
-                group2 = observed_groups[2L],
-                p.adj = kw_res$p.value,
-                stringsAsFactors = FALSE
-              )
-              ann_df$p.signif <- signif_mark(ann_df$p.adj)
-              ann_df$p.format <- paste0("p-value = ", format_p_value(ann_df$p.adj))
-              for (fv in facet_vars) {
-                ann_df[[fv]] <- sub_data[[fv]][1]
-              }
-              row_idx <- row_idx + 1L
-              annotation_rows[[row_idx]] <- ann_df
-            }
-          } else {
-            comp_pvals <- vapply(all_comps, function(this_comp) {
-              if (!isTRUE(paired_ready())) {
-                d1 <- sub_data$Value[sub_data[[x_axis_col]] == this_comp[1]]
-                d2 <- sub_data$Value[sub_data[[x_axis_col]] == this_comp[2]]
-                if (length(d1) <= 1 || length(d2) <= 1) {
-                  return(NA_real_)
-                }
-                return(tryCatch(
-                  if (identical(paired_stat_method(), "wilcox.test")) stats::wilcox.test(d1, d2)$p.value else stats::t.test(d1, d2)$p.value,
-                  error = function(e) NA_real_
-                ))
-              }
-
-              valid_subject <- !is.na(sub_data$SubjectID) & nzchar(as.character(sub_data$SubjectID))
-              paired_data <- sub_data[valid_subject, , drop = FALSE]
-              if (nrow(paired_data) == 0) {
-                return(NA_real_)
-              }
-
-              g1 <- paired_data[paired_data[[x_axis_col]] == this_comp[1], c("SubjectID", "Value"), drop = FALSE]
-              g2 <- paired_data[paired_data[[x_axis_col]] == this_comp[2], c("SubjectID", "Value"), drop = FALSE]
-              if (nrow(g1) == 0 || nrow(g2) == 0) {
-                return(NA_real_)
-              }
-              colnames(g1) <- c("SubjectID", "v1")
-              colnames(g2) <- c("SubjectID", "v2")
-              g1 <- g1 %>%
-                dplyr::group_by(SubjectID) %>%
-                dplyr::summarise(v1 = stats::median(v1, na.rm = TRUE), .groups = "drop")
-              g2 <- g2 %>%
-                dplyr::group_by(SubjectID) %>%
-                dplyr::summarise(v2 = stats::median(v2, na.rm = TRUE), .groups = "drop")
-              paired_df <- dplyr::inner_join(g1, g2, by = "SubjectID")
-              paired_df <- paired_df[is.finite(paired_df$v1) & is.finite(paired_df$v2), , drop = FALSE]
-              if (nrow(paired_df) <= 1) {
-                return(NA_real_)
-              }
-              tryCatch(
-                if (identical(paired_stat_method(), "wilcox.test")) stats::wilcox.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value else stats::t.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value,
-                error = function(e) NA_real_
-              )
-            }, numeric(1))
-
-            adj_pvals <- comp_pvals
-            if (p_adjust_method != "none") {
-              ok <- is.finite(adj_pvals)
-              if (any(ok)) {
-                adj_pvals[ok] <- stats::p.adjust(adj_pvals[ok], method = p_adjust_method)
-              }
-            }
-
-            valid_idx <- which(is.finite(adj_pvals))
-            if (sig_only) valid_idx <- valid_idx[adj_pvals[valid_idx] < 0.05]
-            if (length(valid_idx) == 0) next
-
-            ann_df <- data.frame(
-              group1 = vapply(all_comps[valid_idx], `[[`, character(1), 1),
-              group2 = vapply(all_comps[valid_idx], `[[`, character(1), 2),
-              p.adj = adj_pvals[valid_idx],
-              stringsAsFactors = FALSE
-            )
-            ann_df$p.signif <- vapply(ann_df$p.adj, signif_mark, character(1))
-            ann_df$p.format <- vapply(ann_df$p.adj, format_p_value, character(1))
-            for (fv in facet_vars) {
-              ann_df[[fv]] <- sub_data[[fv]][1]
-            }
-
-            row_idx <- row_idx + 1L
-            annotation_rows[[row_idx]] <- ann_df
-          }
-        }
-
-        annotation_rows <- annotation_rows[seq_len(row_idx)]
-        if (length(annotation_rows) > 0) {
-          annotation_df <- do.call(rbind, annotation_rows)
+        if (!is.null(annotation_df) && nrow(annotation_df) > 0L) {
           # Measure the data layers before adding annotations that expand the y-axis.
           built <- ggplot2::ggplot_build(p)
           panels <- built$layout$layout

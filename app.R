@@ -31,6 +31,14 @@ app_script_path <- tryCatch({
 })
 app_root_dir <- if (nzchar(app_script_path)) dirname(app_script_path) else normalizePath(getwd(), winslash = "/", mustWork = FALSE)
 options(simplemicrobiome_app_dir = app_root_dir)
+# Hosted Sass caching needs a writable directory even when the app files are read-only.
+sass_cache_path <- file.path(app_root_dir, "app_cache", "sass")
+sass_cache_ancestors <- c(sass_cache_path, dirname(sass_cache_path), app_root_dir)
+sass_cache_parent <- sass_cache_ancestors[dir.exists(sass_cache_ancestors)][1L]
+if (is.null(getOption("sass.cache")) && !isTRUE(getOption("shiny.devmode")) &&
+    file.access(sass_cache_parent, mode = 2L) != 0L) {
+  options(sass.cache = file.path(tempdir(), "simplemicrobiome-sass"))
+}
 options(shiny.maxRequestSize = 100 * 1024^2) # 100MB upload limit
 addResourcePath("docs", file.path(app_root_dir, "docs"))
 addResourcePath("manual", file.path(app_root_dir, "docs", "manual_html"))
@@ -59,6 +67,13 @@ shared_path <- file.path(mod_path, "shared")
 list.files(shared_path, pattern = "\\.R$", full.names = TRUE) %>% walk(source)
 list.files(mod_path, pattern = "^mod_.*\\.R$", full.names = TRUE) %>% walk(source)
 
+analysis_queue <- analysis_queue_service(app_root_dir)
+analysis_queue_tabs <- c("Taxa Bar Plot", "Taxa Bubble Plot", "Taxa Comparison",
+                        "Alpha Diversity", "Beta Diversity", "Constrained Ordination",
+                        "ANCOM-BC2", "MaAsLin2", "MaAsLin3", "Random Forest",
+                        "SparCC", "SPIEC-EASI",
+                        "Association Heatmap", "Taxa Correlogram", "mod_upset")
+
 ## App UI
 ui <- page_navbar(
   title = actionLink(
@@ -69,7 +84,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.2.4", class = "navbar-app-version")
+      tags$span("v1.3.0", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -80,7 +95,7 @@ ui <- page_navbar(
     bootswatch = "flatly",
     primary = "#2c3e50"
   ),
-  header = tags$head(
+  header = tagList(tags$head(
     tags$title("SimpleMicrobiome"),
     tags$link(rel = "icon", type = "image/png", sizes = "64x64", href = "260617_SimpleMicrobiome_icon_64.png"),
     tags$link(rel = "shortcut icon", type = "image/png", href = "260617_SimpleMicrobiome_icon_64.png"),
@@ -176,11 +191,20 @@ ui <- page_navbar(
       .taxa-plot-stage:has(.taxa-plot-container:empty:not(.shiny-output-error)) > .taxa-plot-loading {
         display: flex;
       }
+      .analysis-queue-panel {
+        height: 3.75rem;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+      }
+      .analysis-queue-panel:has(> #analysis_queue_status:empty) {
+        display: none;
+      }
       @media (min-width: 768px) and (min-height: 480px) {
         .plot-scroll-layout > div {
           max-height: var(--plot-scroll-height, calc(100vh - 5rem));
           overflow: auto;
           overscroll-behavior: contain;
+          scrollbar-gutter: stable;
         }
       }
       .navbar { min-height: 40px; }
@@ -244,7 +268,12 @@ ui <- page_navbar(
         margin-bottom: 2px;
       }
     "))
-  ),
+  ), conditionalPanel(
+    condition = paste0(jsonlite::toJSON(analysis_queue_tabs), ".includes(input.tab_panel_main)"),
+    id = "analysis_queue_panel",
+    class = "container-fluid",
+    tags$div(class = "alert alert-info py-1 my-2 analysis-queue-panel", uiOutput("analysis_queue_status"))
+  )),
   
   nav_panel(
     title = "Top",
@@ -320,6 +349,12 @@ server <- function(input, output, session) {
   
   active_tab <- reactive({ input$tab_panel_main })
   session$userData$active_plot_tab <- active_tab
+  session$userData$analysis_queue <- analysis_queue_client(analysis_queue, session)
+  output$analysis_queue_status <- analysis_queue_panel(
+    session$userData$analysis_queue, reactive(active_tab() %in% analysis_queue_tabs)
+  )
+  # Poll even when the empty banner is hidden so it can reappear on the next job.
+  outputOptions(output, "analysis_queue_status", suspendWhenHidden = FALSE)
   
   preprocessing_data <- mod_preprocessing_server("mod_preprocessing", ps_obj_initial, active_tab)
   

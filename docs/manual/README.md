@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.0 Highlights
+
+- Analyses use a shared background queue. Automatic analyses submit jobs when needed. For other analyses, click **Run**.
+- The **Analysis queue** panel shows your job status, position, and elapsed wait. Estimated start times appear when enough timing history is available.
+- Beta Diversity offers **BIOENV** and a Global BEST permutation test. Association Heatmap offers a logarithmic color scale for relative abundance.
+
 ## v1.2.4 Highlights
 
 - Use **All Metadata Variables** in Association Heatmap to compare selected variables with taxa. Use **Swap X and Y Axes** to change the orientation of any heatmap view.

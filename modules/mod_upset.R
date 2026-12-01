@@ -168,7 +168,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
     analysis_inputs <- function(mode) {
       ps <- ps_obj()
       validate(need(!is.null(ps), "Load and preprocess data to analyze core and indicator taxa."))
-      list(ps = ps, config = settings(mode))
+      list(ps = ps, config = settings(mode), groups = group_values())
     }
     core_inputs <- reactive(analysis_inputs("core"))
     indval_inputs <- reactive(analysis_inputs("indval"))
@@ -179,7 +179,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       ranked <- taxa_rank_counts(ps, config$rank)
       counts <- ranked$counts
       samples <- colnames(counts)
-      values <- unname(group_values()[samples])
+      values <- unname(request$groups[samples])
       totals <- unname(ranked$sample_totals[samples])
       keep <- is.finite(totals) & totals > 0 & values %in% config$groups
       sample_counts <- table(factor(values[keep], levels = config$groups))
@@ -249,10 +249,12 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
            sample_counts = sample_counts, config = config)
     }
     core_result <- automatic_analysis(
-      function() isTRUE(active()) && identical(input$analysis_mode, "core"), core_inputs, compute_result
+      "Core Taxa", function() isTRUE(active()) && identical(input$analysis_mode, "core"),
+      core_inputs, compute_result
     )
     indval_result <- automatic_analysis(
-      function() isTRUE(active()) && identical(input$analysis_mode, "indval"), indval_inputs, compute_result
+      "Indicator Taxa", function() isTRUE(active()) && identical(input$analysis_mode, "indval"),
+      indval_inputs, compute_result
     )
     displayed_result <- reactive({
       if (identical(req(input$analysis_mode), "indval")) indval_result() else core_result()

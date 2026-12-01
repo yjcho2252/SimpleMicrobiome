@@ -72,6 +72,8 @@ mod_citation_server <- function(id) {
         "Maechler, M., Rousseeuw, P., Struyf, A., Hubert, M., & Hornik, K. (2025). cluster: Cluster Analysis Basics and Extensions (R package). https://CRAN.R-project.org/package=cluster"
       ),
       "Beta Diversity" = c(
+        "Clarke, K. R., & Ainsworth, M. (1993). A method of linking multivariate community structure to environmental variables. Marine Ecology Progress Series, 92, 205-219. https://doi.org/10.3354/meps092205",
+        "Clarke, K. R., Somerfield, P. J., & Gorley, R. N. (2008). Testing of null hypotheses in exploratory community analyses: Similarity profiles and biota-environment linkage. Journal of Experimental Marine Biology and Ecology, 366(1-2), 56-69. https://doi.org/10.1016/j.jembe.2008.07.009",
         "Oksanen, J., Simpson, G. L., Blanchet, F. G., Kindt, R., Legendre, P., Minchin, P. R., O'Hara, R. B., Solymos, P., Stevens, M. H. H., Szoecs, E., & Wagner, H. (2024). vegan: Community Ecology Package (R package). https://CRAN.R-project.org/package=vegan",
         "Wickham, H. (2016). ggplot2: Elegant graphics for data analysis. Springer. https://ggplot2.tidyverse.org"
       ),

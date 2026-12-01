@@ -66,7 +66,7 @@ mod_maaslin3_ui <- function(id) {
 
         function setMaaslin3RunButton(button, running) {
           button.disabled = running;
-          button.textContent = running ? 'Running...' : 'Run MaAsLin3';
+          button.textContent = running ? 'Queued / Running...' : 'Run MaAsLin3';
           if (running) {
             const spinner = document.createElement('span');
             spinner.className = 'spinner-border spinner-border-sm me-1';
@@ -81,7 +81,17 @@ mod_maaslin3_ui <- function(id) {
         $(document).on('click.maaslin3', '.maaslin3-run-btn', function() {
           setMaaslin3RunButton(this, true);
         });
-      "))
+      ")),
+      differential_download_section(
+        ns, "run",
+        conditionalPanel(
+          "output.summary_download_state === 'ready'", ns = ns,
+          differential_download_button(ns("summary_download"), "Summary plot (PNG)"),
+          differential_download_button(ns("summary_pdf"), "Summary plot (PDF)")
+        ),
+        differential_download_button(ns("volcano_download"), "Volcano plot (PNG)"),
+        differential_download_button(ns("tsv"), "Full results (TSV)")
+      )
     ),
     mainPanel(
       width = 10,
@@ -96,11 +106,6 @@ mod_maaslin3_ui <- function(id) {
           tabPanel("Summary Plot", uiOutput(ns("summary"))),
           tabPanel("Volcano Plot",
             checkboxInput(ns("volcano_primary_only"), "Show only the primary variable", TRUE),
-            downloadButton(
-              ns("volcano_download"),
-              "Download volcano PNG",
-              style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"
-            ),
             div(style = "overflow-x: auto;", plotOutput(ns("volcano"), height = "auto"))
           ),
           tabPanel(
@@ -118,7 +123,6 @@ mod_maaslin3_ui <- function(id) {
                   checkboxInput(ns("significant"), "Significant results only", FALSE)
                 )
               ),
-              downloadButton(ns("tsv"), "Download full TSV"),
               p("Select a result row to inspect its abundance and prevalence."),
               DT::DTOutput(ns("results")),
               uiOutput(ns("association_detail"))
@@ -437,19 +441,18 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       model_formula_box(lines)
     })
 
+    run_request <- reactiveVal(NULL)
     observeEvent(input$run, {
       if (isTRUE(running())) {
         showNotification("MaAsLin3 is already running.", type = "message", duration = 3)
         return(invisible(NULL))
       }
-      update_run_button <- function(active) {
-        session$sendCustomMessage(
-          "toggle-maaslin3-run-btn", list(id = session$ns("run"), running = active)
-        )
-      }
+
+      submitted <- FALSE
       on.exit({
-        running(FALSE)
-        update_run_button(FALSE)
+        if (!submitted) {
+          session$sendCustomMessage("toggle-maaslin3-run-btn", list(id = session$ns("run"), running = FALSE))
+        }
       }, add = TRUE)
       now <- as.numeric(Sys.time())
       if (now < next_run_at) {
@@ -471,59 +474,74 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         if (!requireNamespace("maaslin3", quietly = TRUE)) {
           stop("The maaslin3 package is unavailable. Restore the project dependencies and restart the app.")
         }
-        next_run_at <<- as.numeric(Sys.time()) + 10
-        running(TRUE)
-        update_run_button(TRUE)
+        next_run_at <<- now + 10
         result(NULL)
-        ps <- phyloseq::prune_samples(rownames(spec$metadata), config$ps)
-        if (!identical(config$rank, "__feature_level__")) {
-          ps <- phyloseq::tax_glom(ps, taxrank = config$rank, NArm = FALSE)
-        }
-        counts <- as(phyloseq::otu_table(ps), "matrix")
-        if (phyloseq::taxa_are_rows(ps)) counts <- t(counts)
-        counts <- counts[rownames(spec$metadata), colSums(counts) > 0, drop = FALSE]
-        if (!ncol(counts) || any(rowSums(counts) <= 0)) stop("No usable count table at this rank.")
-        if (!identical(config$rank, "__feature_level__")) {
-          labels <- as(phyloseq::tax_table(ps), "matrix")[colnames(counts), config$rank]
-          missing <- is.na(labels) | !nzchar(labels)
-          labels[missing] <- colnames(counts)[missing]
-          colnames(counts) <- make.unique(labels)
-        }
-
-        out <- tempfile("maaslin3-")
-        on.exit(unlink(out, recursive = TRUE), add = TRUE)
-        withProgress(message = "Running MaAsLin3", value = 0.5, {
-          maaslin3::maaslin3(
-            input_data = as.data.frame(counts, check.names = FALSE),
-            input_metadata = spec$metadata, output = out, formula = spec$formula,
-            normalization = "TSS", transform = "LOG", standardize = TRUE,
-            median_comparison_abundance = TRUE, median_comparison_prevalence = FALSE,
-            min_prevalence = config$prevalence / 100,
-            max_significance = config$q, plot_summary_plot = TRUE,
-            plot_associations = FALSE, save_plots_rds = TRUE, cores = 1
-          )
-        })
-        tsv <- file.path(out, "all_results.tsv")
-        summary_rds <- file.path(out, "figures", "summary_plot_gg.RDS")
-        read_bytes <- function(path) readBin(path, "raw", n = file.size(path))
-        read_features <- function(filename) {
-          utils::read.delim(file.path(out, "features", filename), row.names = 1,
-                           check.names = FALSE, comment.char = "")
-        }
-        result(list(
-          settings = config, model = spec,
-          table = utils::read.delim(tsv, check.names = FALSE, comment.char = ""),
-          filtered = read_features("filtered_data.tsv"),
-          transformed = read_features("data_transformed.tsv"),
-          tsv = read_bytes(tsv),
-          summary_plot = if (file.exists(summary_rds)) readRDS(summary_rds)
-        ))
-        status("Analysis complete.")
+        run_request(list(click = input$run, settings = config, model = spec))
+        submitted <- TRUE
       }, error = function(e) {
-        message <- paste("MaAsLin3:", conditionMessage(e))
-        status(message)
-        showNotification(message, type = "error")
+        detail <- conditionMessage(e)
+        status(paste("MaAsLin3:", detail))
+        showNotification(detail, type = "error")
       })
+    })
+
+    maaslin3_job <- queued_analysis("MaAsLin3", run_request, function(request) {
+      config <- request$settings
+      spec <- request$model
+      ps <- phyloseq::prune_samples(rownames(spec$metadata), config$ps)
+      if (!identical(config$rank, "__feature_level__")) {
+        ps <- phyloseq::tax_glom(ps, taxrank = config$rank, NArm = FALSE)
+      }
+      counts <- as(phyloseq::otu_table(ps), "matrix")
+      if (phyloseq::taxa_are_rows(ps)) counts <- t(counts)
+      counts <- counts[rownames(spec$metadata), colSums(counts) > 0, drop = FALSE]
+      if (!ncol(counts) || any(rowSums(counts) <= 0)) stop("No usable count table at this rank.")
+      if (!identical(config$rank, "__feature_level__")) {
+        labels <- as(phyloseq::tax_table(ps), "matrix")[colnames(counts), config$rank]
+        missing <- is.na(labels) | !nzchar(labels)
+        labels[missing] <- colnames(counts)[missing]
+        colnames(counts) <- make.unique(labels)
+      }
+
+      out <- tempfile("maaslin3-")
+      on.exit(unlink(out, recursive = TRUE), add = TRUE)
+      maaslin3::maaslin3(
+        input_data = as.data.frame(counts, check.names = FALSE),
+        input_metadata = spec$metadata, output = out, formula = spec$formula,
+        normalization = "TSS", transform = "LOG", standardize = TRUE,
+        median_comparison_abundance = TRUE, median_comparison_prevalence = FALSE,
+        min_prevalence = config$prevalence / 100,
+        max_significance = config$q, plot_summary_plot = TRUE,
+        plot_associations = FALSE, save_plots_rds = TRUE, cores = 1
+      )
+      tsv <- file.path(out, "all_results.tsv")
+      summary_rds <- file.path(out, "figures", "summary_plot_gg.RDS")
+      read_bytes <- function(path) readBin(path, "raw", n = file.size(path))
+      read_features <- function(filename) {
+        utils::read.delim(file.path(out, "features", filename), row.names = 1,
+                         check.names = FALSE, comment.char = "")
+      }
+      list(
+        settings = config, model = spec,
+        table = utils::read.delim(tsv, check.names = FALSE, comment.char = ""),
+        filtered = read_features("filtered_data.tsv"),
+        transformed = read_features("data_transformed.tsv"),
+        tsv = read_bytes(tsv),
+        summary_plot = if (file.exists(summary_rds)) readRDS(summary_rds)
+      )
+    }, trigger = run_request, report_errors = TRUE)
+
+    register_queue_button(maaslin3_job, running, session, "toggle-maaslin3-run-btn", "run", "Run MaAsLin3")
+    observe({
+      outcome <- queued_analysis_outcome(maaslin3_job)
+      if (outcome$ok) {
+        result(outcome$value)
+        status("Analysis complete.")
+      } else {
+        detail <- paste("MaAsLin3:", outcome$message)
+        status(detail)
+        showNotification(detail, type = "error")
+      }
     })
 
     current <- reactive({
@@ -535,7 +553,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     output$status <- renderText({
       run <- result()
       message <- status()
-      if (isTRUE(running())) return("MaAsLin3 is running. Please wait...")
+      if (isTRUE(running())) return("MaAsLin3 is queued or running. See the analysis queue for details.")
       if (startsWith(message, "MaAsLin3:")) return(message)
       if (is.null(ps_obj())) return("Load data to run MaAsLin3.")
       if (!is.null(run) && !identical(run$settings, settings())) {
@@ -681,6 +699,11 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     summary_png <- reactive({
       render_summary_png(display_dpi)
     })
+    output$summary_download_state <- renderText({
+      run <- result()
+      if (!is.null(run$summary_plot) && identical(run$settings, settings())) "ready" else "unavailable"
+    })
+    outputOptions(output, "summary_download_state", suspendWhenHidden = FALSE)
     output$summary <- renderUI({
       if (is.null(result())) {
         return(plotOutput(session$ns("summary_wait"), height = "200px"))
@@ -690,16 +713,12 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         return(p(sprintf("No summary plot was produced at q ≤ %g. Check the results table and fit status.",
                          run$settings$q)))
       }
-      tagList(
-        downloadButton(session$ns("summary_download"), "Download summary PNG"),
-        downloadButton(session$ns("summary_pdf"), "Download summary PDF"),
-        div(style = "overflow-x: auto;",
-            imageOutput(session$ns("summary_image"), height = "auto"))
-      )
+      div(style = "overflow-x: auto;",
+          imageOutput(session$ns("summary_image"), height = "auto"))
     })
     output$summary_wait <- renderPlot({
       if (isTRUE(running())) {
-        draw_wait_message("MaAsLin3 is running. Please wait...")
+        draw_wait_message("MaAsLin3 is queued or running.")
       } else {
         draw_wait_message("Click 'Run MaAsLin3' to start analysis.")
       }
@@ -780,7 +799,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     output$volcano <- renderPlot({
                                    if (is.null(result())) {
                                      if (isTRUE(running())) {
-                                       draw_wait_message("MaAsLin3 is running. Please wait...")
+                                       draw_wait_message("MaAsLin3 is queued or running.")
                                      } else {
                                        draw_wait_message("Click 'Run MaAsLin3' to start analysis.")
                                      }

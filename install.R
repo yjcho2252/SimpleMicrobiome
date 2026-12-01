@@ -223,12 +223,17 @@ for (package in c("SPRING", "NetCoMi")) {
 
 required_packages <- c(
   "ANCOMBC",
+  "callr",
   "CVXR",
+  "DBI",
+  "digest",
+  "filelock",
   "ggpattern",
   "ggtext",
   "gridtext",
   "NetCoMi",
   "phyloseq",
+  "RSQLite",
   "shiny",
   "SPRING",
   "SpiecEasi"

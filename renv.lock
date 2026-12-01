@@ -2110,6 +2110,21 @@
       "Maintainer": "Martin Maechler <maechler@stat.math.ethz.ch>",
       "Repository": "RSPM"
     },
+    "RSQLite": {
+      "Package": "RSQLite",
+      "Version": "3.53.2",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Requirements": [
+        "bit64",
+        "blob",
+        "DBI",
+        "memoise",
+        "pkgconfig",
+        "rlang",
+        "cpp11"
+      ]
+    },
     "Rtsne": {
       "Package": "Rtsne",
       "Version": "0.17",
@@ -5954,6 +5969,13 @@
       "NeedsCompilation": "no",
       "Author": "Daniel P. Smith [aut, cre] (ORCID: <https://orcid.org/0000-0002-2479-2044>), Alkek Center for Metagenomics and Microbiome Research [cph, fnd]",
       "Repository": "CRAN"
+    },
+    "filelock": {
+      "Package": "filelock",
+      "Version": "1.0.3",
+      "Source": "Repository",
+      "Repository": "CRAN",
+      "Requirements": []
     },
     "fontawesome": {
       "Package": "fontawesome",

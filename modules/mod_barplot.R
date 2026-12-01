@@ -177,8 +177,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       active <- identical(input$plot_mode, "Sample") && length(samples) > 0L
       if (active) helpText("Sample order is set in Preprocessing.")
     })
-    ps_barplot <- reactive({
-      ps <- ps_obj()
+    ps_barplot <- queued_analysis("Taxa Bar Plot / Rarefaction", function() {
+      require_analysis_queue_tab(session, "Taxa Bar Plot")
+      req(ps_obj())
+    }, function(ps) {
       if (is.null(ps) || phyloseq::nsamples(ps) == 0L) {
         return(ps)
       }
@@ -204,7 +206,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       }
       phyloseq::otu_table(ps) <- phyloseq::otu_table(counts, taxa_are_rows = TRUE)
       phyloseq::prune_taxa(phyloseq::taxa_sums(ps) > 0, ps)
-    })
+    }, report_errors = TRUE)
 
     observeEvent(ps_obj(), {
       ps <- ps_obj()
@@ -473,10 +475,11 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       taxa_ids[seq_len(min(top_n, length(taxa_ids)))]
     }
 
-    barplot_rank_data <- reactive({
-      current_rank <- input$tax_level
-      req(current_rank, ps_barplot())
-      ps_rel <- phyloseq::transform_sample_counts(ps_barplot(), function(x) {
+    barplot_rank_data <- queued_analysis("Taxa Bar Plot / Taxonomic aggregation", function() {
+      list(ps = req(ps_barplot()), rank = req(input$tax_level))
+    }, function(request) {
+      current_rank <- request$rank
+      ps_rel <- phyloseq::transform_sample_counts(request$ps, function(x) {
         total <- sum(x, na.rm = TRUE)
         if (!is.finite(total) || total <= 0) x else x / total
       })
@@ -523,45 +526,52 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       if (!phyloseq::taxa_are_rows(otu)) abundance <- t(abundance)
       metadata <- as(phyloseq::sample_data(ps_rel), "data.frame")
       list(abundance = abundance, taxonomy = tax_df, metadata = metadata, tax_ranks = tax_ranks)
-    })
+    }, helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank),
+       report_errors = TRUE)
 
-    barplot_data <- reactive({
+    barplot_summary <- queued_analysis("Taxa Bar Plot / Abundance summary", function() {
       req(ps_obj(), input$group_var, input$tax_level, input$name_display_mode,
           input$plot_mode, input$taxa_display_mode)
+      list(
+        ranked = barplot_rank_data(), primary = group_var(), secondary = secondary_var(), order = plot_order(),
+        settings = list(
+          tax_level = input$tax_level,
+          plot_mode = input$plot_mode,
+          taxa_display_mode = input$taxa_display_mode,
+          min_taxa_abundance_pct = input$min_taxa_abundance_pct,
+          group_var = input$group_var,
+          name_display_mode = input$name_display_mode,
+          top_n_taxa = input$top_n_taxa,
+          abundance_threshold_basis = input$abundance_threshold_basis,
+          top_n_basis = input$top_n_basis
+        )
+      )
+    }, function(request) {
+      current_rank <- request$settings$tax_level
+      primary_var <- request$primary
+      secondary_var_val <- request$secondary
+      plot_mode <- request$settings$plot_mode
+      taxa_display_mode <- request$settings$taxa_display_mode
+      min_taxa_abundance_pct <- request$settings$min_taxa_abundance_pct
 
-      current_rank <- input$tax_level
-      primary_var <- group_var()
-      secondary_var_val <- secondary_var()
-      plot_mode <- input$plot_mode
-      taxa_display_mode <- input$taxa_display_mode
-      min_taxa_abundance_pct <- input$min_taxa_abundance_pct
-
-      ranked <- barplot_rank_data()
+      ranked <- request$ranked
       abundance <- ranked$abundance
       meta_df_base <- ranked$metadata[colnames(abundance), , drop = FALSE]
       tax_ranks <- ranked$tax_ranks
       primary_var <- resolve_meta_colname(primary_var, names(meta_df_base))
       secondary_var_val <- resolve_meta_colname(secondary_var_val, names(meta_df_base))
-      has_primary <- !identical(input$group_var, "__no_facet__")
+      has_primary <- !identical(request$settings$group_var, "__no_facet__")
       if (!has_primary) {
         primary_var <- tail(make.unique(c(names(meta_df_base), ".barplot_group")), 1L)
         meta_df_base[[primary_var]] <- "All samples"
       }
 
       if (is.null(primary_var) || !primary_var %in% names(meta_df_base)) {
-        showNotification(
-          paste0("Error: Primary grouping variable '", primary_var, "' was not found in sample data."),
-          type = "error"
-        )
-        return(NULL)
+        validate(need(FALSE, paste0("Primary grouping variable '", primary_var, "' was not found in sample data.")))
       }
-      order_config <- plot_order()
+      order_config <- request$order
       if (!is.null(secondary_var_val) && !secondary_var_val %in% names(meta_df_base)) {
-        showNotification(
-          paste0("Error: Secondary grouping variable '", secondary_var_val, "' was not found in sample data."),
-          type = "error"
-        )
-        return(NULL)
+        validate(need(FALSE, paste0("Secondary grouping variable '", secondary_var_val, "' was not found in sample data.")))
       }
       group_columns <- unique(c(primary_var, secondary_var_val))
       groups <- meta_df_base[, group_columns, drop = FALSE]
@@ -570,7 +580,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       }
 
       taxonomy <- ranked$taxonomy[rownames(abundance), , drop = FALSE]
-      labels <- if (input$name_display_mode == "full") {
+      labels <- if (request$settings$name_display_mode == "full") {
         taxonomy$Full_Taxa_Name
       } else {
         build_disambiguated_rank_labels(
@@ -583,10 +593,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       selected_otu_ids <- resolve_taxa_selection(
         abundance = abundance,
         display_mode = taxa_display_mode,
-        top_n_taxa = input$top_n_taxa,
+        top_n_taxa = request$settings$top_n_taxa,
         min_taxa_abundance_pct = min_taxa_abundance_pct,
-        threshold_basis = input$abundance_threshold_basis,
-        top_n_basis = input$top_n_basis,
+        threshold_basis = request$settings$abundance_threshold_basis,
+        top_n_basis = request$settings$top_n_basis,
         sample_data = groups,
         group_columns = group_columns
       )
@@ -659,7 +669,20 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         df_plot = df_plot, metadata = sample_metadata, primary_var = primary_var,
         secondary_var = secondary_var_val, taxa_levels = ordered_taxa_levels, has_primary = has_primary
       )
+    }, helpers = list(resolve_meta_colname = resolve_meta_colname,
+                      build_disambiguated_rank_labels = build_disambiguated_rank_labels,
+                      resolve_taxa_selection = resolve_taxa_selection),
+       report_errors = TRUE)
+
+    barplot_data <- reactive({
+      tryCatch(barplot_summary(),
+        `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+      )
     })
+
+    req_barplot_ready <- function() {
+      req(tryCatch(barplot_data(), error = function(e) NULL), cancelOutput = TRUE)
+    }
 
     barplot_matrix_reactive <- reactive({
       data <- barplot_data()
@@ -908,7 +931,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         bar_mapping <- ggplot2::aes(text = Tooltip, group = Taxa_Group)
       }
       
-      p <- ggplot2::ggplot(df_plot, ggplot2::aes_string(x = x_var, y = "Abundance", fill = fill_var))
+      p <- ggplot2::ggplot(df_plot, ggplot2::aes(x = .data[[x_var]], y = Abundance, fill = .data[[fill_var]]))
       
       if (!is.null(secondary_var_val) && identical(plot_mode, "Sample") && !is.null(subgroup_rect_df) && nrow(subgroup_rect_df) > 0) {
         p <- p + ggplot2::geom_rect(
@@ -1015,7 +1038,8 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     barplot_title <- reactive(paste0(req(input$tax_level), "-Level Microbial Community Composition"))
 
     output$barplot_title <- renderUI({
-      req(barplot_data(), input$base_size)
+      req_barplot_ready()
+      req(input$base_size)
       tags$h5(
         style = sprintf("font: bold %gpt sans-serif; margin: 4px 0 12px 6px; white-space: nowrap;", input$base_size + 3),
         barplot_title()
@@ -1027,7 +1051,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       plotly::plotlyOutput(session$ns("barplot_out"), width = "auto", height = "auto")
     })
 
-    output$barplot_out <- plotly::renderPlotly({
+    barplot_widget <- function() {
       legend_fonts <- plot_legend_font_sizes(input$base_size)
       plot <- build_barplot(interactive = TRUE)
       plot_width <- effective_plot_width()
@@ -1035,33 +1059,8 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         plot, tooltip = "text", dynamicTicks = FALSE,
         width = plot_width, height = effective_plot_height()
       )
-      layout <- plotly_axis_title_spacing(widget$x$layout)
+      layout <- plotly_free_x_domains(plotly_axis_title_spacing(widget$x$layout))
       axis_names <- grep("^xaxis[0-9]*$", names(layout), value = TRUE)
-      if (length(axis_names) > 1L) {
-        # ggplotly gives free-width facets equal domains. Match domain width to the discrete axis span.
-        axis_names <- axis_names[order(vapply(layout[axis_names], function(axis) axis$domain[1L], numeric(1)))]
-        old_domains <- do.call(rbind, lapply(layout[axis_names], function(axis) axis$domain))
-        spans <- vapply(layout[axis_names], function(axis) diff(axis$range), numeric(1))
-        widths <- sum(old_domains[, 2L] - old_domains[, 1L]) * spans / sum(spans)
-        gaps <- old_domains[-1L, 1L] - old_domains[-nrow(old_domains), 2L]
-        starts <- old_domains[1L, 1L] + c(0, cumsum(head(widths, -1L) + gaps))
-        new_domains <- cbind(starts, starts + widths)
-        map_x <- stats::approxfun(c(t(old_domains)), c(t(new_domains)), ties = "ordered", rule = 2)
-        for (i in seq_along(axis_names)) layout[[axis_names[i]]]$domain <- unname(new_domains[i, ])
-        layout$shapes <- lapply(layout$shapes, function(shape) {
-          if (identical(shape$xref, "paper")) {
-            shape$x0 <- map_x(shape$x0)
-            shape$x1 <- map_x(shape$x1)
-          }
-          shape
-        })
-        layout$annotations <- lapply(layout$annotations, function(annotation) {
-          if (identical(annotation$xref, "paper") && !identical(annotation$annotationType, "axis")) {
-            annotation$x <- map_x(annotation$x)
-          }
-          annotation
-        })
-      }
       if (inherits(plot$facet, "FacetGrid") || identical(input$group_var, "__no_facet__")) {
         # ggplotly keeps the strip background but drops its border width.
         strip_indices <- which(vapply(layout$shapes, function(shape) {
@@ -1229,6 +1228,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       }", data = list(id = session$ns("barplot_taxa_legend"), title = plot$labels$fill,
                       legendTitleSize = legend_fonts[["title"]], legendTextSize = legend_fonts[["labels"]],
                       fontFamily = font_family, autoWidth = !manual_plot_size()))
+    }
+
+    output$barplot_out <- plotly::renderPlotly({
+      tryCatch(barplot_widget(),
+        shiny.silent.error = function(e) stop(e),
+        error = function(e) stop(shiny::safeError(e))
+      )
     })
     
     output$download_barplot <- downloadHandler(
@@ -1275,6 +1281,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
 
     output$barplot_legend_box <- renderUI({
       req_plot_legend_tab(session, "Taxa Bar Plot")
+      req_barplot_ready()
       box_width <- effective_plot_width()
       tags$div(
         style = sprintf("width: %spx;", box_width),

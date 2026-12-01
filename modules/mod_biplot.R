@@ -63,8 +63,10 @@ mod_biplot_ui <- function(id) {
           condition = sprintf("input['%s'] == 'jaccard'", ns("distance_metric")),
           textOutput(ns("jaccard_rarefaction_depth"))
         ),
+        hr(),
+        h4(icon("flask"), "Advanced Analysis"),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
-          tags$summary(strong("Advanced Model Settings")),
+          tags$summary(strong("Model Settings")),
           br(),
           selectizeInput(
             ns("additional_vars"),
@@ -475,35 +477,36 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       biplot_run_nonce(biplot_run_nonce() + 1L)
     }, ignoreInit = TRUE)
 
-    biplot_payload <- eventReactive(biplot_run_nonce(), {
-      biplot_running(TRUE)
-      session$sendCustomMessage(
-        "toggle-biplot-run-btn",
-        list(id = session$ns("run_biplot"), disabled = TRUE, running = TRUE, label = "Running...")
-      )
-      on.exit(
-        {
-          biplot_running(FALSE)
-          session$sendCustomMessage(
-            "toggle-biplot-run-btn",
-            list(id = session$ns("run_biplot"), disabled = FALSE, running = FALSE, label = "Run Ordination")
-          )
-        },
-        add = TRUE
-      )
+    biplot_payload <- queued_analysis("Constrained Ordination", function() {
       req(ps_obj(), input$group_var, input$tax_level, input$analysis_method, input$distance_metric)
+      list(
+        ps = ps_obj(), model_vars = selected_model_variables(), run_settings = current_analysis_settings(),
+        rarefaction = if (identical(input$analysis_method, "dbrda") &&
+                          identical(input$distance_metric, "jaccard")) jaccard_rarefaction(),
+        settings = list(
+          analysis_method = input$analysis_method,
+          distance_metric = input$distance_metric,
+          tax_level = input$tax_level,
+          prevalence_filter_pct = input$prevalence_filter_pct,
+          max_taxa = input$max_taxa,
+          standardize_continuous = input$standardize_continuous,
+          group_var = input$group_var,
+          top_taxa_vectors = input$top_taxa_vectors
+        )
+      )
+    }, function(request) {
       validate(
         need(requireNamespace("vegan", quietly = TRUE), "Package 'vegan' is required for ordination.")
       )
-      ps_data <- ps_obj()
+      ps_data <- request$ps
       validate(
         need(phyloseq::nsamples(ps_data) >= 4, "At least 4 samples are required."),
         need(phyloseq::ntaxa(ps_data) >= 3, "At least 3 taxa are required.")
       )
 
       jaccard_info <- NULL
-      if (identical(input$analysis_method, "dbrda") && identical(input$distance_metric, "jaccard")) {
-        jaccard_info <- jaccard_rarefaction()
+      if (identical(request$settings$analysis_method, "dbrda") && identical(request$settings$distance_metric, "jaccard")) {
+        jaccard_info <- request$rarefaction
         if (isTRUE(jaccard_info$subsample)) {
           ps_data <- withr::with_preserve_seed(
             phyloseq::rarefy_even_depth(
@@ -518,42 +521,42 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         }
       }
 
-      if (!identical(input$tax_level, "ASV")) {
+      if (!identical(request$settings$tax_level, "ASV")) {
         validate(
           need(!is.null(phyloseq::tax_table(ps_data, errorIfNULL = FALSE)), "Taxonomy table is required for aggregation.")
         )
         tax_cols <- colnames(phyloseq::tax_table(ps_data))
         validate(
-          need(input$tax_level %in% tax_cols, paste0("Taxonomic rank '", input$tax_level, "' is not available."))
+          need(request$settings$tax_level %in% tax_cols, paste0("Taxonomic rank '", request$settings$tax_level, "' is not available."))
         )
-        ps_data <- phyloseq::tax_glom(ps_data, taxrank = input$tax_level, NArm = FALSE)
-        ps_data <- sanitize_taxa_names(ps_data, input$tax_level)
+        ps_data <- phyloseq::tax_glom(ps_data, taxrank = request$settings$tax_level, NArm = FALSE)
+        ps_data <- sanitize_taxa_names(ps_data, request$settings$tax_level)
       }
 
       otu <- as.matrix(phyloseq::otu_table(ps_data))
       if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_data))) {
         otu <- t(otu)
       }
-      prev <- as.numeric(input$prevalence_filter_pct)
+      prev <- as.numeric(request$settings$prevalence_filter_pct)
       if (is.na(prev)) prev <- 10
       prev <- max(0, min(100, prev))
       keep_prev <- rowMeans(otu > 0, na.rm = TRUE) * 100 >= prev
       otu <- otu[keep_prev, , drop = FALSE]
       validate(need(nrow(otu) >= 3, "Too few taxa remain after prevalence filtering."))
 
-      max_taxa <- as.integer(input$max_taxa)
+      max_taxa <- as.integer(request$settings$max_taxa)
       if (is.na(max_taxa) || max_taxa < 3) max_taxa <- 100
       if (nrow(otu) > max_taxa) {
         otu <- otu[order(rowSums(otu, na.rm = TRUE), decreasing = TRUE)[seq_len(max_taxa)], , drop = FALSE]
       }
 
-      if (identical(input$analysis_method, "dbrda") && identical(input$distance_metric, "aitchison")) {
+      if (identical(request$settings$analysis_method, "dbrda") && identical(request$settings$distance_metric, "aitchison")) {
         log_mat <- log(otu + 1)
         otu_model <- apply(log_mat, 2, function(x) x - mean(x, na.rm = TRUE))
         if (!is.matrix(otu_model)) otu_model <- matrix(otu_model, nrow = nrow(log_mat))
         rownames(otu_model) <- rownames(log_mat)
         colnames(otu_model) <- colnames(log_mat)
-      } else if (identical(input$analysis_method, "dbrda") && identical(input$distance_metric, "jaccard")) {
+      } else if (identical(request$settings$analysis_method, "dbrda") && identical(request$settings$distance_metric, "jaccard")) {
         otu_model <- ifelse(otu > 0, 1, 0)
         dimnames(otu_model) <- dimnames(otu)
       } else {
@@ -569,7 +572,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       sd <- phyloseq::sample_data(ps_data, errorIfNULL = FALSE)
       validate(need(!is.null(sd), "Metadata is required for constrained ordination."))
       meta_df <- as.data.frame(sd, stringsAsFactors = FALSE)
-      selected_vars <- selected_model_variables()
+      selected_vars <- request$model_vars
       explanatory_vars <- selected_vars$explanatory
       conditioning_vars <- selected_vars$conditioning
       all_model_vars <- unique(c(explanatory_vars, conditioning_vars))
@@ -616,7 +619,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         if (is.numeric(value) || is.integer(value)) {
           value <- as.numeric(value)
           validate(need(is.finite(stats::sd(value)) && stats::sd(value) > 0, paste0("Variable '", variable, "' has no usable variation.")))
-          if (isTRUE(input$standardize_continuous)) value <- as.numeric(scale(value))
+          if (isTRUE(request$settings$standardize_continuous)) value <- as.numeric(scale(value))
           model_df[[internal]] <- value
           variable_types[[variable]] <- "Continuous"
         } else {
@@ -632,9 +635,9 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         need(all(rownames(model_df) == rownames(comm_df)), "Sample IDs between model data and community matrix do not match.")
       )
 
-      model_type <- input$analysis_method
+      model_type <- request$settings$analysis_method
       metric_label <- switch(
-        input$distance_metric,
+        request$settings$distance_metric,
         aitchison = "Aitchison",
         jaccard = "Jaccard",
         jsd = "Jensen-Shannon",
@@ -642,7 +645,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       )
       transformation_label <- if (identical(model_type, "dbrda")) {
         switch(
-          input$distance_metric,
+          request$settings$distance_metric,
           aitchison = "CLR (log(count + 1), centered within each sample)",
           jaccard = paste0(
             "Rarefaction to ", scales::comma(jaccard_info$depth),
@@ -663,14 +666,14 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       if (identical(model_type, "dbrda")) {
         dist_obj <- tryCatch(
           {
-            if (input$distance_metric %in% c("jaccard", "jsd")) {
+            if (request$settings$distance_metric %in% c("jaccard", "jsd")) {
               distance_ps <- phyloseq::phyloseq(
                 phyloseq::otu_table(as.matrix(t(comm_df)), taxa_are_rows = TRUE)
               )
-              phyloseq::distance(distance_ps, method = input$distance_metric)
+              phyloseq::distance(distance_ps, method = request$settings$distance_metric)
             } else {
               dist_method <- switch(
-                input$distance_metric,
+                request$settings$distance_metric,
                 aitchison = "euclidean",
                 "bray"
               )
@@ -731,10 +734,10 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       )
       colnames(site_df)[1:2] <- c("Axis1", "Axis2")
       site_df$SampleID <- rownames(site_df)
-      primary_internal <- internal_names[[input$group_var]]
+      primary_internal <- internal_names[[request$settings$group_var]]
       site_df$Group <- model_df[[primary_internal]]
       additional_centroid_df <- data.frame()
-      categorical_additional <- setdiff(explanatory_vars, input$group_var)
+      categorical_additional <- setdiff(explanatory_vars, request$settings$group_var)
       categorical_additional <- categorical_additional[variable_types[categorical_additional] == "Categorical"]
       if (length(categorical_additional) > 0L) {
         centroid_parts <- lapply(categorical_additional, function(variable) {
@@ -757,7 +760,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
           species_all_df$Length <- sqrt(species_all_df$Axis1^2 + species_all_df$Axis2^2)
           species_all_df <- species_all_df[order(species_all_df$Length, decreasing = TRUE), , drop = FALSE]
           species_df <- species_all_df
-          n_top <- as.integer(input$top_taxa_vectors)
+          n_top <- as.integer(request$settings$top_taxa_vectors)
           if (is.na(n_top) || n_top < 0) n_top <- 15
           if (n_top == 0) {
             species_df <- species_df[0, , drop = FALSE]
@@ -807,7 +810,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         bp_df = bp_df,
         environment_df = environment_df,
         additional_centroid_df = additional_centroid_df,
-        primary_is_categorical = identical(variable_types[[input$group_var]], "Categorical"),
+        primary_is_categorical = identical(variable_types[[request$settings$group_var]], "Categorical"),
         explanatory_vars = explanatory_vars,
         conditioning_vars = conditioning_vars,
         variable_types = variable_types,
@@ -831,9 +834,14 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         n_samples_excluded = sum(!keep_samples),
         excluded_samples = excluded_samples,
         n_taxa = nrow(otu_model),
-        run_settings = isolate(current_analysis_settings())
+        run_settings = request$run_settings
       )
-    }, ignoreNULL = FALSE)
+    },
+      helpers = list(sanitize_taxa_names = sanitize_taxa_names),
+      trigger = function() if (biplot_run_nonce() > 0L) biplot_run_nonce())
+
+    register_queue_button(biplot_payload, biplot_running, session, "toggle-biplot-run-btn",
+                          "run_biplot", "Run Ordination")
 
     display_biplot_payload <- reactive({
       req(!is.null(input$run_biplot) && input$run_biplot > 0)

@@ -82,12 +82,13 @@ The distance choice is the most important modeling decision in this module.
 
 ## 3. Analysis Structure
 
-- **Analysis Settings** groups the distance and taxonomic settings with PERMANOVA, PERMDISP, EnvFit, and Clustering.
+- **Analysis Settings** contains the ordination method, distance metric, and taxonomic level.
+- **Advanced Analysis** contains PERMANOVA, PERMDISP, EnvFit, BIOENV, and Clustering.
 - Use **Analysis Method** at the top of **Analysis Settings** to switch between PCoA (the default) and NMDS.
 - Use **Show Marginal Density** to display sample distributions along the ordination axes.
 - Use **Plot (PNG)** at the bottom of the left panel to download the selected ordination.
 - Selecting NMDS runs the ordination. Use **Re-run NMDS** below the plot to run it again. **NMDS Run Details** appears when an NMDS plot and its run details are available.
-- **Clustering Results** and **EnvFit Results** appear independently after you first click their respective Run buttons.
+- **Clustering Results**, **EnvFit Results**, and **BIOENV Results** appear independently after you click their respective Run buttons.
 
 ### 3.1 PERMANOVA and PERMDISP
 PERMANOVA is the main hypothesis test shown in the results box.
@@ -174,6 +175,22 @@ Fits metadata/taxa vectors onto ordination to identify directional associations.
 - Vector direction indicates association gradient.
 - Vector length reflects relative strength in ordination space.
 - Significant vectors do not imply causality.
+
+### 3.4 BIOENV
+
+Open the collapsed **BIOENV** section below **EnvFit** and select up to 10 numeric metadata variables measured independently of the microbial community data. **Maximum Variables per Combination** defaults to 4. Click **Run BIOENV** to compare standardized Euclidean metadata distances with the selected community distance at the current taxonomic level.
+
+BIOENV excludes variables without variation and uses the same complete samples for every combination. It requires at least three complete samples and limits the search to 20 million pair-by-combination comparisons per run. To reduce a large search, select fewer variables, lower the maximum combination size, or analyze fewer samples.
+
+The results show the overall best combination, the best combination for each size, a plot of Spearman rank correlations, and sample inclusion counts. Higher Spearman rho indicates closer agreement between the two distance patterns. The TSV includes the results, candidates, exclusions, and analysis settings. Treat the reported correlations as exploratory.
+
+#### Global BEST permutation test
+
+For independent samples, **Run BIOENV** includes a Global BEST test with a fixed request of 999 permutations. The p-value appears once, below the combination rows in the BIOENV results table, and applies to the entire search. Within-subject pairing runs the exploratory BIOENV search only.
+
+Each permutation shuffles the community sample labels and finds the highest Spearman rho across the same combinations and complete samples used in BIOENV. The global p-value is one plus the number of permuted maxima at least as large as the observed maximum, divided by one plus the number of permutations performed.
+
+The test automatically reduces the number of permutations to fit the 3 billion comparison limit. The number of comparisons is the product of sample pairs, combinations, and permutations. Small sample sets may further limit the number of available permutations. The **Global BEST Permutation Details** section reports the requested and performed counts and the reason for any reduction. It also includes a histogram and a TSV with the test results and settings.
 
 ## 4. How Parameter Choices Change Interpretation
 

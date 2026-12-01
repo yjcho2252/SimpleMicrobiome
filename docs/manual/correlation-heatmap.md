@@ -36,6 +36,7 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 ### 2.6 Heatmap value scale
 - `Raw`: shows the association values on the original module scale.
 - `Z-score (by taxa)`: standardizes values by taxa to emphasize relative patterns.
+- `Log color scale (%)`: emphasizes low relative abundances in TSS sample and categorical group views. The legend and cell labels use percentages and show 0% separately. The TSV reports the original proportions, and tests use the TSS values.
 - Do not compare color intensity across heatmaps unless value scale and settings are the same.
 
 ### 2.7 Advanced options
@@ -46,9 +47,10 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 - `Selected taxa (optional)`: if selected, only those taxa are shown.
 - `Show row dendrogram` and `Show column dendrogram`: controls clustering display.
 - `Color palette`: selects a diverging palette, including a colorblind-friendly option.
-- **Signed Color Scale Abs Limit (0 = Auto)** sets a symmetric color range from the negative limit to the positive limit. By default, Auto uses the 98th percentile of the absolute values of the displayed cells, with a fallback when that percentile cannot provide a positive limit. This setting applies to signed color scales.
 - `Mask non-significant cells (FDR)`: hides cells that do not pass the selected FDR cutoff.
 - An asterisk marks cells at or below the selected FDR cutoff. With masking enabled, cells above the cutoff or without a valid q-value are shown in gray.
+
+For signed color scales that use a data-dependent range, the range is symmetric around zero and typically uses the 98th percentile of the absolute values of the displayed cells.
 
 ### 2.8 Display Options
 - `Plot Size` defaults to `Auto`. Choose `Manual` to set the width and height, and use `Base Font Size` to adjust text.
@@ -100,7 +102,6 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 
 ### Preset C: Report-ready matrix
 - Curated selected taxa
-- Fixed color scale abs limit
 - FDR masking on with reported cutoff
 - Larger cell dimensions for label readability
 
@@ -117,5 +118,5 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 - Association mode
 - Transform and correlation method when abundance-based
 - Prevalence filter and max taxa
-- Value scale and color scale limit
+- Value scale and displayed color range
 - Whether FDR masking was used and the q cutoff

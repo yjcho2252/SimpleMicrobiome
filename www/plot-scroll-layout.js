@@ -18,9 +18,11 @@
 
   window.addEventListener("resize", updateHeight);
   document.addEventListener("shown.bs.tab", updateHeight);
-  const navbar = document.querySelector(".navbar");
-  if (navbar && typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(updateHeight).observe(navbar);
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(updateHeight);
+    document.querySelectorAll(".navbar, #analysis_queue_panel").forEach((element) => {
+      observer.observe(element);
+    });
   }
   updateHeight();
 })();

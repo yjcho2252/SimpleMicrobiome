@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.2.4**. See the [release notes](docs/releases/2026-11-29-v1.2.4.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.3.0**. See the [release notes](docs/releases/2026-12-01-v1.3.0.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -59,11 +59,10 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.2.4 Highlights
+## v1.3.0 Highlights
 
-- Select multiple variables in Association Heatmap, view effect direction and size, and swap the axes in any view.
-- Run optional pairwise PERMDISP and add marginal density displays to ordination plots.
-- View differential-abundance summary heatmaps in ANCOM-BC2 and MaAsLin2.
+- All analysis menus share a background queue with live job status, queue positions, and wait estimates.
+- Beta Diversity adds BIOENV and a Global BEST permutation test. Association Heatmap adds a logarithmic color scale for relative abundance.
 
 ## How to Use
 
@@ -210,6 +209,14 @@ See the [Data Loading guide](docs/manual/data-loading.md) for example datasets a
 3. Run analysis modules in each menu (Taxa Profiles, Diversity, Differential Abundance, Network, Association).
 4. Check **Citation** for method references.
 
+### Analysis Queue
+
+The queue starts jobs in submission order and runs up to four at a time by
+default. The banner shows the total workload and your own job details.
+
+For self-hosted deployments, `SIMPLEMICROBIOME_QUEUE_WORKERS` sets the worker
+limit and `SIMPLEMICROBIOME_QUEUE_DIR` sets the queue's writable local storage.
+
 ## Troubleshooting
 
 - Verify delimiter consistency and header rows.
@@ -217,6 +224,9 @@ See the [Data Loading guide](docs/manual/data-loading.md) for example datasets a
 - Verify taxa ID matching between abundance and taxonomy.
 - If a module output is empty, revisit preprocessing filters and group sizes.
 - For Docker mode, check that Docker Desktop or Docker Engine is running and that the selected local port is not already in use.
+- If an analysis reports a missing queue package such as `filelock`, rebuild the
+  Docker image from the checkout containing the current `renv.lock` and recreate
+  the container from that image with its existing deployment settings.
 - For source-code installation, ensure `source("install.R")` completes without missing-package errors.
 
 ## License

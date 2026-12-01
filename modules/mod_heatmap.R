@@ -145,6 +145,33 @@ heatmap_metadata_results <- function(values, metadata, prevalence, correlation_m
        effects = test_matrix("effect"), values = values)
 }
 
+heatmap_log_color_scale <- function(values, palette) {
+  zero_color <- "#F3E6D3"
+  positive <- values[is.finite(values) & values > 0]
+  if (!length(positive)) {
+    return(list(cell_colors = circlize::colorRamp2(c(0, 1), rep(zero_color, 2L)),
+                legend_colors = NULL, ticks = list(), zero_color = zero_color))
+  }
+
+  log_range <- range(log10(100 * positive))
+  limits <- c(floor(log_range[1L]), ceiling(log_range[2L]))
+  if (diff(limits) == 0) limits[1L] <- limits[1L] - 1
+  legend_colors <- circlize::colorRamp2(seq(limits[1L], limits[2L], length.out = length(palette)), palette)
+  at <- unique(c(seq(limits[1L], limits[2L], by = ceiling(diff(limits) / 5)), limits[2L]))
+  cell_colors <- function(x) {
+    fill <- rep(NA_character_, length(x))
+    fill[which(x == 0)] <- zero_color
+    present <- which(is.finite(x) & x > 0)
+    fill[present] <- legend_colors(log10(100 * x[present]))
+    fill
+  }
+  # ComplexHeatmap uses these breaks to initialize its mapping on the original scale.
+  attr(cell_colors, "breaks") <- c(0, max(positive))
+  list(cell_colors = cell_colors, legend_colors = legend_colors,
+       ticks = list(at = at, labels = paste0(trimws(formatC(10 ^ at, digits = 3, format = "g")), "%")),
+       zero_color = zero_color)
+}
+
 ## UI
 mod_heatmap_ui <- function(id) {
   ns <- NS(id)
@@ -290,9 +317,6 @@ mod_heatmap_ui <- function(id) {
             "input.group_var === output.all_group_value || input.column_view !== 'samples' || input.taxa_on_x_axis", ns = ns,
             checkboxInput(ns("show_col_dendrogram"), "Show Column Dendrogram (Cluster Column)", value = TRUE)
           ),
-          conditionalPanel("input.group_var !== output.all_group_value", ns = ns,
-            numericInput(ns("abs_limit"), "Signed Color Scale Abs Limit (0 = Auto)", value = 0, min = 0, max = 100, step = 0.1)
-          ),
           conditionalPanel(
             "input.group_var === output.all_group_value || input.column_view !== 'samples'", ns = ns,
             conditionalPanel("input.group_var === output.all_group_value", ns = ns,
@@ -419,6 +443,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
   moduleServer(id, function(input, output, session) {
     supported_taxonomic_ranks <- c("Genus", "Species", "Strain")
     tss_value_scales <- c("Square Root (Hellinger)" = "hellinger", "Log TSS (Log10(% + 1))" = "log_tss")
+    tss_display_scales <- c(tss_value_scales, "Log color scale (%)" = "log_color")
 
     observeEvent(ps_obj(), {
       ps <- ps_obj()
@@ -568,53 +593,49 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       if (isTRUE(active())) heatmap_opened(TRUE)
     })
 
-    heatmap_rank_matrix <- reactive({
-      req(heatmap_opened())
-      req(ps_obj(), input$tax_level)
-      ps_data <- ps_obj()
+    heatmap_matrices <- automatic_analysis("Association Heatmap / Taxonomic aggregation", active, function() {
+      list(ps = req(ps_obj()), rank = req(input$tax_level),
+           prevalence = as.numeric(input$prevalence_filter_pct), max_taxa = as.integer(input$max_taxa))
+    }, function(request) {
+      ps_data <- request$ps
       validate(
         need(phyloseq::ntaxa(ps_data) >= 1, "No taxa available.")
       )
 
-      if (!identical(input$tax_level, "ASV")) {
+      if (!identical(request$rank, "ASV")) {
         tt <- phyloseq::tax_table(ps_data, errorIfNULL = FALSE)
         validate(
           need(!is.null(tt), "Taxonomy table is required for taxonomic aggregation.")
         )
         tax_cols <- colnames(tt)
         validate(
-          need(input$tax_level %in% tax_cols, paste0("Taxonomic rank '", input$tax_level, "' is not available."))
+          need(request$rank %in% tax_cols, paste0("Taxonomic rank '", request$rank, "' is not available."))
         )
-        ps_data <- phyloseq::tax_glom(ps_data, taxrank = input$tax_level, NArm = FALSE)
-        ps_data <- sanitize_taxa_names(ps_data, input$tax_level)
+        ps_data <- phyloseq::tax_glom(ps_data, taxrank = request$rank, NArm = FALSE)
+        ps_data <- sanitize_taxa_names(ps_data, request$rank)
       }
 
       otu_mat <- as(phyloseq::otu_table(ps_data), "matrix")
       if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_data))) {
         otu_mat <- t(otu_mat)
       }
-      otu_mat
-    })
+      sample_totals <- colSums(otu_mat, na.rm = TRUE)
 
-    heatmap_filtered_matrix <- reactive({
-      otu_mat <- heatmap_rank_matrix()
-      prevalence_cutoff <- as.numeric(input$prevalence_filter_pct)
-      if (is.na(prevalence_cutoff)) prevalence_cutoff <- 10
+      prevalence_cutoff <- request$prevalence
+      if (length(prevalence_cutoff) != 1L || !is.finite(prevalence_cutoff)) prevalence_cutoff <- 10
       prevalence_cutoff <- max(0, min(100, prevalence_cutoff))
       keep_prev <- rowMeans(otu_mat > 0, na.rm = TRUE) * 100 >= prevalence_cutoff
       otu_mat <- otu_mat[keep_prev, , drop = FALSE]
 
-      max_taxa <- as.integer(input$max_taxa)
-      if (is.na(max_taxa) || max_taxa < 3) max_taxa <- 30
+      max_taxa <- request$max_taxa
+      if (length(max_taxa) != 1L || is.na(max_taxa) || max_taxa < 3L) max_taxa <- 30
       if (nrow(otu_mat) > max_taxa) {
         otu_mat <- otu_mat[order(rowSums(otu_mat, na.rm = TRUE), decreasing = TRUE)[seq_len(max_taxa)], , drop = FALSE]
       }
+      list(filtered = otu_mat, sample_totals = sample_totals)
+    }, helpers = list(sanitize_taxa_names = sanitize_taxa_names))
 
-      otu_mat
-    })
-
-    taxa_choices_preview <- reactive(rownames(heatmap_filtered_matrix()))
-    heatmap_sample_totals <- reactive(colSums(heatmap_rank_matrix(), na.rm = TRUE))
+    taxa_choices_preview <- reactive(rownames(heatmap_matrices()$filtered))
 
     observe({
       taxa_choices <- taxa_choices_preview()
@@ -629,6 +650,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     current_analysis_settings <- reactive({
       all_metadata <- all_metadata_view()
       list(
+        target = analysis_target(),
         samples = samples_view(),
         all_metadata = all_metadata,
         group_var = input$group_var,
@@ -641,7 +663,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         corr_method = if (all_metadata) {
           if (identical(input$metadata_corr_method, "pearson")) "pearson" else "spearman"
         } else if (!samples_view()) input$corr_method else NULL,
-        value_scale = if (all_metadata || input$value_scale %in% tss_value_scales) "raw" else input$value_scale,
+        value_scale = if (all_metadata || input$value_scale %in% tss_display_scales) "raw" else input$value_scale,
         prevalence_filter_pct = as.numeric(input$prevalence_filter_pct),
         max_taxa = as.integer(input$max_taxa)
       )
@@ -654,32 +676,34 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       if (settings$all_metadata) {
         validate(need(length(settings$metadata_variables) > 0L, "Select at least one metadata variable."))
       }
-      list(ps = ps, config = settings)
-    })
-
-    corr_payload <- automatic_analysis(active, analysis_inputs, function(request) {
-      by_sample <- request$config$samples
-      all_metadata <- request$config$all_metadata
       validate(need(
         all(vapply(list(input$tax_level, input$transform_method, input$association_mode), isTruthy, logical(1))) &&
-          (all_metadata || (isTruthy(input$value_scale) && (by_sample || isTruthy(input$corr_method)))),
+          (settings$all_metadata || (isTruthy(input$value_scale) && (settings$samples || isTruthy(input$corr_method)))),
         "Choose the required heatmap settings."
       ))
-      ps_data <- request$ps
+      list(n_samples = phyloseq::nsamples(ps), n_taxa = phyloseq::ntaxa(ps),
+           config = settings, matrices = heatmap_matrices(),
+           metadata = metadata_df(), secondary = secondary_var_resolved())
+    })
+
+    corr_payload <- automatic_analysis("Association Heatmap", active, analysis_inputs, function(request) {
+      config <- request$config
+      by_sample <- config$samples
+      all_metadata <- config$all_metadata
       minimum <- if (by_sample) 1L else 3L
       validate(
-        need(phyloseq::nsamples(ps_data) >= minimum, if (by_sample) "At least one sample is required." else "At least 3 samples are required."),
-        need(phyloseq::ntaxa(ps_data) >= if (all_metadata) 1L else minimum,
+        need(request$n_samples >= minimum, if (by_sample) "At least one sample is required." else "At least 3 samples are required."),
+        need(request$n_taxa >= if (all_metadata) 1L else minimum,
              if (by_sample || all_metadata) "At least one taxon is required." else "At least 3 taxa are required.")
       )
 
-      otu_mat <- heatmap_filtered_matrix()
+      otu_mat <- request$matrices$filtered
       column_panels <- NULL
       column_group <- NULL
       sample_totals <- NULL
       if (by_sample) {
-        meta <- metadata_df()
-        primary <- resolve_meta_colname(input$group_var, names(meta))
+        meta <- request$metadata
+        primary <- resolve_meta_colname(config$group_var, names(meta))
         validate(need(isTruthy(primary) && primary %in% names(meta), "Select a primary grouping variable."))
         ids <- colnames(otu_mat)
         metadata_rows <- match(ids, rownames(meta))
@@ -689,14 +713,14 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           values
         }
         primary_values <- group_values(primary)
-        column_group <- secondary_var_resolved()
+        column_group <- request$secondary
         secondary <- if (isTruthy(column_group) && column_group %in% names(meta) && column_group != primary) {
           group_values(column_group)
         } else {
           column_group <- NULL
           rep("", length(ids))
         }
-        sample_totals <- heatmap_sample_totals()
+        sample_totals <- request$matrices$sample_totals
         column_panels <- data.frame(
           primary = primary_values, secondary = secondary, sample = ids,
           row.names = ids, stringsAsFactors = FALSE
@@ -707,7 +731,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         need(nrow(otu_mat) >= if (all_metadata) 1L else minimum, "Too few taxa remain after prevalence filtering.")
       )
 
-      transformed <- if (identical(input$transform_method, "clr")) {
+      transformed <- if (identical(config$transform_method, "clr")) {
         log_mat <- log(otu_mat + 1)
         sweep(log_mat, 2, colMeans(log_mat, na.rm = TRUE), "-")
       } else {
@@ -716,7 +740,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         sweep(otu_mat, 2, col_totals, "/")
       }
 
-      analysis_mat <- if (identical(input$association_mode, "prevalence")) {
+      analysis_mat <- if (identical(config$association_mode, "prevalence")) {
         (otu_mat > 0) * 1
       } else {
         transformed
@@ -729,7 +753,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         validate(need(nrow(analysis_mat) >= 3, "Too few taxa remain after variance filtering."))
       }
 
-      meta_df <- metadata_df()
+      meta_df <- request$metadata
       sample_ids <- colnames(analysis_mat)
       if (nrow(meta_df) > 0) {
         meta_df <- meta_df[sample_ids, , drop = FALSE]
@@ -741,26 +765,26 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
       if (by_sample) {
         assoc_mat <- analysis_mat
-        assoc_type <- if (identical(input$association_mode, "prevalence")) "Sample-level detection" else
+        assoc_type <- if (identical(config$association_mode, "prevalence")) "Sample-level detection" else
           "Sample-level abundance"
       } else if (all_metadata) {
         metadata_results <- heatmap_metadata_results(
-          analysis_mat, meta_df[request$config$metadata_variables], identical(input$association_mode, "prevalence"),
-          request$config$corr_method
+          analysis_mat, meta_df[config$metadata_variables], identical(config$association_mode, "prevalence"),
+          config$corr_method
         )
         assoc_mat <- -log10(pmax(metadata_results$q, .Machine$double.xmin))
         assoc_type <- "Taxa vs metadata variable tests"
         sig_note <- paste("Each variable is tested separately. Benjamini-Hochberg correction covers all valid",
                           "tests across the selected variables and taxa in the analysis, including taxa hidden by the display selection.")
-      } else if (identical(analysis_target(), "taxa_taxa")) {
-        corr_method_eff <- if (identical(input$association_mode, "prevalence")) "pearson" else input$corr_method
+      } else if (identical(config$target, "taxa_taxa")) {
+        corr_method_eff <- if (identical(config$association_mode, "prevalence")) "pearson" else config$corr_method
         assoc_mat <- stats::cor(t(analysis_mat), method = corr_method_eff, use = "pairwise.complete.obs")
-        assoc_type <- if (identical(input$association_mode, "prevalence")) {
+        assoc_type <- if (identical(config$association_mode, "prevalence")) {
           "Taxa vs Taxa prevalence association (phi)"
         } else {
           "Taxa vs Taxa correlation"
         }
-        sig_note <- if (identical(input$association_mode, "prevalence")) {
+        sig_note <- if (identical(config$association_mode, "prevalence")) {
           "P-values come from pairwise phi (binary Pearson) tests."
         } else {
           "P-values come from pairwise correlation tests."
@@ -768,12 +792,12 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
         test_plan <- list(type = "pairwise", method = corr_method_eff)
       } else {
-        validate(need(isTruthy(input$group_var), "Select a primary grouping variable."))
+        validate(need(isTruthy(config$group_var), "Select a primary grouping variable."))
         validate(
-          need(input$group_var %in% colnames(meta_df), "Selected group variable is not available in metadata.")
+          need(config$group_var %in% colnames(meta_df), "Selected group variable is not available in metadata.")
         )
-        current_secondary_var <- secondary_var_resolved()
-        effective_group_var <- if (!is.null(current_secondary_var)) current_secondary_var else input$group_var
+        current_secondary_var <- request$secondary
+        effective_group_var <- if (!is.null(current_secondary_var)) current_secondary_var else config$group_var
         validate(
           need(effective_group_var %in% colnames(meta_df), "Selected secondary/primary grouping variable is not available in metadata.")
         )
@@ -783,7 +807,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         primary_vec <- NULL
         secondary_levels <- NULL
         if (!is.null(current_secondary_var)) {
-          primary_vec <- meta_df[[input$group_var]]
+          primary_vec <- meta_df[[config$group_var]]
           names(primary_vec) <- rownames(meta_df)
           primary_vec <- primary_vec[sample_ids]
           secondary_levels <- unique(as.character(group_vec[!is.na(primary_vec)]))
@@ -796,7 +820,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           primary_vec <- as.character(primary_vec[keep_idx])
         }
 
-        group_type_selected <- input$group_type
+        group_type_selected <- config$group_type
         if (is.null(group_type_selected) || !group_type_selected %in% c("auto", "continuous", "categorical")) {
           group_type_selected <- "auto"
         }
@@ -820,19 +844,19 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           validate(
             need(sum(is.finite(group_num)) >= 3, "Continuous group requires at least 3 numeric values.")
           )
-          corr_method_eff <- if (identical(input$association_mode, "prevalence")) "pearson" else input$corr_method
+          corr_method_eff <- if (identical(config$association_mode, "prevalence")) "pearson" else config$corr_method
           assoc_vals <- apply(analysis_mat, 1, function(taxa_x) {
             suppressWarnings(stats::cor(taxa_x, group_num, method = corr_method_eff, use = "pairwise.complete.obs"))
           })
           assoc_mat <- matrix(as.numeric(assoc_vals), ncol = 1)
           rownames(assoc_mat) <- names(assoc_vals)
           colnames(assoc_mat) <- effective_group_var
-          assoc_type <- if (identical(input$association_mode, "prevalence")) {
+          assoc_type <- if (identical(config$association_mode, "prevalence")) {
             "Taxa prevalence vs continuous group association (point-biserial)"
           } else {
             "Taxa vs continuous group correlation"
           }
-          sig_note <- if (identical(input$association_mode, "prevalence")) {
+          sig_note <- if (identical(config$association_mode, "prevalence")) {
             "P-values come from point-biserial correlation tests of taxon presence against the continuous variable."
           } else {
             "P-values come from correlation tests of taxon abundance against the continuous variable."
@@ -867,12 +891,12 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
             NA_real_, nrow = nrow(analysis_mat), ncol = length(column_ids),
             dimnames = list(rownames(analysis_mat), column_ids)
           )
-          assoc_type <- if (identical(input$association_mode, "prevalence")) {
+          assoc_type <- if (identical(config$association_mode, "prevalence")) {
             "Taxa prevalence difference by categorical group level (in-group minus out-group)"
           } else {
             "Taxa vs categorical group level mean"
           }
-          sig_note <- if (identical(input$association_mode, "prevalence")) {
+          sig_note <- if (identical(config$association_mode, "prevalence")) {
             "For each taxon, Fisher's exact test compares presence in the indicated group with presence in all other groups combined."
           } else {
             "For each taxon, a Wilcoxon rank-sum test compares the indicated group with all other groups combined."
@@ -890,7 +914,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
             group_indices[[j]] <- list(inside = in_group, outside = out_group)
             if (length(in_group)) {
               in_mean <- rowMeans(analysis_mat[, in_group, drop = FALSE], na.rm = TRUE)
-              if (!identical(input$association_mode, "prevalence")) {
+              if (!identical(config$association_mode, "prevalence")) {
                 assoc_mat[, j] <- in_mean
               } else if (length(out_group)) {
                 assoc_mat[, j] <- in_mean - rowMeans(analysis_mat[, out_group, drop = FALSE], na.rm = TRUE)
@@ -898,14 +922,14 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
             }
           }
           test_plan <- list(type = "categorical", groups = group_indices, columns = column_ids,
-                            prevalence = identical(input$association_mode, "prevalence"))
+                            prevalence = identical(config$association_mode, "prevalence"))
         }
       }
 
       if (!all_metadata) assoc_mat[!is.finite(assoc_mat)] <- if (is.null(column_panels)) 0 else NA_real_
       raw_assoc_mat <- assoc_mat
 
-      if (identical(analysis_target(), "taxa_taxa")) {
+      if (identical(config$target, "taxa_taxa")) {
         assoc_mat <- pmax(-1, pmin(1, assoc_mat))
         if (is.null(dim(assoc_mat))) {
           assoc_mat <- matrix(
@@ -918,7 +942,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         diag(assoc_mat) <- 1
       }
 
-      if (!all_metadata && identical(input$value_scale, "zscore") && !identical(input$association_mode, "prevalence")) {
+      if (!all_metadata && identical(config$value_scale, "zscore") && !identical(config$association_mode, "prevalence")) {
         z_by_row <- vapply(seq_len(nrow(assoc_mat)), function(i) {
           row_x <- assoc_mat[i, ]
           row_sd <- stats::sd(row_x, na.rm = TRUE)
@@ -953,7 +977,13 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         metadata_results = metadata_results,
         run_settings = request$config
       )
-    })
+    }, helpers = list(
+      resolve_meta_colname = resolve_meta_colname,
+      heatmap_metadata_results = heatmap_metadata_results,
+      heatmap_metadata_variable = heatmap_metadata_variable,
+      heatmap_metadata_test = heatmap_metadata_test,
+      heatmap_bh_adjust = heatmap_bh_adjust
+    ))
 
     is_tss_abundance <- function(payload) {
       settings <- payload$run_settings
@@ -968,7 +998,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       choices <- c("Raw" = "raw", "Z-score (by taxa)" = "zscore")
       if (identical(input$association_mode, "abundance") && identical(input$transform_method, "tss") &&
           (samples_view() || is_tss_abundance(corr_payload()))) {
-        choices <- c(choices, tss_value_scales)
+        choices <- c(choices, tss_display_scales)
       }
       selected <- isolate(input$value_scale)
       if (identical(input$association_mode, "prevalence") || !isTruthy(selected) || !selected %in% choices) selected <- "raw"
@@ -979,9 +1009,18 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       !all_metadata_view() && !samples_view() && (isTRUE(input$show_significance_marks) || isTRUE(input$apply_sig_filter))
     )
     significance_enabled <- debounce(significance_requested, 150)
+    group_significance_q <- automatic_analysis(
+      "Association Heatmap / Significance tests",
+      function() isTRUE(active()) && isTRUE(significance_enabled()),
+      function() {
+        req(isTRUE(significance_enabled()))
+        req(corr_payload()$test_plan)
+      },
+      heatmap_adjusted_pvalues, helpers = list(heatmap_bh_adjust = heatmap_bh_adjust)
+    )
     significance_q <- reactive({
       payload <- corr_payload()
-      if (payload$run_settings$all_metadata) payload$metadata_results$q else heatmap_adjusted_pvalues(payload$test_plan)
+      if (payload$run_settings$all_metadata) payload$metadata_results$q else group_significance_q()
     })
 
     output$heatmap_test_state <- renderText({
@@ -991,18 +1030,20 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       tryCatch({
         significance_q()
         "ready"
-      }, error = function(e) "unavailable")
+      }, `analysis-queue-pending` = function(e) "waiting", error = function(e) "unavailable")
     })
     outputOptions(output, "heatmap_test_state", suspendWhenHidden = FALSE)
 
     display_corr_payload <- reactive({
       payload <- corr_payload()
       scale <- input$value_scale
-      if (is_tss_abundance(payload) && scale %in% tss_value_scales) {
-        # Transform sample values or completed group means without changing the test inputs.
-        transform <- if (identical(scale, "hellinger")) sqrt else function(x) log10(100 * x + 1)
-        payload$assoc_mat <- transform(payload$assoc_mat)
-        payload$heat_df$Association <- transform(payload$heat_df$Association)
+      if (is_tss_abundance(payload) && scale %in% tss_display_scales) {
+        if (scale %in% tss_value_scales) {
+          # Transform sample values or completed group means without changing the test inputs.
+          transform <- if (identical(scale, "hellinger")) sqrt else function(x) log10(100 * x + 1)
+          payload$assoc_mat <- transform(payload$assoc_mat)
+          payload$heat_df$Association <- transform(payload$heat_df$Association)
+        }
         payload$run_settings$value_scale <- scale
       }
       all_metadata <- payload$run_settings$all_metadata
@@ -1013,7 +1054,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       payload$heat_df$QValue <- NA_real_
       if (payload$sig_tested) {
         if (!all_metadata) req(isTRUE(significance_enabled()), cancelOutput = TRUE)
-        q <- significance_q()
+        q <- tryCatch(significance_q(),
+          `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+        )
         cell_indices <- cbind(
           match(as.character(payload$heat_df$AxisX), rownames(q)),
           match(as.character(payload$heat_df$AxisY), colnames(q))
@@ -1105,7 +1148,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     })
 
     cell_values_are_percent <- function(payload) {
-      is_tss_abundance(payload) && identical(payload$run_settings$value_scale, "raw")
+      is_tss_abundance(payload) && payload$run_settings$value_scale %in% c("raw", "log_color")
     }
 
     tss_value_scale_label <- function(payload) {
@@ -1237,6 +1280,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       }
 
       raw_tss_mean <- cell_values_are_percent(payload)
+      log_color <- identical(payload$run_settings$value_scale, "log_color")
       sequential_scale <- (payload$run_settings$all_metadata && !payload$metadata_effect_color) ||
         raw_tss_mean || length(tss_value_scale_label(payload)) > 0L
       sample_detection <- by_sample && identical(input$association_mode, "prevalence")
@@ -1261,10 +1305,6 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         }
         if (!is.finite(fill_limit) || fill_limit <= 0) fill_limit <- max(c(0, absolute_values))
         if (fill_limit <= 0) fill_limit <- 1
-        abs_limit_input <- as.numeric(input$abs_limit)
-        if (isTruthy(abs_limit_input) && is.finite(abs_limit_input) && abs_limit_input > 0) {
-          fill_limit <- abs_limit_input
-        }
       }
 
       base_size <- heatmap_base_size()
@@ -1301,7 +1341,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
       colors <- heatmap_palette()$colors
       legend_ticks <- list()
-      if (sample_detection) {
+      log_scale <- if (log_color) heatmap_log_color_scale(finite_associations, colors)
+      if (log_color) {
+        col_fun <- log_scale$cell_colors
+        legend_ticks <- log_scale$ticks
+      } else if (sample_detection) {
         col_fun <- circlize::colorRamp2(c(0, 1), colors)
         legend_ticks <- list(at = c(0, 1), labels = c("Absent", "Present"))
       } else if (sequential_scale) {
@@ -1345,7 +1389,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       if (show_values) {
         finite <- is.finite(assoc_mat)
         values <- assoc_mat[finite]
-        labels[finite] <- if (raw_tss_mean) {
+        labels[finite] <- if (log_color) {
+          trimws(formatC(100 * values, digits = 3, format = "g"))
+        } else if (raw_tss_mean) {
           sprintf("%.1f", 100 * values)
         } else {
           formatted <- sprintf("%.1f", values)
@@ -1551,7 +1597,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           )
         } else NULL
       )
-      list(heatmap = heatmap, colors = col_fun, legend = legend_params,
+      list(heatmap = heatmap, colors = if (log_color) log_scale$legend_colors else col_fun,
+           zero_color = log_scale$zero_color, legend = legend_params,
            metadata_cells = if (payload$run_settings$all_metadata) dimnames(assoc_mat),
            taxa_on_x_axis = transpose)
     }
@@ -1688,7 +1735,28 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         title <- grid::textGrob(line, gp = spec$legend$title_gp)
         grid::convertWidth(grid::grobWidth(title), "mm", valueOnly = TRUE)
       }, numeric(1)))
-      legend <- do.call(ComplexHeatmap::Legend, c(list(col_fun = spec$colors), spec$legend))
+      build_legend <- function(direction) {
+        positive_legend <- NULL
+        if (!is.null(spec$colors)) {
+          size <- if (direction == "horizontal") {
+            reserve_mm <- if (is.null(spec$zero_color)) 16 else 30
+            list(legend_width = grid::unit(min(60, canvas_width - reserve_mm), "mm"))
+          }
+          positive_legend <- do.call(ComplexHeatmap::Legend, c(
+            list(col_fun = spec$colors, direction = direction), size, spec$legend
+          ))
+        }
+        if (is.null(spec$zero_color)) return(positive_legend)
+        zero_legend <- ComplexHeatmap::Legend(
+          title = if (is.null(positive_legend)) spec$legend$title else "",
+          labels = "0%", legend_gp = grid::gpar(fill = spec$zero_color, col = "black"),
+          title_gp = spec$legend$title_gp, labels_gp = spec$legend$labels_gp
+        )
+        if (is.null(positive_legend)) return(zero_legend)
+        legends <- if (direction == "horizontal") list(zero_legend, positive_legend) else list(positive_legend, zero_legend)
+        ComplexHeatmap::packLegend(list = legends, direction = direction)
+      }
+      legend <- build_legend("vertical")
       vertical_width <- grid::convertWidth(grid::grobWidth(legend@grob), "mm", valueOnly = TRUE)
       vertical_height <- grid::convertHeight(grid::grobHeight(legend@grob), "mm", valueOnly = TRUE)
       legend_width <- grid::unit(max(vertical_width, title_width) + 12, "mm")
@@ -1697,11 +1765,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       if (place_right) {
         layout <- grid::grid.layout(1, 2, widths = grid::unit.c(grid::unit(1, "null"), legend_width))
       } else {
-        legend <- do.call(ComplexHeatmap::Legend, c(
-          list(col_fun = spec$colors, direction = "horizontal",
-               legend_width = grid::unit(min(60, canvas_width - 16), "mm")),
-          spec$legend
-        ))
+        legend <- build_legend("horizontal")
         legend_height <- grid::grobHeight(legend@grob) + grid::unit(12, "mm")
         layout <- grid::grid.layout(2, 1, heights = grid::unit.c(grid::unit(1, "null"), legend_height))
       }
@@ -1837,6 +1901,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       }
       by_sample <- isTRUE(payload$run_settings$samples)
       sample_detection <- by_sample && identical(input$association_mode, "prevalence")
+      log_color <- identical(payload$run_settings$value_scale, "log_color")
       primary_group_label <- if (is.null(input$group_var) || !nzchar(input$group_var)) "(Not selected)" else input$group_var
       current_secondary_var <- secondary_var_resolved()
       secondary_group_label <- if (is.null(current_secondary_var)) "(None)" else current_secondary_var
@@ -1913,13 +1978,15 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           paste0("Color palette: ", heatmap_palette()$label),
           if (sample_detection) {
             "Color scale: absent to present"
+          } else if (log_color) {
+            "Color scale: logarithmic relative abundance (%) with a separate color for 0%"
           } else if (cell_values_are_percent(payload)) {
             if (by_sample) "Color scale: zero to maximum relative abundance" else
               "Color scale: zero to maximum mean relative abundance"
           } else if (length(tss_value_scale_label(payload))) {
             "Color scale: zero to maximum transformed value"
           } else {
-            paste0("Color scale abs limit: ", if (is.finite(as.numeric(input$abs_limit)) && as.numeric(input$abs_limit) > 0) format(as.numeric(input$abs_limit), digits = 3) else "Auto (98th percentile)")
+            "Color scale: symmetric around zero (automatic)"
           },
           paste0("Plot size mode: ", if (identical(input$plot_size_mode, "manual")) "Manual" else "Auto"),
           if (identical(input$plot_size_mode, "manual")) paste0("Plot width (px): ", plot_dims_px()$width_px) else NULL,
@@ -2021,6 +2088,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         input$group_var
       }
       title_text <- "Association heatmap"
+      log_color <- identical(settings$value_scale, "log_color")
       transformed_tss <- length(tss_value_scale_label(payload)) > 0L
       tss_description <- if (transformed_tss) {
         quantity <- if (by_sample) "sample relative abundance" else "mean relative abundance within each group"
@@ -2070,6 +2138,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       } else if (!is.null(payload$column_panels)) {
         cell_summary <- if (identical(input$association_mode, "prevalence")) {
           "Each cell shows the difference in prevalence between the indicated secondary group and the other secondary groups in that panel."
+        } else if (cell_values_are_percent(payload)) {
+          "Each cell shows the mean relative abundance for that secondary group."
         } else if (transformed_tss) {
           tss_description
         } else {
@@ -2087,7 +2157,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         )
       } else if (cell_values_are_percent(payload)) {
         paste0("Cells show mean relative abundance by ", group_label,
-               ". The color scale starts at zero and ends at the highest displayed mean.")
+               if (log_color) "." else ". The color scale starts at zero and ends at the highest displayed mean.")
       } else if (transformed_tss) {
         tss_description
       } else if (identical(input$association_mode, "prevalence")) {
@@ -2132,6 +2202,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         tags$div(
           style = "white-space: normal; overflow-wrap: anywhere;",
           tags$div(body_text),
+          if (log_color) {
+            tags$div("Positive relative abundances use a logarithmic color scale labeled in percentages. A separate swatch marks 0%. Gray marks unavailable or masked cells.")
+          },
           if (length(input$selected_taxa) == 0L) {
             tags$div(
               "If more taxa pass the prevalence filter than the Max Taxa limit, taxa are selected by highest total count across all included samples before transformation."
@@ -2139,7 +2212,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           },
           if (isTRUE(input$show_cell_values)) {
             tags$div(
-              if (cell_values_are_percent(payload)) {
+              if (log_color) {
+                "Cell labels show relative abundance as percentages to three significant digits."
+              } else if (cell_values_are_percent(payload)) {
                 if (by_sample) "Cell labels show sample relative abundance as a percentage, rounded to one decimal place." else
                   "Cell labels show mean relative abundance as a percentage, rounded to one decimal place."
               } else {

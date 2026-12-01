@@ -133,7 +133,15 @@ mod_ancom_ui <- function(id) {
              el.style.width = msg.width;
              el.style.maxWidth = '100%';
            });"
-        ))
+        )),
+        differential_download_section(
+          ns, "run_ancom_btn",
+          differential_download_button(ns("download_contrast_heatmap"), "Heatmap (PNG)"),
+          differential_download_button(ns("download_volcano"), "Volcano plot (PNG)"),
+          differential_download_button(ns("download_barplot"), "Bar plot (PNG)"),
+          differential_download_button(ns("download_forest"), "Forest plot (PNG)"),
+          differential_download_button(ns("download_ancom_table"), "Results table (TSV)")
+        )
       ),
       mainPanel(
         h4("ANCOM-BC2"),
@@ -145,25 +153,20 @@ mod_ancom_ui <- function(id) {
             id = ns("ancom_active_tab"),
             selected = "Summary Plot",
             tabPanel("Summary Plot",
-                     downloadButton(ns("download_contrast_heatmap"), "Download heatmap (PNG)"),
                      plotOutput(ns("ancom_contrast_heatmap"), height = "auto")),
             tabPanel("Volcano plot",
-                     downloadButton(ns("download_volcano"), "Download plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
                        style = "margin-top: 8px;",
                        plotOutput(ns("ancom_plot"), height = "auto")
                      )),
             tabPanel("Bar plot",
-                     downloadButton(ns("download_barplot"), "Download plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
                        style = "margin-top: 8px;",
                        plotOutput(ns("ancom_barplot"), height = "auto")
                      )),
             tabPanel("Forest plot",
-                     downloadButton(ns("download_forest"), "Download plot (PNG)"),
                      plotOutput(ns("ancom_forest"), height = "auto")),
             tabPanel("Table",
-                     downloadButton(ns("download_ancom_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                      tags$div(
                        style = "position: relative; z-index: 1; margin-bottom: 18px;",
                        p("Select a result row to see the observed relative abundance."),
@@ -212,7 +215,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     observe({
       width_px <- suppressWarnings(as.integer(input$plot_width))
-      if (!is.finite(width_px) || is.na(width_px) || width_px <= 0) width_px <- 900L
+      if (length(width_px) != 1L || !is.finite(width_px) || width_px <= 0) width_px <- 900L
       session$sendCustomMessage(
         "set-tab-container-width",
         list(id = session$ns("ancom_tab_container"), width = paste0(width_px, "px"))
@@ -361,36 +364,35 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       paste(lines, collapse = "\n")
     })
 
-    ps_filtered <- reactive({
-      req(ps_obj(), input$group_var, input$tax_level)
-
-      info <- group_selection_info()
+    filter_model_input <- function(request) {
+      config <- request$settings
+      info <- request$groups
       selected_levels <- info$selected_levels
 
       validate(
         need(length(selected_levels) >= 2, "ERROR: Select at least two group levels.")
       )
       validate(
-        need(!is.null(input$reference_level) && input$reference_level %in% selected_levels,
+        need(!is.null(config$reference_level) && config$reference_level %in% selected_levels,
              "ERROR: Select a valid reference level from included levels.")
       )
 
-      ps <- ps_obj()
+      ps <- request$ps
       selected_ids <- info$selected_ids
       validate(
         need(length(selected_ids) > 0, "ERROR: No samples found for selected primary/secondary filter combination.")
       )
       ps_sub <- phyloseq::prune_samples(selected_ids, ps)
 
-      ref_level <- input$reference_level
+      ref_level <- config$reference_level
       non_ref_levels <- setdiff(selected_levels, ref_level)
       ordered_levels <- c(ref_level, non_ref_levels)
       group_var <- info$group_var
       group_vals <- as.character(phyloseq::sample_data(ps_sub)[[group_var]])
       phyloseq::sample_data(ps_sub)[[group_var]] <- factor(group_vals, levels = ordered_levels)
 
-      if (input$tax_level != "ASV") {
-        tax_rank <- input$tax_level
+      if (config$tax_level != "ASV") {
+        tax_rank <- config$tax_level
         validate(
           need(!is.null(phyloseq::tax_table(ps_sub)), "ERROR: Taxonomic table missing for aggregation.")
         )
@@ -415,7 +417,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
 
       ps_sub
-    })
+    }
 
     ancom_running <- reactiveVal(FALSE)
     ancom_run_nonce <- reactiveVal(0L)
@@ -470,15 +472,6 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       !is.null(previous) && !identical(previous, current_analysis_settings())
     })
 
-    update_run_button <- function(running) {
-      session$sendCustomMessage("toggle-ancom-run-btn", list(
-        id = session$ns("run_ancom_btn"),
-        disabled = running,
-        running = running,
-        label = if (running) "Running..." else "Run ANCOM-BC2"
-      ))
-    }
-
     observeEvent(input$run_ancom_btn, {
       now_ts <- Sys.time()
       next_allowed <- ancom_next_allowed_at()
@@ -489,7 +482,6 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
 
       if (!is.na(next_allowed) && now_ts < next_allowed) {
-        update_run_button(FALSE)
         wait_sec <- ceiling(as.numeric(difftime(next_allowed, now_ts, units = "secs")))
         showNotification(
           paste0("Please wait ", wait_sec, " second(s) before running again."),
@@ -503,229 +495,230 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       ancom_run_nonce(ancom_run_nonce() + 1L)
     }, ignoreInit = TRUE)
 
-    ancom_res <- eventReactive(ancom_run_nonce(), {
-      on.exit({
-        ancom_running(FALSE)
-        update_run_button(FALSE)
-      }, add = TRUE)
-      req(ps_filtered(), input$reference_level)
-      current_group_var <- group_selection_info()$group_var
-      ancom_running(TRUE)
+    ancom_job <- queued_analysis("ANCOM-BC2", function() {
+      req(ps_obj(), input$group_var, input$tax_level)
+      list(ps = ps_obj(), groups = group_selection_info(), settings = current_analysis_settings())
+    }, function(request) {
+      config <- request$settings
+      current_group_var <- request$groups$group_var
+      notices <- character()
+      ps_current <- filter_model_input(request)
+      otu_for_var <- as.matrix(phyloseq::otu_table(ps_current))
+      if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
+        otu_for_var <- t(otu_for_var)
+      }
+      taxa_var <- apply(otu_for_var, 1, stats::var, na.rm = TRUE)
+      keep_taxa <- rownames(otu_for_var)[is.finite(taxa_var) & taxa_var > 0]
+      removed_taxa <- setdiff(phyloseq::taxa_names(ps_current), keep_taxa)
+      if (length(removed_taxa) > 0) {
+        ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
+        preview_removed <- paste(utils::head(removed_taxa, 5), collapse = ", ")
+        more_suffix <- if (length(removed_taxa) > 5) paste0(" ... (+", length(removed_taxa) - 5, " more)") else ""
+        notices <- paste0("Removed ", length(removed_taxa),
+                          " zero-variance taxa before ANCOM-BC2: ", preview_removed, more_suffix)
+      }
+      validate(
+        need(phyloseq::ntaxa(ps_current) > 0, "No taxa remain after removing zero-variance taxa.")
+      )
+      tax_level_arg <- if (config$tax_level == "ASV") NULL else config$tax_level
+      selected_levels <- request$groups$selected_levels
+      use_multi_group_tests <- length(selected_levels) >= 3
+      use_trend_test <- isTRUE(config$enable_trend_test) && (length(selected_levels) >= 3)
 
-      update_run_button(TRUE)
+      covariates <- config$fix_covariates
+      if (is.null(covariates) || length(covariates) == 0) {
+        covariates <- character(0)
+      }
+      covariates <- covariates[nzchar(covariates)]
+      covariates <- unique(setdiff(covariates, current_group_var))
+      interaction_terms <- config$fix_interactions
+      if (is.null(interaction_terms) || length(interaction_terms) == 0) {
+        interaction_terms <- character(0)
+      }
+      interaction_terms <- interaction_terms[nzchar(interaction_terms)]
+      all_metadata_cols <- colnames(as.data.frame(phyloseq::sample_data(ps_current), stringsAsFactors = FALSE))
+      valid_interactions <- build_interaction_choices(current_group_var, all_metadata_cols)
+      interaction_terms <- intersect(interaction_terms, valid_interactions)
 
-      result <- tryCatch({
-        withProgress(message = "Running ANCOM-BC2...", value = 0, {
-          ps_current <- ps_filtered()
-          otu_for_var <- as.matrix(phyloseq::otu_table(ps_current))
-          if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
-            otu_for_var <- t(otu_for_var)
-          }
-          taxa_var <- apply(otu_for_var, 1, stats::var, na.rm = TRUE)
-          keep_taxa <- rownames(otu_for_var)[is.finite(taxa_var) & taxa_var > 0]
-          removed_taxa <- setdiff(phyloseq::taxa_names(ps_current), keep_taxa)
-          if (length(removed_taxa) > 0) {
-            ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
-            preview_removed <- paste(utils::head(removed_taxa, 5), collapse = ", ")
-            more_suffix <- if (length(removed_taxa) > 5) paste0(" ... (+", length(removed_taxa) - 5, " more)") else ""
-            showNotification(
-              paste0(
-                "Removed ",
-                length(removed_taxa),
-                " zero-variance taxa before ANCOM-BC2: ",
-                preview_removed,
-                more_suffix
-              ),
-              type = "warning",
-              duration = 8
-            )
-          }
-          validate(
-            need(phyloseq::ntaxa(ps_current) > 0, "No taxa remain after removing zero-variance taxa.")
-          )
-          tax_level_arg <- if (input$tax_level == "ASV") NULL else input$tax_level
-          selected_levels <- group_selection_info()$selected_levels
-          use_multi_group_tests <- length(selected_levels) >= 3
-          use_trend_test <- isTRUE(input$enable_trend_test) && (length(selected_levels) >= 3)
+      # Process interaction terms: single variables and multi-variable interactions
+      interaction_terms_formatted <- sapply(interaction_terms, function(term) {
+        if (grepl(":", term)) {
+          # Multi-variable interaction: Age:BMI → Age*BMI
+          gsub(":", "*", term)
+        } else {
+          # Single variable: Age → group_var*Age
+          paste0(current_group_var, "*", term)
+        }
+      }, USE.NAMES = FALSE)
 
-          covariates <- input$fix_covariates
-          if (is.null(covariates) || length(covariates) == 0) {
-            covariates <- character(0)
-          }
-          covariates <- covariates[nzchar(covariates)]
-          covariates <- unique(setdiff(covariates, current_group_var))
-          interaction_terms <- input$fix_interactions
-          if (is.null(interaction_terms) || length(interaction_terms) == 0) {
-            interaction_terms <- character(0)
-          }
-          interaction_terms <- interaction_terms[nzchar(interaction_terms)]
-          all_metadata_cols <- colnames(as.data.frame(phyloseq::sample_data(ps_current), stringsAsFactors = FALSE))
-          valid_interactions <- build_interaction_choices(current_group_var, all_metadata_cols)
-          interaction_terms <- intersect(interaction_terms, valid_interactions)
-          
-          # Process interaction terms: single variables and multi-variable interactions
-          interaction_terms_formatted <- sapply(interaction_terms, function(term) {
-            if (grepl(":", term)) {
-              # Multi-variable interaction: Age:BMI → Age*BMI
-              gsub(":", "*", term)
-            } else {
-              # Single variable: Age → group_var*Age
-              paste0(current_group_var, "*", term)
-            }
-          }, USE.NAMES = FALSE)
-          
-          # Check if any interaction term already contains current_group_var
-          has_group_interaction <- any(grepl(paste0("^", current_group_var, "\\*"), interaction_terms_formatted))
-          
-          # Build formula without duplicating current_group_var
-          if (has_group_interaction) {
-            fix_formula_str <- paste(c(covariates, interaction_terms_formatted), collapse = " + ")
-          } else {
-            fix_formula_str <- paste(c(current_group_var, covariates, interaction_terms_formatted), collapse = " + ")
-          }
+      # Check if any interaction term already contains current_group_var
+      has_group_interaction <- any(grepl(paste0("^", current_group_var, "\\*"), interaction_terms_formatted))
 
-          rand_covariates <- input$rand_covariates
-          if (is.null(rand_covariates) || length(rand_covariates) == 0) {
-            rand_covariates <- character(0)
-          }
-          rand_covariates <- rand_covariates[nzchar(rand_covariates)]
-          rand_covariates <- unique(setdiff(rand_covariates, current_group_var))
-          rand_covariates <- setdiff(rand_covariates, covariates)
-          rand_formula_str <- if (length(rand_covariates) > 0) {
-            paste0("(1|", rand_covariates, ")", collapse = " + ")
-          } else {
-            NULL
-          }
+      # Build formula without duplicating current_group_var
+      if (has_group_interaction) {
+        fix_formula_str <- paste(c(covariates, interaction_terms_formatted), collapse = " + ")
+      } else {
+        fix_formula_str <- paste(c(current_group_var, covariates, interaction_terms_formatted), collapse = " + ")
+      }
 
-          prevalence_cutoff <- input$prevalence_filter_pct
-          if (is.null(prevalence_cutoff) || length(prevalence_cutoff) == 0 || is.na(prevalence_cutoff)) {
-            prevalence_cutoff <- 5
-          }
-          prevalence_cutoff <- max(0, min(20, as.numeric(prevalence_cutoff)))
-
-          taxa_before_filter <- phyloseq::ntaxa(ps_current)
-
-          otu_mat <- as.matrix(phyloseq::otu_table(ps_current))
-          if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
-            otu_mat <- t(otu_mat)
-          }
-
-          taxa_prevalence_pct <- rowMeans(otu_mat > 0) * 100
-          keep_taxa <- taxa_prevalence_pct > prevalence_cutoff
-          ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
-
-          taxa_after_filter <- phyloseq::ntaxa(ps_current)
-          taxa_counts(list(before = taxa_before_filter, after = taxa_after_filter))
-
-          validate(
-            need(
-              phyloseq::ntaxa(ps_current) > 0,
-              paste0(
-                "ERROR: No taxa remain after prevalence filtering (cutoff = ",
-                prevalence_cutoff,
-                "%). Lower the cutoff."
-              )
-            )
-          )
-
-          trend_control_arg <- NULL
-          if (isTRUE(use_trend_test)) {
-            # Build monotonic increasing trend constraints following ANCOM-BC2 vignette.
-            n_levels <- length(selected_levels)
-            n_contrasts <- n_levels - 1L
-            contrast_mat <- matrix(0, nrow = n_contrasts, ncol = n_contrasts)
-            contrast_mat[1, 1] <- 1
-            if (n_contrasts >= 2) {
-              for (i in 2:n_contrasts) {
-                contrast_mat[i, i - 1] <- -1
-                contrast_mat[i, i] <- 1
-              }
-            }
-            trend_control_arg <- list(
-              contrast = list(contrast_mat),
-              node = list(as.integer(n_contrasts)),
-              solver = "ECOS",
-              B = 100L
-            )
-          }
-
-          ancom_args <- list(
-            data = ps_current,
-            tax_level = tax_level_arg,
-            fix_formula = fix_formula_str,
-            rand_formula = rand_formula_str,
-            group = current_group_var,
-            struc_zero = TRUE,
-            neg_lb = TRUE,
-            global = use_multi_group_tests,
-            pairwise = use_multi_group_tests,
-            trend = use_trend_test,
-            alpha = 0.05,
-            n_cl = 4
-          )
-          if (!is.null(trend_control_arg)) {
-            ancom_args$trend_control <- trend_control_arg
-          }
-          set.seed(42L)
-          out <- do.call(ANCOMBC::ancombc2, ancom_args)
-
-          res <- out$res
-          res$feature_id <- as.character(res$taxon)
-
-          tax_table_current <- phyloseq::tax_table(ps_current)
-          if (!is.null(tax_table_current)) {
-            tax_df <- as.data.frame(tax_table_current)
-            tax_df$feature_id <- rownames(tax_df)
-            res <- dplyr::left_join(res, tax_df, by = "feature_id")
-          }
-
-          taxonomy_ranks <- c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species")
-          rank_default_unassigned <- c(
-            Kingdom = "k__Unassigned",
-            Phylum = "p__Unassigned",
-            Class = "c__Unassigned",
-            Order = "o__Unassigned",
-            Family = "f__Unassigned",
-            Genus = "g__Unassigned",
-            Species = "s__Unassigned",
-            Strain = "t__Unassigned"
-          )
-          for (rk in taxonomy_ranks) {
-            if (!rk %in% colnames(res)) {
-              res[[rk]] <- NA_character_
-            }
-          }
-
-          for (rk in taxonomy_ranks) {
-            vals <- as.character(res[[rk]])
-            vals <- gsub("_+$", "", vals)
-            vals[is.na(vals) | !nzchar(trimws(vals))] <- rank_default_unassigned[[rk]]
-            res[[rk]] <- vals
-          }
-
-          current_labels <- resolve_current_taxa_labels(res, input$tax_level)
-          res$feature_id <- current_labels
-
-          rownames(res) <- make.unique(as.character(res$feature_id))
-          list(
-            res = res,
-            trend = out$res_trend,
-            model_input = ps_current,
-            model_group = current_group_var,
-            reference = input$reference_level
-          )
-        })
-      }, error = function(e) {
-        showNotification(paste("ANCOM-BC2 Execution Failed:", e$message), type = "error", duration = NULL)
+      rand_covariates <- config$rand_covariates
+      if (is.null(rand_covariates) || length(rand_covariates) == 0) {
+        rand_covariates <- character(0)
+      }
+      rand_covariates <- rand_covariates[nzchar(rand_covariates)]
+      rand_covariates <- unique(setdiff(rand_covariates, current_group_var))
+      rand_covariates <- setdiff(rand_covariates, covariates)
+      rand_formula_str <- if (length(rand_covariates) > 0) {
+        paste0("(1|", rand_covariates, ")", collapse = " + ")
+      } else {
         NULL
-      })
+      }
+
+      prevalence_cutoff <- config$prevalence_filter_pct
+      if (is.null(prevalence_cutoff) || length(prevalence_cutoff) == 0 || is.na(prevalence_cutoff)) {
+        prevalence_cutoff <- 5
+      }
+      prevalence_cutoff <- max(0, min(20, as.numeric(prevalence_cutoff)))
+
+      taxa_before_filter <- phyloseq::ntaxa(ps_current)
+
+      otu_mat <- as.matrix(phyloseq::otu_table(ps_current))
+      if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
+        otu_mat <- t(otu_mat)
+      }
+
+      taxa_prevalence_pct <- rowMeans(otu_mat > 0) * 100
+      keep_taxa <- taxa_prevalence_pct > prevalence_cutoff
+      ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
+
+      taxa_after_filter <- phyloseq::ntaxa(ps_current)
 
       validate(
-        need(!is.null(result), "ANCOM-BC2 analysis failed. Check the error message above.")
+        need(
+          phyloseq::ntaxa(ps_current) > 0,
+          paste0(
+            "ERROR: No taxa remain after prevalence filtering (cutoff = ",
+            prevalence_cutoff,
+            "%). Lower the cutoff."
+          )
+        )
       )
 
-      last_run_settings(isolate(current_analysis_settings()))
-      result
+      trend_control_arg <- NULL
+      if (isTRUE(use_trend_test)) {
+        # Build monotonic increasing trend constraints following ANCOM-BC2 vignette.
+        n_levels <- length(selected_levels)
+        n_contrasts <- n_levels - 1L
+        contrast_mat <- matrix(0, nrow = n_contrasts, ncol = n_contrasts)
+        contrast_mat[1, 1] <- 1
+        if (n_contrasts >= 2) {
+          for (i in 2:n_contrasts) {
+            contrast_mat[i, i - 1] <- -1
+            contrast_mat[i, i] <- 1
+          }
+        }
+        trend_control_arg <- list(
+          contrast = list(contrast_mat),
+          node = list(as.integer(n_contrasts)),
+          solver = "ECOS",
+          B = 100L
+        )
+      }
+
+      ancom_args <- list(
+        data = ps_current,
+        tax_level = tax_level_arg,
+        fix_formula = fix_formula_str,
+        rand_formula = rand_formula_str,
+        group = current_group_var,
+        struc_zero = TRUE,
+        neg_lb = TRUE,
+        global = use_multi_group_tests,
+        pairwise = use_multi_group_tests,
+        trend = use_trend_test,
+        alpha = 0.05,
+        n_cl = 1
+      )
+      if (!is.null(trend_control_arg)) {
+        ancom_args$trend_control <- trend_control_arg
+      }
+      set.seed(42L)
+      out <- do.call(ANCOMBC::ancombc2, ancom_args)
+
+      res <- out$res
+      res$feature_id <- as.character(res$taxon)
+
+      tax_table_current <- phyloseq::tax_table(ps_current)
+      if (!is.null(tax_table_current)) {
+        tax_df <- as.data.frame(tax_table_current)
+        tax_df$feature_id <- rownames(tax_df)
+        res <- dplyr::left_join(res, tax_df, by = "feature_id")
+      }
+
+      taxonomy_ranks <- c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species")
+      rank_default_unassigned <- c(
+        Kingdom = "k__Unassigned",
+        Phylum = "p__Unassigned",
+        Class = "c__Unassigned",
+        Order = "o__Unassigned",
+        Family = "f__Unassigned",
+        Genus = "g__Unassigned",
+        Species = "s__Unassigned",
+        Strain = "t__Unassigned"
+      )
+      for (rk in taxonomy_ranks) {
+        if (!rk %in% colnames(res)) {
+          res[[rk]] <- NA_character_
+        }
+      }
+
+      for (rk in taxonomy_ranks) {
+        vals <- as.character(res[[rk]])
+        vals <- gsub("_+$", "", vals)
+        vals[is.na(vals) | !nzchar(trimws(vals))] <- rank_default_unassigned[[rk]]
+        res[[rk]] <- vals
+      }
+
+      current_labels <- resolve_current_taxa_labels(res, config$tax_level)
+      res$feature_id <- current_labels
+
+      rownames(res) <- make.unique(as.character(res$feature_id))
+      result <- list(
+        res = res,
+        trend = out$res_trend,
+        model_input = ps_current,
+        model_group = current_group_var,
+        reference = config$reference_level
+      )
+      list(result = result, settings = config, notices = notices,
+           counts = list(before = taxa_before_filter, after = taxa_after_filter))
+    }, helpers = list(
+      filter_model_input = filter_model_input,
+      apply_disambiguated_taxrank = apply_disambiguated_taxrank,
+      build_interaction_choices = build_interaction_choices,
+      resolve_current_taxa_labels = resolve_current_taxa_labels
+    ), trigger = function() if (ancom_run_nonce() > 0L) ancom_run_nonce(),
+       report_errors = TRUE)
+
+    register_queue_button(ancom_job, ancom_running, session, "toggle-ancom-run-btn",
+                          "run_ancom_btn", "Run ANCOM-BC2")
+    observe({
+      outcome <- queued_analysis_outcome(ancom_job)
+      if (!outcome$ok) {
+        showNotification(paste("ANCOM-BC2 execution failed:", outcome$message), type = "error", duration = NULL)
+        return(invisible(NULL))
+      }
+      run <- outcome$value
+      last_run_settings(run$settings)
+      taxa_counts(run$counts)
+      for (notice in run$notices) showNotification(notice, type = "warning", duration = 8)
+    })
+
+    ancom_res <- reactive({
+      run <- tryCatch(ancom_job(),
+        `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+      )
+      run$result
     })
 
     display_ancom_res <- reactive({
@@ -1429,7 +1422,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
           return(invisible(NULL))
         }
         if (isTRUE(ancom_running())) {
-          draw_wait_message("ANCOM-BC2 is running. Please wait...")
+          draw_wait_message("ANCOM-BC2 is queued or running.")
           return(invisible(NULL))
         }
         volcano_plot_reactive()
@@ -1454,7 +1447,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
           return(invisible(NULL))
         }
         if (isTRUE(ancom_running())) {
-          draw_wait_message("ANCOM-BC2 is running. Please wait...")
+          draw_wait_message("ANCOM-BC2 is queued or running.")
           return(invisible(NULL))
         }
         bar_plot_reactive()

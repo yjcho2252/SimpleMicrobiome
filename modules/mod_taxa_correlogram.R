@@ -137,10 +137,11 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
     analysis_inputs <- reactive({
       ps <- ps_obj()
       validate(need(!is.null(ps), "Load and preprocess data to view the correlogram."))
-      list(ps = ps, config = settings())
+      config <- settings()
+      list(ps = ps, config = config, groups = if (!is.null(config$group_level)) group_values())
     })
 
-    displayed_result <- automatic_analysis(active, analysis_inputs, function(request) {
+    displayed_result <- automatic_analysis("Taxa Correlogram", active, analysis_inputs, function(request) {
       ps <- request$ps
       config <- request$config
       ranked <- taxa_rank_counts(ps, config$rank)
@@ -148,7 +149,7 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
       totals <- unname(ranked$sample_totals[colnames(counts)])
       keep_samples <- is.finite(totals) & totals > 0
       if (!is.null(config$group_level)) {
-        values <- unname(group_values()[colnames(counts)])
+        values <- unname(request$groups[colnames(counts)])
         keep_samples <- keep_samples & values %in% config$group_level
       }
       validate(need(sum(keep_samples) >= 3L, "At least three samples with positive read counts are required in the selected sample set."))
