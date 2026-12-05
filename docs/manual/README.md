@@ -1,5 +1,10 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.1 Highlights
+
+- Check the **Analysis queue** heading to see whether your latest active job is waiting, next in line, or in progress. Expand it to see the status of all your active jobs and estimated start times when available.
+- Plot loading messages are clearer, and Taxa Comparison reuses statistical results when possible.
+
 ## v1.3.0 Highlights
 
 - Analyses use a shared background queue. Automatic analyses submit jobs when needed. For other analyses, click **Run**.

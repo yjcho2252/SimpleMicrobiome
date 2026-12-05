@@ -68,11 +68,6 @@ list.files(shared_path, pattern = "\\.R$", full.names = TRUE) %>% walk(source)
 list.files(mod_path, pattern = "^mod_.*\\.R$", full.names = TRUE) %>% walk(source)
 
 analysis_queue <- analysis_queue_service(app_root_dir)
-analysis_queue_tabs <- c("Taxa Bar Plot", "Taxa Bubble Plot", "Taxa Comparison",
-                        "Alpha Diversity", "Beta Diversity", "Constrained Ordination",
-                        "ANCOM-BC2", "MaAsLin2", "MaAsLin3", "Random Forest",
-                        "SparCC", "SPIEC-EASI",
-                        "Association Heatmap", "Taxa Correlogram", "mod_upset")
 
 ## App UI
 ui <- page_navbar(
@@ -84,7 +79,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.0", class = "navbar-app-version")
+      tags$span("v1.3.1", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -100,6 +95,7 @@ ui <- page_navbar(
     tags$link(rel = "icon", type = "image/png", sizes = "64x64", href = "260617_SimpleMicrobiome_icon_64.png"),
     tags$link(rel = "shortcut icon", type = "image/png", href = "260617_SimpleMicrobiome_icon_64.png"),
     tags$script(src = "plot-scroll-layout.js", defer = NA),
+    tags$script(src = "analysis-queue-display.js", defer = NA),
     tags$script(src = "plot-legend-readiness.js", defer = NA),
     tags$script(src = "profile-group-selectors.js", defer = NA),
     tags$style(HTML("
@@ -184,20 +180,44 @@ ui <- page_navbar(
         background: rgba(255, 255, 255, 0.94);
         color: #334155;
       }
-      .taxa-plot-stage:has(.plotly.html-widget-output:not(.shiny-output-error):not([data-taxa-ready])) > .taxa-plot-loading,
-      .taxa-plot-stage:has(.plotly.html-widget-output.recalculating:not(.shiny-output-error)) > .taxa-plot-loading,
-      .taxa-plot-stage:has(.shiny-plot-output:is(:empty, .recalculating):not(.shiny-output-error)) > .taxa-plot-loading,
-      .taxa-plot-stage:has(.taxa-plot-container.recalculating:not(.shiny-output-error)) > .taxa-plot-loading,
+      .taxa-plot-stage:has(.plotly.html-widget-output:not(.shiny-output-error, [data-taxa-ready], :has(.main-svg, .gl-container))) > .taxa-plot-loading,
+      .taxa-plot-stage:has(.shiny-plot-output:empty:not(.shiny-output-error)) > .taxa-plot-loading,
       .taxa-plot-stage:has(.taxa-plot-container:empty:not(.shiny-output-error)) > .taxa-plot-loading {
         display: flex;
       }
       .analysis-queue-panel {
-        height: 3.75rem;
-        overflow-y: auto;
-        scrollbar-gutter: stable;
+        position: sticky;
+        top: 0;
+        z-index: 1020;
+        background: var(--bs-body-bg);
+        border-bottom: 1px solid var(--bs-border-color);
       }
-      .analysis-queue-panel:has(> #analysis_queue_status:empty) {
-        display: none;
+      .analysis-queue-panel summary {
+        line-height: 1.5;
+        padding-block: 0.375rem;
+        cursor: pointer;
+      }
+      .analysis-queue-details {
+        position: absolute;
+        inset: 100% auto auto 0.75rem;
+        width: min(42rem, calc(100% - 1.5rem));
+        max-height: min(50vh, 22rem);
+        overflow: auto;
+        padding: 0.75rem 1rem;
+        background: var(--bs-body-bg);
+        border: 1px solid var(--bs-border-color);
+        border-radius: 0.375rem;
+        box-shadow: var(--bs-box-shadow-sm);
+      }
+      .analysis-run-queue-wait { display: none; }
+      :is(.shiny-plot-output, .html-widget-output, .taxa-plot-stage .shiny-html-output).shiny-output-error-analysis-queue-pending,
+      .analysis-run-results[data-queue-pending]:not(:has(.shiny-plot-output img, .html-widget-output :is(canvas, .main-svg), [data-taxa-ready], .shiny-output-error-analysis-queue-pending, .dataTables_wrapper tbody td:not(.dataTables_empty))) > .analysis-run-queue-wait {
+        display: grid;
+        place-content: center;
+        min-height: 12rem;
+        padding: 1rem;
+        text-align: center;
+        color: #334155;
       }
       @media (min-width: 768px) and (min-height: 480px) {
         .plot-scroll-layout > div {
@@ -207,7 +227,7 @@ ui <- page_navbar(
           scrollbar-gutter: stable;
         }
       }
-      .navbar { min-height: 40px; }
+      .navbar { min-height: 40px; z-index: 1030; }
       .navbar-brand { font-size: 15px; padding-top: 6px; padding-bottom: 6px; line-height: 1.1; }
       .navbar-app-version { color: #fff; font-size: 11px; white-space: nowrap; }
       .navbar .container-fluid { gap: 0.2rem; }
@@ -268,11 +288,12 @@ ui <- page_navbar(
         margin-bottom: 2px;
       }
     "))
-  ), conditionalPanel(
-    condition = paste0(jsonlite::toJSON(analysis_queue_tabs), ".includes(input.tab_panel_main)"),
+  ), tags$details(
     id = "analysis_queue_panel",
-    class = "container-fluid",
-    tags$div(class = "alert alert-info py-1 my-2 analysis-queue-panel", uiOutput("analysis_queue_status"))
+    class = "container-fluid analysis-queue-panel",
+    tags$summary("Analysis queue", tags$span(" \u00b7 ", `aria-hidden` = "true"),
+                 tags$span(role = "status", textOutput("analysis_queue_summary", inline = TRUE))),
+    uiOutput("analysis_queue_status", class = "analysis-queue-details")
   )),
   
   nav_panel(
@@ -350,10 +371,9 @@ server <- function(input, output, session) {
   active_tab <- reactive({ input$tab_panel_main })
   session$userData$active_plot_tab <- active_tab
   session$userData$analysis_queue <- analysis_queue_client(analysis_queue, session)
-  output$analysis_queue_status <- analysis_queue_panel(
-    session$userData$analysis_queue, reactive(active_tab() %in% analysis_queue_tabs)
-  )
-  # Poll even when the empty banner is hidden so it can reappear on the next job.
+  queue_panel <- analysis_queue_panel(session$userData$analysis_queue)
+  output$analysis_queue_summary <- queue_panel$summary
+  output$analysis_queue_status <- queue_panel$details
   outputOptions(output, "analysis_queue_status", suspendWhenHidden = FALSE)
   
   preprocessing_data <- mod_preprocessing_server("mod_preprocessing", ps_obj_initial, active_tab)
@@ -388,4 +408,19 @@ server <- function(input, output, session) {
   
 }
 
-shinyApp(ui, server)
+start_periodic_gc <- function() {
+  interval <- suppressWarnings(as.numeric(Sys.getenv("SIMPLEMICROBIOME_GC_INTERVAL_SECONDS", unset = "0")))
+  if (!is.finite(interval) || interval < 0) {
+    stop("SIMPLEMICROBIOME_GC_INTERVAL_SECONDS must be a non-negative number.", call. = FALSE)
+  }
+  if (interval == 0) return(invisible(NULL))
+
+  collect <- function() {
+    gc(full = TRUE)
+    cancel <<- later::later(collect, delay = interval)
+  }
+  cancel <- later::later(collect, delay = interval)
+  shiny::onStop(function() cancel(), session = NULL)
+}
+
+shinyApp(ui, server, onStart = start_periodic_gc)

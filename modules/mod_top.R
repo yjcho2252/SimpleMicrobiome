@@ -5,6 +5,7 @@ mod_top_ui <- function(id) {
 
   recent_count <- 5L
   version_history <- c(
+    "261205: v1.3.1 - Clarified analysis queue status and improved plot loading and Taxa Comparison responsiveness.",
     "261201: v1.3.0 - Added a shared background analysis queue with live job status and wait estimates.",
     "261129: v1.2.4 - Expanded Association Heatmap, added pairwise PERMDISP and marginal density plots, and improved differential-abundance summaries.",
     "261129: v1.2.3 - Added Pairwise PERMANOVA, improved taxa plot and heatmap performance, and updated method references.",

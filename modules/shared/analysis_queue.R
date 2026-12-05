@@ -406,6 +406,9 @@ register_queue_button <- function(result, running, session, message, id, label) 
   shiny::observeEvent(busy(), {
     pending <- busy()
     running(pending)
+    session$sendCustomMessage("analysis-queue-result-pending", list(
+      id = session$ns(paste0(id, "_queue_results")), pending = pending
+    ))
     session$sendCustomMessage(message, list(
       id = session$ns(id), disabled = pending, running = pending,
       label = if (pending) "Queued / Running..." else label
@@ -441,9 +444,46 @@ analysis_queue_start_bounds <- function(queued, running, worker_count, timings, 
   starts
 }
 
-analysis_queue_panel <- function(client, visible) {
-  shiny::renderUI({
-    shiny::req(visible())
+analysis_queue_summary <- function(own, active, worker_count) {
+  if (!nrow(own)) return("No analyses in progress or waiting to start")
+
+  job <- own[which.max(own$id), , drop = FALSE]
+  analysis <- sub(" / .*", "", job$label)
+  plot <- switch(analysis,
+    "Association Heatmap" = "heatmap",
+    "Taxa Bar Plot" = "bar plot",
+    "Taxa Bubble Plot" = "bubble plot",
+    "Taxa Correlogram" = "correlogram",
+    NULL
+  )
+
+  if (job$state == "running") {
+    result <- if (is.null(plot)) paste(analysis, "results") else plot
+    status <- sprintf("We\u2019re preparing your %s.", result)
+  } else {
+    name <- if (is.null(plot)) paste(analysis, "analysis") else plot
+    queued <- active[active$state == "queued", , drop = FALSE]
+    position <- match(job$id, queued$id)
+    available <- worker_count - sum(active$state == "running")
+    if (position <= max(1L, available)) {
+      status <- sprintf("Your %s is next in line.", name)
+    } else {
+      ahead <- position - 1L
+      status <- sprintf(ngettext(ahead,
+        "Your %s will start after %d other analysis starts.",
+        "Your %s will start after %d other analyses start."
+      ), name, ahead)
+    }
+  }
+
+  others <- nrow(own) - 1L
+  if (!others) return(status)
+  paste(status, sprintf(ngettext(others, "%d other active job", "%d other active jobs"), others),
+        sep = " \u00b7 ")
+}
+
+analysis_queue_panel <- function(client) {
+  state <- shiny::reactive({
     snapshot <- analysis_queue_try_db({
       current <- client$snapshot()
       if (nrow(current$active)) client$ensure_worker()
@@ -451,10 +491,19 @@ analysis_queue_panel <- function(client, visible) {
     })
     shiny::req(!is.null(snapshot), cancelOutput = TRUE)
     active <- snapshot$active
-    if (!nrow(active)) return(NULL)
+    own <- snapshot$own[snapshot$own$id %in% active$id, , drop = FALSE]
+    list(active = active, own = own)
+  })
+  list(summary = shiny::renderText({
+    current <- state()
+    analysis_queue_summary(current$own, current$active, client$worker_count)
+  }), details = shiny::renderUI({
+    current <- state()
+    active <- current$active
+    own <- current$own
+    if (!nrow(own)) return(shiny::tags$p(class = "mb-0", "No active analyses in this session."))
     queued <- active[active$state == "queued", , drop = FALSE]
     running <- active[active$state == "running", , drop = FALSE]
-    own <- snapshot$own[snapshot$own$id %in% active$id, , drop = FALSE]
 
     now <- as.numeric(Sys.time())
     elapsed <- function(s) {
@@ -490,11 +539,8 @@ analysis_queue_panel <- function(client, visible) {
       sprintf("%s \u00b7 Position %d \u00b7 Waiting %s%s", mine$label, position,
               elapsed(now - mine$submitted), eta)
     }
-    shiny::tagList(
-      shiny::tags$div(sprintf("Analysis queue \u00b7 %d/%d running \u00b7 %d waiting",
-                             nrow(running), worker_count, nrow(queued))),
-      if (nrow(own)) shiny::tags$ul(class = "mb-0", lapply(seq_len(nrow(own)), function(i) {
-        shiny::tags$li(describe(i))
-      })))
-  })
+    shiny::tags$ul(class = "mb-0", lapply(seq_len(nrow(own)), function(i) {
+      shiny::tags$li(describe(i))
+    }))
+  }))
 }

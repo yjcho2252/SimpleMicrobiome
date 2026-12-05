@@ -5,7 +5,11 @@ analysis_run_view <- function(ns, run_id, ...) {
       paste0("!(", started, ")"), ns = ns,
       shiny::tags$div(style = "max-width: 900px;", shiny::plotOutput(ns("run_prompt"), height = 700))
     ),
-    shiny::conditionalPanel(started, ..., ns = ns)
+    shiny::conditionalPanel(
+      started, ns = ns, id = ns(paste0(run_id, "_queue_results")), class = "analysis-run-results",
+      shiny::tags$div(class = "analysis-run-queue-wait", role = "status", "Analysis queued or running."),
+      ...
+    )
   )
 }
 
@@ -52,17 +56,21 @@ automatic_analysis <- function(label, active, inputs, compute, helpers = list())
 
 register_automatic_analysis_status <- function(output, active, result, initial_message,
                                                updating_message = "Updating analysis...") {
+  has_result <- shiny::reactiveVal(FALSE)
   state <- shiny::reactive({
     shiny::req(isTRUE(active()), cancelOutput = TRUE)
     tryCatch({
       result()
+      has_result(TRUE)
       list(ready = TRUE)
     }, `analysis-queue-pending` = function(e) {
-      list(ready = FALSE, detail = updating_message)
+      list(ready = shiny::isolate(has_result()), detail = updating_message)
     }, shiny.silent.error = function(e) {
+      has_result(FALSE)
       detail <- conditionMessage(e)
       list(ready = FALSE, detail = if (nzchar(detail)) detail else initial_message)
     }, error = function(e) {
+      has_result(FALSE)
       message("Automatic analysis failed: ", conditionMessage(e))
       list(ready = FALSE, detail = "The analysis could not be generated. Check the analysis settings.")
     })

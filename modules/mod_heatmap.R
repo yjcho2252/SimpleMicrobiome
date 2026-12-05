@@ -207,7 +207,8 @@ mod_heatmap_ui <- function(id) {
         background: rgba(255, 255, 255, 0.94);
         color: #334155;
       }
-      .heatmap-plot-stage[data-heatmap-loading=false] .heatmap-drawing-overlay {
+      .heatmap-plot-stage[data-heatmap-loading=false] .heatmap-drawing-overlay,
+      .heatmap-plot-stage:has(> .shiny-plot-output img[src]) .heatmap-drawing-overlay {
         display: none;
       }
     ")),

@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.3.0**. See the [release notes](docs/releases/2026-12-01-v1.3.0.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.3.1**. See the [release notes](docs/releases/2026-12-05-v1.3.1.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -59,10 +59,10 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.3.0 Highlights
+## v1.3.1 Highlights
 
-- All analysis menus share a background queue with live job status, queue positions, and wait estimates.
-- Beta Diversity adds BIOENV and a Global BEST permutation test. Association Heatmap adds a logarithmic color scale for relative abundance.
+- The Analysis Queue shows what is waiting or being prepared, even when you switch tabs.
+- Plot loading is clearer, and Taxa Comparison reuses statistical results when possible.
 
 ## How to Use
 
@@ -212,10 +212,16 @@ See the [Data Loading guide](docs/manual/data-loading.md) for example datasets a
 ### Analysis Queue
 
 The queue starts jobs in submission order and runs up to four at a time by
-default. The banner shows the total workload and your own job details.
+default. The heading shows your most recent active job. Expand **Analysis queue**
+to see details for all your active jobs.
 
 For self-hosted deployments, `SIMPLEMICROBIOME_QUEUE_WORKERS` sets the worker
 limit and `SIMPLEMICROBIOME_QUEUE_DIR` sets the queue's writable local storage.
+
+### Periodic Garbage Collection
+
+Set `SIMPLEMICROBIOME_GC_INTERVAL_SECONDS=300` to run full R garbage collection
+about every five minutes. The default of `0` disables the timer.
 
 ## Troubleshooting
 

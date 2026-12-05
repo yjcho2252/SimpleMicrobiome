@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-05] v1.3.1
+
+- Made the Analysis Queue visible across tabs and added plain-language status for your latest active job.
+- Improved plot loading and reduced repeated statistical calculations in Taxa Comparison.
+- Added optional periodic garbage collection for self-hosted deployments. See the [release notes](docs/releases/2026-12-05-v1.3.1.md).
+
 ## [2026-12-01] v1.3.0
 
 - Added a shared background queue for all analysis menus, with live job status, queue positions, and wait estimates. Up to four jobs can run at once by default.

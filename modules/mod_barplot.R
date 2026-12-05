@@ -26,8 +26,14 @@ mod_barplot_ui <- function(id) {
       .taxa-barplot-view { width: max-content; max-width: 100%; }
       .taxa-barplot-stage { display: flex; align-items: flex-start; gap: 12px; }
       .taxa-barplot-view:has(.taxa-plot-container:is(:empty, .shiny-output-error-taxa-plot-wait)),
-      .taxa-barplot-view:has(.plotly.html-widget-output:not(.shiny-output-error):not([data-taxa-ready])) {
+      .taxa-barplot-view:has(.plotly.html-widget-output:not(.shiny-output-error, [data-taxa-ready])) {
         width: min(var(--taxa-plot-loading-width), 100%);
+      }
+      .taxa-barplot-stage:not(:has(.shiny-output-error, [data-taxa-ready])) {
+        min-height: var(--taxa-plot-loading-height);
+      }
+      .taxa-barplot-stage:not(:has(.shiny-output-error, [data-taxa-ready])) > .taxa-plot-loading {
+        display: flex;
       }
       .taxa-barplot-stage > .taxa-plot-container { flex: 0 0 auto; }
       .taxa-barplot-stage:has(> .taxa-plot-container.shiny-output-error-taxa-plot-wait) {
@@ -1231,10 +1237,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     }
 
     output$barplot_out <- plotly::renderPlotly({
-      tryCatch(barplot_widget(),
-        shiny.silent.error = function(e) stop(e),
-        error = function(e) stop(shiny::safeError(e))
-      )
+      withCallingHandlers(barplot_widget(), error = function(e) {
+        # Let Shiny handle pending and validation conditions without rethrowing them.
+        if (!inherits(e, "shiny.silent.error")) stop(shiny::safeError(e))
+      })
     })
     
     output$download_barplot <- downloadHandler(

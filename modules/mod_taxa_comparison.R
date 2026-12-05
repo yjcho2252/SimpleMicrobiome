@@ -14,6 +14,13 @@ mod_taxa_comparison_ui <- function(id) {
       .well .checkbox label { font-size: 12px; }
       .well .form-control { font-size: 12px; }
       .well .btn { font-size: 11px; }
+      .taxa-comparison-stage:not(:has(.shiny-output-error, .shiny-plot-output img[src])) {
+        width: min(var(--taxa-plot-loading-width), 100%);
+        min-height: var(--taxa-plot-loading-height);
+      }
+      .taxa-comparison-stage:not(:has(.shiny-output-error, .shiny-plot-output img[src])) > .taxa-plot-loading {
+        display: flex;
+      }
     ")),
     plot_scroll_layout(
       sidebarPanel(
@@ -189,7 +196,7 @@ mod_taxa_comparison_ui <- function(id) {
         div(
           class = "taxa-comparison-result",
           div(
-            class = "taxa-plot-stage",
+            class = "taxa-plot-stage taxa-comparison-stage",
             uiOutput(ns("taxa_comparison_container"), class = "taxa-plot-container"),
             taxa_plot_loading("taxa comparison plot")
           ),
@@ -335,6 +342,11 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       current_tab <- tryCatch(active_tab(), error = function(e) NULL)
       identical(current_tab, "Taxa Comparison")
     })
+    # Keep processing queued prerequisites after the user leaves the tab.
+    opened <- reactiveVal(FALSE)
+    observeEvent(is_active_tab(), {
+      if (is_active_tab()) opened(TRUE)
+    })
     
     register_profile_group_selectors(
       input, output, session, meta_cols, "group_var", "secondary_group_var",
@@ -390,7 +402,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     }, ignoreInit = TRUE)
 
     taxa_abundance_matrix <- queued_analysis("Taxa Comparison / Abundance transformation", function() {
-      req_active_analysis(is_active_tab)
+      req(opened())
       list(ps = tax_level_ps_raw(), settings = list(tax_level = input$tax_level, abundance_mode = input$abundance_mode))
     }, function(request) {
       ps <- request$ps
@@ -418,7 +430,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         abundance <- sweep(logged, 2L, colMeans(logged, na.rm = TRUE), "-")
         values <- abundance
       }
-      metadata <- as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
+      metadata <- as(phyloseq::sample_data(ps), "data.frame")
       list(values = values, abundance = abundance, labels = unname(labels),
            metadata = metadata[colnames(values), , drop = FALSE])
     })
@@ -473,7 +485,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     taxa_stats <- queued_analysis("Taxa Comparison / Statistical tests", function() {
-      req_active_analysis(is_active_tab)
+      req(opened())
       list(data = taxa_abundance_matrix(), grouped = taxa_grouped_samples(),
         settings = list(
           trend_group_type = input$trend_group_type,
@@ -609,7 +621,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data))
     
     tax_level_ps_raw <- queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
-      req_active_analysis(is_active_tab)
+      req(opened())
       req(ps_obj(), input$tax_level)
       list(ps = ps_obj(), settings = list(tax_level = input$tax_level))
     }, function(request) {
@@ -632,7 +644,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
     
     tax_matrices <- queued_analysis("Taxa Comparison / Abundance tables", function() {
-      req_active_analysis(is_active_tab)
+      req(opened())
       list(ps = req(tax_level_ps_raw()), settings = list(tax_level = input$tax_level))
     }, function(request) {
       ps <- request$ps
@@ -684,7 +696,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     observeEvent(taxa_choice_summary(), {
-      req_active_analysis(is_active_tab)
       taxa_summary <- taxa_choice_summary()
       
       taxa_choices <- as.character(taxa_summary$Taxa)
@@ -729,14 +740,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     }, ignoreInit = FALSE)
     
     taxa_plot_data <- reactive({
-      req_active_analysis(is_active_tab)
+      req(opened(), cancelOutput = TRUE)
       req(input$group_var)
       selected_taxa <- if (is.null(input$taxa_selected) || length(input$taxa_selected) == 0) {
         character(0)
       } else {
         input$taxa_selected
       }
-      
+      if (!length(selected_taxa)) req(!is.null(last_taxa_choices()), cancelOutput = TRUE)
+
       validate(need(
         length(selected_taxa) > 0,
         if (isTRUE(input$show_p_lt_0_05_only) && identical(last_taxa_choices(), character(0))) {
@@ -783,12 +795,80 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       values < quartiles[1L] - 1.5 * spread | values > quartiles[2L] + 1.5 * spread
     }
 
-    pairwise_taxa_tests <- queued_calculation("Taxa Comparison / Pairwise tests", function(request) {
-      compute_pairwise_p <- function(sub_data, comp_levels) {
-        if (!all(comp_levels %in% unique(as.character(sub_data$Group)))) {
-          return(NA_real_)
-        }
+    taxa_panel_tests <- function(label, compute, can_run_inline) {
+      cache <- new.env(parent = emptyenv())
+      requested <- reactiveVal(NULL)
+      batch <- reactiveVal(NULL)
+      revision <- reactiveVal(0L)
+      failed <- character()
+      result <- queued_analysis(label, function() batch()$request, compute, trigger = batch)
 
+      uncached_keys <- function(keys) {
+        keys[!vapply(keys, exists, logical(1), envir = cache, inherits = FALSE)]
+      }
+      cache_results <- function(keys, values) {
+        for (i in seq_along(keys)) cache[[keys[[i]]]] <- values[[i]]
+      }
+
+      # Let a submitted batch finish so its results can be reused after selection changes.
+      observe({
+        req(is.null(batch()))
+        current <- req(requested())
+        missing <- current$keys %in% setdiff(uncached_keys(current$keys), failed)
+        if (!any(missing)) return()
+        batch(list(
+          keys = current$keys[missing],
+          request = c(list(data = current$data[missing]), current$settings)
+        ))
+      })
+
+      observe({
+        current <- req(batch())
+        outcome <- tryCatch(
+          queued_analysis_outcome(result),
+          `analysis-queue-pending` = function(e) NULL
+        )
+        if (is.null(outcome)) return()
+        selected_keys <- intersect(current$keys, isolate(requested())$keys)
+        if (isTRUE(outcome$ok)) {
+          cache_results(current$keys, outcome$value)
+          if (length(selected_keys)) revision(isolate(revision()) + 1L)
+        } else {
+          failed <<- union(failed, selected_keys)
+          if (length(selected_keys)) showNotification(outcome$message, type = "error")
+        }
+        batch(NULL)
+      })
+
+      function(data = list(), settings = list()) {
+        if (!length(data)) {
+          requested(NULL)
+          return(list())
+        }
+        keys <- vapply(data, function(panel) {
+          digest::digest(list(settings, panel), algo = "xxhash64")
+        }, character(1), USE.NAMES = FALSE)
+        panel_order <- order(keys)
+        panel_order <- panel_order[!duplicated(keys[panel_order])]
+        if (!identical(keys[panel_order], isolate(requested())$keys)) {
+          failed <<- character()
+          requested(list(keys = keys[panel_order], data = unname(data[panel_order]), settings = settings))
+        }
+        # Budget only uncached work and let the worker finish panels it already owns.
+        missing <- setdiff(uncached_keys(keys[panel_order]), c(failed, isolate(batch())$keys))
+        if (length(missing)) {
+          missing_data <- unname(data[match(missing, keys)])
+          if (can_run_inline(missing_data, settings)) {
+            cache_results(missing, compute(c(list(data = missing_data), settings)))
+          }
+        }
+        revision()
+        mget(keys, envir = cache, ifnotfound = list(NULL), inherits = FALSE)
+      }
+    }
+
+    pairwise_taxa_tests <- taxa_panel_tests("Taxa Comparison / Pairwise tests", function(request) {
+      compute_pairwise_p <- function(sub_data, comp_levels) {
         if (!request$paired) {
           d1 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[1]]
           d2 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[2]]
@@ -839,12 +919,18 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           }
         }, error = function(e) NA_real_)
       }
-      lapply(request$data, function(sub_data) {
-        vapply(request$comparisons, function(comparison) compute_pairwise_p(sub_data, comparison), numeric(1))
+      lapply(request$data, function(panel) {
+        vapply(panel$comparisons, function(comparison) compute_pairwise_p(panel$data, comparison), numeric(1))
       })
+    }, can_run_inline = function(data, settings) {
+      if (settings$paired) return(FALSE)
+      # Keep synchronous work within the small unpaired benchmark on the Shiny process.
+      comparisons <- sum(vapply(data, function(panel) length(panel$comparisons), integer(1)))
+      samples <- vapply(data, function(panel) nrow(panel$data), integer(1))
+      comparisons <= 72L && all(samples <= 200L)
     })
 
-    taxa_trend_tests <- queued_calculation("Taxa Comparison / Trend tests", function(request) {
+    taxa_trend_tests <- taxa_panel_tests("Taxa Comparison / Trend tests", function(request) {
       vapply(request$data, function(sub_data) {
         x <- sub_data$x
         y <- sub_data$y
@@ -858,12 +944,16 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           }
         }, error = function(e) NA_real_)
       }, numeric(1))
+    }, can_run_inline = function(data, settings) {
+      sum(vapply(data, function(panel) length(panel$x), integer(1))) <= 5000L
     })
 
     taxa_plot_reactive <- reactive({
-      req_active_analysis(is_active_tab)
-      req(taxa_plot_data())
-      df <- taxa_plot_data()
+      df <- tryCatch(taxa_plot_data(), shiny.silent.error = function(e) {
+        pairwise_taxa_tests()
+        taxa_trend_tests()
+        stop(e)
+      })
       secondary_col <- input$secondary_group_var
       is_secondary <- !is.null(secondary_col) && secondary_col != "none"
       enable_longitudinal <- isTRUE(input$enable_longitudinal)
@@ -1156,14 +1246,19 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           facet_split <- interaction(trend_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
           trend_facet_data <- split(trend_df, facet_split)
           trend_p_rows <- vector("list", length(trend_facet_data))
-          trend_p_vals <- taxa_trend_tests(list(
+          trend_results <- taxa_trend_tests(
             data = lapply(trend_facet_data, function(facet) list(x = facet$TrendX, y = facet[[y_plot_col]])),
-            method = trend_method
-          ))
-          trend_facet_keys <- names(trend_facet_data)
+            settings = list(method = trend_method)
+          )
+          # Adjust trend p-values only when the entire selected family is available.
+          trend_p_vals <- if (all(lengths(trend_results) > 0L)) {
+            unlist(trend_results, use.names = FALSE)
+          } else {
+            numeric()
+          }
           trend_idx <- 0L
 
-          for (facet_i in seq_along(trend_facet_data)) {
+          for (facet_i in seq_along(trend_p_vals)) {
             sub_data <- trend_facet_data[[facet_i]]
             if (!is.finite(trend_p_vals[[facet_i]])) next
             y_vals <- sub_data[[y_plot_col]]
@@ -1181,7 +1276,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             ann <- data.frame(
               x = x_min + 0.05 * x_span,
               y = y_max + 0.06 * y_span,
-              p_label = "",
+              facet_index = facet_i,
               stringsAsFactors = FALSE
             )
             for (fv in facet_vars) {
@@ -1207,9 +1302,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
                 trend_q_vals[pvals_ok] <- stats::p.adjust(trend_p_vals[pvals_ok], method = p_adjust_method)
               }
             }
-            q_map <- stats::setNames(trend_q_vals, trend_facet_keys)
-            label_keys <- as.character(interaction(trend_p_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE))
-            trend_q_for_label <- unname(q_map[label_keys])
+            trend_q_for_label <- trend_q_vals[trend_p_df$facet_index]
             trend_p_df$p_label <- paste0("q-value = ", formatC(trend_q_for_label, format = "g", digits = 3))
             p <- p + ggplot2::geom_text(
               data = trend_p_df,
@@ -1221,7 +1314,11 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
               color = "#111111"
             )
           }
+        } else {
+          taxa_trend_tests()
         }
+      } else {
+        taxa_trend_tests()
       }
 
       if (has_subject) {
@@ -1292,14 +1389,21 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         facet_split <- interaction(test_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
         facet_data <- split(test_df, facet_split)
         test_columns <- c("Group", "AbundancePlot", if (paired_mode) "LongitudinalSubject")
-        test_inputs <- lapply(facet_data, function(sub_data) {
-          columns <- sub_data[, test_columns, drop = FALSE]
-          rownames(columns) <- NULL
-          columns
+        panel_comparisons <- lapply(facet_data, function(sub_data) {
+          groups <- unique(as.character(sub_data$Group))
+          which(vapply(all_comps, function(pair) all(pair %in% groups), logical(1)))
         })
-        p_values <- pairwise_taxa_tests(list(
-          data = test_inputs, comparisons = all_comps, method = input$stat_method, paired = paired_mode
-        ))
+        testable <- which(lengths(panel_comparisons) > 0L)
+        test_inputs <- lapply(testable, function(i) {
+          columns <- as.data.frame(facet_data[[i]][, test_columns, drop = FALSE])
+          columns$Group <- as.character(columns$Group)
+          rownames(columns) <- NULL
+          list(data = columns, comparisons = all_comps[panel_comparisons[[i]]])
+        })
+        p_values <- vector("list", length(facet_data))
+        p_values[testable] <- pairwise_taxa_tests(
+          test_inputs, settings = list(method = input$stat_method, paired = paired_mode)
+        )
         annotation_rows <- vector("list", length(facet_data))
         row_idx <- 0L
 
@@ -1317,14 +1421,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           valid_idx <- which(is.finite(adj_p))
           if (sig_only) valid_idx <- valid_idx[adj_p[valid_idx] < 0.05]
           if (length(valid_idx) == 0) next
+          comparisons <- all_comps[panel_comparisons[[i]][valid_idx]]
 
           y_range <- range(sub_data[[y_plot_col]][!sub_data$.plot_outlier], finite = TRUE)
           if (!all(is.finite(y_range))) next
           if (diff(y_range) == 0 && !any(sub_data$.plot_outlier)) next
 
           ann_df <- data.frame(
-            group1 = vapply(all_comps[valid_idx], `[[`, character(1), 1),
-            group2 = vapply(all_comps[valid_idx], `[[`, character(1), 2),
+            group1 = vapply(comparisons, `[[`, character(1), 1),
+            group2 = vapply(comparisons, `[[`, character(1), 2),
             p.adj = adj_p[valid_idx],
             stringsAsFactors = FALSE
           )
@@ -1381,6 +1486,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
 
         # Do not add the overall test label (e.g., "t-test, p=...") to avoid duplicate p-value text.
+      } else {
+        pairwise_taxa_tests()
       }
 
       p
@@ -1396,9 +1503,14 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     output$taxa_comparison_plot <- renderPlot({
-      comparison_plot_ready(FALSE)
-      req(ps_obj())
-      plot <- taxa_plot_reactive()
+      plot <- withCallingHandlers(
+        tryCatch(taxa_plot_reactive(),
+          `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+        ),
+        error = function(e) {
+          if (!inherits(e, "shiny.output.cancel")) comparison_plot_ready(FALSE)
+        }
+      )
       comparison_plot_ready(TRUE)
       plot
     }, height = function() plot_dimensions()$height,
