@@ -10,7 +10,7 @@ profile_group_selectors <- function(ns, primary_id, primary_label, secondary_id,
   )
 }
 
-register_profile_group_selectors <- function(input, output, session, columns, primary_id, secondary_id,
+register_profile_group_selectors <- function(input, output, session, columns, primary_id, secondary_id, # nolint: object_length_linter.
                                              primary_extra = character(), secondary_none,
                                              exclude_sample_id = FALSE) {
   available_columns <- shiny::reactive({
@@ -27,7 +27,7 @@ register_profile_group_selectors <- function(input, output, session, columns, pr
     choices <- c(available, primary_extra)
     current <- input[[primary_id]]
     if (length(current) == 1L && current %in% choices &&
-        (initialized || nzchar(current))) return(current)
+          (initialized || nzchar(current))) return(current)
     if (length(defaults)) return(defaults[1L])
     head(choices, 1L)
   }

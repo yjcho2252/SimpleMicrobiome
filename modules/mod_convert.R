@@ -24,7 +24,7 @@ ui <- fluidPage(
       downloadButton("download_feat", "Download Feature Table TSV"),
       br(), br(),
       verbatimTextOutput("status")
-    ,
+      ,
       tags$script(HTML(
         "Shiny.addCustomMessageHandler('toggle-convert-btn', function(msg) {
            var btn = document.getElementById(msg.id);

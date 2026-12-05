@@ -145,45 +145,45 @@ mod_maaslin2_ui <- function(id) {
       ),
       mainPanel(
         h4("MaAsLin2"),
-        analysis_run_view(ns, "run_maaslin2_btn",
-        tags$div(
-          id = ns("maaslin2_tab_container"),
-          style = "max-width: 100%;",
-          tabsetPanel(
-            id = ns("maaslin2_active_tab"),
-            selected = "Summary Plot",
-            tabPanel("Summary Plot",
-                     numericInput(ns("association_q"), "q-value threshold", 0.05, min = 0, max = 1, step = 0.01),
-                     numericInput(ns("association_top"), "Maximum taxa", 20, min = 1, max = 50, step = 1),
-                     p("Click a cell to see its coefficient and q-value."),
-                     uiOutput(ns("association_heatmap_container")),
-                     textOutput(ns("association_detail"))),
-            tabPanel("Volcano plot",
-                     tags$div(
-                       style = "margin-top: 8px;",
-                       plotOutput(ns("maaslin2_plot"), height = "auto")
-                     )),
-            tabPanel("Bar plot",
-                     tags$div(
-                       style = "margin-top: 8px;",
-                       plotOutput(ns("maaslin2_barplot"), height = "auto")
-                     )),
-            tabPanel("Table",
-                     tags$div(
-                       style = "position: relative; z-index: 1; margin-bottom: 18px;",
-                       p("Select a result row to inspect the observed values."),
-                       DTOutput(ns("maaslin2_table"))
-                     ),
-                     uiOutput(ns("table_association_detail")))
+        analysis_run_view(ns, "run_maaslin2_btn", loading_label = "MaAsLin2 results",
+          tags$div(
+            id = ns("maaslin2_tab_container"),
+            style = "max-width: 100%;",
+            tabsetPanel(
+              id = ns("maaslin2_active_tab"),
+              selected = "Summary Plot",
+              tabPanel("Summary Plot",
+                       numericInput(ns("association_q"), "q-value threshold", 0.05, min = 0, max = 1, step = 0.01),
+                       numericInput(ns("association_top"), "Maximum taxa", 20, min = 1, max = 50, step = 1),
+                       p("Click a cell to see its coefficient and q-value."),
+                       uiOutput(ns("association_heatmap_container")),
+                       textOutput(ns("association_detail"))),
+              tabPanel("Volcano plot",
+                       tags$div(
+                         style = "margin-top: 8px;",
+                         uiOutput(ns("maaslin2_plot_ui"))
+                       )),
+              tabPanel("Bar plot",
+                       tags$div(
+                         style = "margin-top: 8px;",
+                         uiOutput(ns("maaslin2_barplot_ui"))
+                       )),
+              tabPanel("Table",
+                       tags$div(
+                         style = "position: relative; z-index: 1; margin-bottom: 18px;",
+                         p("Select a result row to inspect the observed values."),
+                         DTOutput(ns("maaslin2_table"))
+                       ),
+                       uiOutput(ns("table_association_detail")))
+            )
+          ),
+          plot_legend_output(ns, "maaslin2_legend_box", c("maaslin2_plot", "maaslin2_barplot", "association_heatmap", "maaslin2_table")),
+          div(
+            style = "clear: both; margin-top: 16px;",
+            uiOutput(ns("maaslin2_status_separator")),
+            h5(icon("circle-info"), "MaAsLin2 Status"),
+            uiOutput(ns("maaslin2_status_box"))
           )
-        ),
-        plot_legend_output(ns, "maaslin2_legend_box", c("maaslin2_plot", "maaslin2_barplot", "association_heatmap", "maaslin2_table")),
-        div(
-          style = "clear: both; margin-top: 16px;",
-          uiOutput(ns("maaslin2_status_separator")),
-          h5(icon("circle-info"), "MaAsLin2 Status"),
-          uiOutput(ns("maaslin2_status_box"))
-        )
         )
       )
     )
@@ -210,13 +210,6 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       updateSelectInput(session, "tax_level", choices = rank_choices, selected = selected_rank)
     }, ignoreInit = FALSE)
 
-    draw_wait_message <- function(message_text) {
-      old_par <- graphics::par(no.readonly = TRUE)
-      on.exit(graphics::par(old_par), add = TRUE)
-      graphics::par(mar = c(0, 0, 0, 0))
-      graphics::plot.new()
-      graphics::text(0.5, 0.5, message_text, cex = 0.85)
-    }
 
     observe({
       width_px <- suppressWarnings(as.integer(input$plot_width))
@@ -931,7 +924,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       expand_interaction_columns = expand_interaction_columns,
       resolve_current_taxa_labels = resolve_current_taxa_labels
     ), trigger = function() if (maaslin2_run_nonce() > 0L) maaslin2_run_nonce(),
-       report_errors = TRUE)
+    report_errors = TRUE)
 
     register_queue_button(maaslin2_job, maaslin2_running, session, "toggle-maaslin2-run-btn",
                           "run_maaslin2_btn", "Run MaAsLin2")
@@ -1006,7 +999,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       ggplot2::ggplot(cells, ggplot2::aes(x, y, fill = coef)) +
         ggplot2::geom_tile(colour = "white") +
         ggplot2::geom_text(data = marked, label = "*", colour = "black",
-                          size = 5 * font_size / 11, vjust = 0.8) +
+                           size = 5 * font_size / 11, vjust = 0.8) +
         differential_heatmap_fill("Model coefficient") +
         ggplot2::scale_x_continuous(breaks = seq_along(view$terms), labels = view$terms) +
         ggplot2::scale_y_continuous(breaks = seq_along(view$taxa), labels = view$taxa) +
@@ -1016,7 +1009,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
                       caption = "Gray indicates an unavailable estimate.") +
         ggplot2::theme_minimal(base_size = font_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(font_size, 11) +
+        plot_axis_label_theme(font_size, 11) +
         ggplot2::theme(panel.grid = ggplot2::element_blank(),
                        axis.text.x = ggplot2::element_text(angle = 45, hjust = 1),
                        legend.position = "right")
@@ -1033,9 +1026,12 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       size <- association_dimensions()
       div(
         style = "overflow-x: auto; margin-bottom: 12px;",
-        plotOutput(session$ns("association_heatmap"),
-                   width = paste0(size$width, "px"), height = paste0(size$height, "px"),
-                   click = session$ns("association_cell"))
+        with_plot_loading_message(
+          plotOutput(session$ns("association_heatmap"),
+                     width = paste0(size$width, "px"), height = paste0(size$height, "px"),
+                     click = session$ns("association_cell")),
+          "MaAsLin2 association heatmap"
+        )
       )
     })
 
@@ -1242,8 +1238,11 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
                   format(row$coef, digits = 4), format(row$qval, digits = 4))),
         p("The figure shows observed sample values. The coefficient and q-value come from the fitted model."),
         div(style = "overflow-x: auto;",
-            plotOutput(session$ns("table_association_plot"),
-                       width = paste0(size$width, "px"), height = paste0(size$height, "px")))
+            with_plot_loading_message(
+              plotOutput(session$ns("table_association_plot"),
+                         width = paste0(size$width, "px"), height = paste0(size$height, "px")),
+              "association detail plot"
+            ))
       )
     })
 
@@ -1268,12 +1267,12 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
                            y = if (identical(detail$method, "ZINB")) "Read count" else "Log-transformed relative abundance") +
         ggplot2::theme_minimal(base_size = input$base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(input$base_size, 11) +
+        plot_axis_label_theme(input$base_size, 11) +
         ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
                        panel.grid.major.x = ggplot2::element_blank(),
                        axis.title = ggplot2::element_text(face = "bold", colour = "#243746"))
     }, width = function() association_dimensions()$width,
-       height = function() association_dimensions()$height)
+    height = function() association_dimensions()$height)
 
     output$download_maaslin2_table <- downloadHandler(
       filename = function() {
@@ -1407,7 +1406,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       target_label <- if (length(target_levels) == 1) target_levels[1] else "selected comparison levels"
 
       y_col_name <- input$volcano_y_axis
-      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10]*"(FDR-adjusted p-value)") else expression("-log"[10]*"(p-value)")
+      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10] * "(FDR-adjusted p-value)") else expression("-log"[10] * "(p-value)")
       y_data <- res[[y_col_name]]
 
       plot_df <- res[!is.na(res$lfc) & !is.na(y_data) & y_data > 0, , drop = FALSE]
@@ -1455,16 +1454,16 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         scale_x_continuous(breaks = x_breaks) +
         labs(title = if (continuous) "MaAsLin2 volcano plot" else
                paste0(input$tax_level, "-Level MaAsLin2 Volcano plot (reference: ", input$reference_level, ")"),
-             x = if (continuous) paste("Coefficient per unit of", group_var_resolved()) else expression("log"[2]*"FC"),
+             x = if (continuous) paste("Coefficient per unit of", group_var_resolved()) else expression("log"[2] * "FC"),
              y = y_axis_label,
              color = "Direction",
              subtitle = if (continuous) paste("Continuous predictor:", group_var_resolved()) else
                paste0("Positive log2FC = increased in ", target_label, " (vs ", input$reference_level, ")")) +
         theme_minimal(base_size = input$base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(input$base_size, 11) +
+        plot_axis_label_theme(input$base_size, 11) +
+        plot_title_theme(input$base_size, subtitle = TRUE) +
         theme(
-          plot.title = element_text(size = 16, face = "bold"),
           plot.subtitle = element_text(size = 12),
           axis.title = element_text(size = 14)
         )
@@ -1551,13 +1550,13 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         labs(title = if (continuous) "Top MaAsLin2 associations by coefficient magnitude" else
                paste0("Top ", top_n, " ", input$tax_level, "-Level Differential Taxa by log2FC (reference: ", input$reference_level, ")"),
              x = input$tax_level,
-             y = if (continuous) paste("Coefficient per unit of", group_var_resolved()) else expression("log"[2]*"FC"),
+             y = if (continuous) paste("Coefficient per unit of", group_var_resolved()) else expression("log"[2] * "FC"),
              fill = "Direction") +
         theme_bw(base_size = input$base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(input$base_size, 11) +
+        plot_axis_label_theme(input$base_size, 11) +
+        plot_title_theme(input$base_size) +
         theme(
-          plot.title = element_text(size = input$base_size + 3, face = "bold"),
           plot.margin = ggplot2::margin(6, 90, 6, 90)
         )
 
@@ -1568,15 +1567,15 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       p
     })
 
+    output$maaslin2_plot_ui <- fixed_size_plot_ui("maaslin2_plot", 700, 400,
+                                                  plot_label = "MaAsLin2 volcano plot")
     output$maaslin2_plot <- renderPlot(
       {
         if (is.null(input$run_maaslin2_btn) || input$run_maaslin2_btn < 1) {
-          draw_wait_message("Click 'Run MaAsLin2' to start analysis.")
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run MaAsLin2' to start analysis.")
         }
         if (isTRUE(maaslin2_running())) {
-          draw_wait_message("MaAsLin2 is queued or running.")
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("MaAsLin2 volcano plot"), "loading")
         }
         volcano_plot_reactive()
       },
@@ -1594,15 +1593,15 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
     )
 
+    output$maaslin2_barplot_ui <- fixed_size_plot_ui("maaslin2_barplot", 700, 400,
+                                                     plot_label = "MaAsLin2 coefficient bar plot")
     output$maaslin2_barplot <- renderPlot(
       {
         if (is.null(input$run_maaslin2_btn) || input$run_maaslin2_btn < 1) {
-          draw_wait_message("Click 'Run MaAsLin2' to start analysis.")
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run MaAsLin2' to start analysis.")
         }
         if (isTRUE(maaslin2_running())) {
-          draw_wait_message("MaAsLin2 is queued or running.")
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("MaAsLin2 coefficient bar plot"), "loading")
         }
         bar_plot_reactive()
       },

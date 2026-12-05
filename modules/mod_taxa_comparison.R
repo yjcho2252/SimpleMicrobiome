@@ -3,6 +3,58 @@ taxa_comparison_plot_types <- c(
   "Bar plot" = "barplot", "Scatter plot" = "scatter"
 )
 
+compute_taxa_comparison_auto_dims <- function(n_x_positions, n_facet_rows) { # nolint: object_length_linter.
+  width <- min(max(300, 220 + n_x_positions * 20), 2200)
+  height <- min(max(360, 220 + n_facet_rows * 200), 1600)
+  list(width = width, height = height)
+}
+
+taxa_comparison_facet_layout <- function(options, n_panels) {
+  if (!options$manual_facet_layout) return(list(ncol = NULL, nrow = NULL))
+  facet_count <- function(value) {
+    if (length(value) == 1L && is.finite(value) && value >= 1) min(as.integer(value), n_panels) else NULL
+  }
+  ncol <- facet_count(options$facet_ncol)
+  nrow <- facet_count(options$facet_nrow)
+  if (!is.null(ncol) && !is.null(nrow) && ncol * nrow < n_panels) nrow <- ceiling(n_panels / ncol)
+  list(ncol = ncol, nrow = nrow)
+}
+
+taxa_plot_outliers <- function(values) {
+  if (length(values) < 5L) return(rep(FALSE, length(values)))
+  quartiles <- stats::quantile(values, c(0.25, 0.75), names = FALSE)
+  spread <- diff(quartiles)
+  if (spread == 0) return(rep(FALSE, length(values)))
+  values < quartiles[1L] - 1.5 * spread | values > quartiles[2L] + 1.5 * spread
+}
+
+taxa_comparison_bar_layer <- function(data, group_levels, use_pattern) {
+  if (use_pattern && requireNamespace("ggpattern", quietly = TRUE) &&
+        "geom_crossbar_pattern" %in% getNamespaceExports("ggpattern")) {
+    patterns <- setNames(rep(c("stripe", "stripe", "crosshatch", "none"), length.out = length(group_levels)), group_levels)
+    angles <- setNames(rep(c(45, -45, 0, 0), length.out = length(group_levels)), group_levels)
+    return(list(
+      ggpattern::geom_crossbar_pattern(
+        data = data,
+        mapping = ggplot2::aes(x = Group, y = mean_ab, ymin = pmin(scale_min, mean_ab), ymax = pmax(scale_min, mean_ab),
+                               fill = Group, pattern = Group, pattern_angle = Group),
+        inherit.aes = FALSE, alpha = 0.85, width = 0.7, color = "#333333", linewidth = 0.25,
+        middle.linewidth = 0, pattern_fill = "white", pattern_colour = "#222222", pattern_density = 0.01,
+        pattern_spacing = 0.03
+      ),
+      ggpattern::scale_pattern_manual(values = patterns, drop = FALSE),
+      ggpattern::scale_pattern_angle_manual(values = angles, drop = FALSE),
+      ggplot2::guides(pattern = "none", pattern_angle = "none")
+    ))
+  }
+  ggplot2::geom_crossbar(
+    data = data,
+    mapping = ggplot2::aes(x = Group, y = mean_ab, ymin = pmin(scale_min, mean_ab), ymax = pmax(scale_min, mean_ab),
+                           fill = Group),
+    inherit.aes = FALSE, alpha = 0.8, width = 0.7, color = "#333333", linewidth = 0.25, middle.linewidth = 0
+  )
+}
+
 ## UI
 mod_taxa_comparison_ui <- function(id) {
   ns <- NS(id)
@@ -14,6 +66,11 @@ mod_taxa_comparison_ui <- function(id) {
       .well .checkbox label { font-size: 12px; }
       .well .form-control { font-size: 12px; }
       .well .btn { font-size: 11px; }
+      /* Loading and wait messages follow the computed plot size (see register_plot_area_size()). */
+      .taxa-comparison-stage {
+        --taxa-plot-loading-width: var(--plot-area-width, 900px);
+        --taxa-plot-loading-height: var(--plot-area-height, 700px);
+      }
       .taxa-comparison-stage:not(:has(.shiny-output-error, .shiny-plot-output img[src])) {
         width: min(var(--taxa-plot-loading-width), 100%);
         min-height: var(--taxa-plot-loading-height);
@@ -154,8 +211,7 @@ mod_taxa_comparison_ui <- function(id) {
         numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
         numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
         selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                    choices = c("0° Horizontal" = "0", "45° Diagonal" = "45", "90° Vertical" = "90"),
-                    selected = "0"),
+                    choices = plot_x_label_angle_choices, selected = "auto"),
         selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
         checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
         checkboxInput(ns("exclude_plot_outliers"), "Exclude Outliers from Plot", value = FALSE),
@@ -196,7 +252,9 @@ mod_taxa_comparison_ui <- function(id) {
         div(
           class = "taxa-comparison-result",
           div(
+            id = ns("taxa_comparison_stage"),
             class = "taxa-plot-stage taxa-comparison-stage",
+            `data-plot-area` = NA,
             uiOutput(ns("taxa_comparison_container"), class = "taxa-plot-container"),
             taxa_plot_loading("taxa comparison plot")
           ),
@@ -214,8 +272,19 @@ mod_taxa_comparison_ui <- function(id) {
 }
 
 ## Server
-mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_order = function() NULL) {
+mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_order = function() NULL,
+                                       preview = NULL) {
   moduleServer(id, function(input, output, session) {
+    is_preview <- !is.null(preview)
+    if (is_preview) input <- preview$input
+    heatmap_aggregate_taxa <- preview$helpers$heatmap_aggregate_taxa
+    tax_level <- reactive(if (is_preview) preview$selection()$rank else input$tax_level)
+    primary_group <- reactive(if (is_preview) preview$selection()$primary_group else input$group_var)
+    secondary_group <- reactive({
+      if (is_preview) return(preview$selection()$secondary_group)
+      if (!identical(input$secondary_group_var, "none")) input$secondary_group_var
+    })
+
     resolve_meta_colname <- function(requested, available) {
       if (is.null(requested) || is.null(available) || length(available) == 0) {
         return(requested)
@@ -232,34 +301,12 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
 
     taxa_selected_memory <- reactiveVal(character(0))
 
-    compute_taxa_comparison_auto_dims <- function(n_facet_cols, n_bars_per_facet, n_facet_rows) {
-      width <- min(max(300, 220 + n_facet_cols * n_bars_per_facet * 20), 2200)
-      height <- min(max(360, 220 + n_facet_rows * 200), 1600)
-      list(width = width, height = height)
-    }
-
     get_manual_facet_layout <- function(is_secondary, n_taxa) {
-      if (isTRUE(is_secondary) || !isTRUE(input$manual_facet_layout)) {
-        return(list(ncol = NULL, nrow = NULL))
-      }
-      manual_ncol <- input$facet_ncol
-      manual_nrow <- input$facet_nrow
-      manual_ncol <- if (!is.null(manual_ncol) && is.finite(manual_ncol) && manual_ncol > 0) as.integer(manual_ncol) else NULL
-      manual_nrow <- if (!is.null(manual_nrow) && is.finite(manual_nrow) && manual_nrow > 0) as.integer(manual_nrow) else NULL
-      if (!is.null(manual_ncol)) {
-        manual_ncol <- min(manual_ncol, max(1L, as.integer(n_taxa)))
-      }
-      if (!is.null(manual_nrow)) {
-        manual_nrow <- min(manual_nrow, max(1L, as.integer(n_taxa)))
-      }
-      # Prevent facet_wrap errors when manual nrow/ncol capacity is smaller than panel count.
-      if (!is.null(manual_ncol) && !is.null(manual_nrow)) {
-        capacity <- as.integer(manual_ncol * manual_nrow)
-        if (capacity < as.integer(n_taxa)) {
-          manual_nrow <- as.integer(ceiling(as.integer(n_taxa) / max(1L, manual_ncol)))
-        }
-      }
-      list(ncol = manual_ncol, nrow = manual_nrow)
+      if (isTRUE(is_secondary) || !isTRUE(input$manual_facet_layout)) return(list(ncol = NULL, nrow = NULL))
+      taxa_comparison_facet_layout(
+        list(manual_facet_layout = TRUE, facet_ncol = input$facet_ncol, facet_nrow = input$facet_nrow),
+        max(1L, as.integer(n_taxa))
+      )
     }
 
     measure_facet_layout <- function(df, is_secondary, manual_ncol = NULL, manual_nrow = NULL) {
@@ -268,8 +315,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       if (isTRUE(is_secondary)) {
         return(list(
-          n_facet_cols = max(1L, as.integer(dplyr::n_distinct(df$Taxa))),
-          n_facet_rows = max(1L, as.integer(dplyr::n_distinct(df$PrimaryGroup)))
+          n_facet_cols = max(1L, as.integer(dplyr::n_distinct(df$PrimaryGroup))),
+          n_facet_rows = max(1L, as.integer(dplyr::n_distinct(df$Taxa)))
         ))
       }
 
@@ -348,12 +395,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       if (is_active_tab()) opened(TRUE)
     })
     
-    register_profile_group_selectors(
-      input, output, session, meta_cols, "group_var", "secondary_group_var",
-      secondary_none = c("(None)" = "none"), exclude_sample_id = TRUE
-    )
+    if (!is_preview) {
+      register_profile_group_selectors(
+        input, output, session, meta_cols, "group_var", "secondary_group_var",
+        secondary_none = c("(None)" = "none"), exclude_sample_id = TRUE
+      )
+    }
 
     observe({
+      if (is_preview) return()
       req(meta_cols(), input$group_var)
       resolved_primary <- resolve_meta_colname(input$group_var, meta_cols())
       resolved_secondary <- resolve_meta_colname(input$secondary_group_var, meta_cols())
@@ -387,6 +437,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     observeEvent(input$show_trend_line, {
+      if (is_preview) return()
       if (isTRUE(input$show_trend_line)) {
         if (isTruthy(input$plot_type) && input$plot_type %in% taxa_comparison_plot_types) {
           previous_plot_type(input$plot_type)
@@ -403,7 +454,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
 
     taxa_abundance_matrix <- queued_analysis("Taxa Comparison / Abundance transformation", function() {
       req(opened())
-      list(ps = tax_level_ps_raw(), settings = list(tax_level = input$tax_level, abundance_mode = input$abundance_mode))
+      list(ps = tax_level_ps_raw(), settings = list(tax_level = tax_level(), abundance_mode = input$abundance_mode,
+                                                    use_taxon_ids = is_preview))
     }, function(request) {
       ps <- request$ps
       otu <- phyloseq::otu_table(ps)
@@ -411,7 +463,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       if (!phyloseq::taxa_are_rows(otu)) abundance <- t(abundance)
 
       labels <- rownames(abundance)
-      if (!identical(request$settings$tax_level, "ASV")) {
+      if (!isTRUE(request$settings$use_taxon_ids) && !identical(request$settings$tax_level, "ASV")) {
         taxonomy <- as(phyloseq::tax_table(ps), "matrix")
         labels <- taxonomy[rownames(abundance), request$settings$tax_level]
         missing <- is.na(labels) | !nzchar(labels)
@@ -436,17 +488,18 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     taxa_grouped_samples <- reactive({
-      req(input$group_var)
+      primary_var <- req(primary_group())
+      secondary_var <- secondary_group()
       metadata <- taxa_abundance_matrix()$metadata
-      primary <- resolve_meta_colname(input$group_var, names(metadata))
-      secondary <- resolve_meta_colname(input$secondary_group_var, names(metadata))
+      primary <- resolve_meta_colname(primary_var, names(metadata))
+      secondary <- resolve_meta_colname(secondary_var, names(metadata))
       validate(need(length(primary) == 1L && primary %in% names(metadata),
-                    paste0("Primary grouping variable '", input$group_var, "' is not available.")))
+                    paste0("Primary grouping variable '", primary_var, "' is not available.")))
       metadata$PrimaryGroup <- as.factor(metadata[[primary]])
       keep <- !is.na(metadata$PrimaryGroup)
-      if (!is.null(secondary) && secondary != "none") {
+      if (!is.null(secondary)) {
         validate(need(secondary %in% names(metadata),
-                      paste0("Secondary grouping variable '", input$secondary_group_var, "' is not available.")))
+                      paste0("Secondary grouping variable '", secondary_var, "' is not available.")))
         metadata$SecondaryGroup <- as.factor(metadata[[secondary]])
         metadata$Group <- metadata$SecondaryGroup
         keep <- keep & !is.na(metadata$SecondaryGroup)
@@ -487,15 +540,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     taxa_stats <- queued_analysis("Taxa Comparison / Statistical tests", function() {
       req(opened())
       list(data = taxa_abundance_matrix(), grouped = taxa_grouped_samples(),
-        settings = list(
-          trend_group_type = input$trend_group_type,
-          trend_line_method = input$trend_line_method,
-          show_trend_line = input$show_trend_line,
-          subject_id_var = input$subject_id_var,
-          enable_longitudinal = input$enable_longitudinal,
-          stat_method = input$stat_method,
-          p_adjust_method = input$p_adjust_method
-        ))
+           settings = list(
+             trend_group_type = input$trend_group_type,
+             trend_line_method = input$trend_line_method,
+             show_trend_line = input$show_trend_line,
+             subject_id_var = input$subject_id_var,
+             enable_longitudinal = input$enable_longitudinal,
+             stat_method = input$stat_method,
+             p_adjust_method = input$p_adjust_method
+           ))
     }, function(request) {
       df <- build_taxa_long_data(request$data, request$grouped)
       trend_group_type <- request$settings$trend_group_type
@@ -618,15 +671,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       out_stats
     },
-      helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data))
+    helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data))
     
     tax_level_ps_raw <- queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
       req(opened())
-      req(ps_obj(), input$tax_level)
-      list(ps = ps_obj(), settings = list(tax_level = input$tax_level))
+      list(ps = req(ps_obj()), settings = list(tax_level = req(tax_level()), is_preview = is_preview))
     }, function(request) {
       ps <- request$ps
       tax_level <- request$settings$tax_level
+      if (request$settings$is_preview) return(heatmap_aggregate_taxa(ps, tax_level))
       
       if (tax_level != "ASV") {
         validate(
@@ -641,7 +694,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       ps
     },
-      helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
+    helpers = c(list(apply_disambiguated_taxrank = apply_disambiguated_taxrank), preview$helpers))
     
     tax_matrices <- queued_analysis("Taxa Comparison / Abundance tables", function() {
       req(opened())
@@ -685,6 +738,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     
     last_taxa_choices <- reactiveVal(NULL)
     taxa_choice_summary <- reactive({
+      req(!is_preview)
       if (isTRUE(input$show_p_lt_0_05_only)) {
         taxa_stats() %>%
           dplyr::filter(!is.na(q_value) & q_value < 0.05) %>%
@@ -719,7 +773,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       
       if (identical(taxa_choices, last_taxa_choices()) &&
-          identical(default_selected, as.character(current_selected))) {
+            identical(default_selected, as.character(current_selected))) {
         return()
       }
       updateSelectizeInput(
@@ -733,6 +787,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     observeEvent(input$taxa_selected, {
+      if (is_preview) return()
       selected_now <- input$taxa_selected
       if (!is.null(selected_now) && length(selected_now) > 0) {
         taxa_selected_memory(as.character(selected_now))
@@ -741,12 +796,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     
     taxa_plot_data <- reactive({
       req(opened(), cancelOutput = TRUE)
-      req(input$group_var)
-      selected_taxa <- if (is.null(input$taxa_selected) || length(input$taxa_selected) == 0) {
-        character(0)
-      } else {
-        input$taxa_selected
-      }
+      req(primary_group())
+      selected_taxa <- if (is_preview) preview$selection()$taxon else input$taxa_selected
       if (!length(selected_taxa)) req(!is.null(last_taxa_choices()), cancelOutput = TRUE)
 
       validate(need(
@@ -758,7 +809,14 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       ))
       
+      if (is_preview && isTRUE(input$show_p_lt_0_05_only)) {
+        stats <- taxa_stats()
+        significant <- stats$Taxa[!is.na(stats$q_value) & stats$q_value < 0.05]
+        validate(need(selected_taxa %in% significant, "The selected taxon does not meet the q-value < 0.05 filter."))
+      }
+
       df_sub <- build_taxa_long_data(taxa_abundance_matrix(), taxa_grouped_samples(), selected_taxa)
+      if (is_preview) validate(need(nrow(df_sub) > 0L, "No samples are available for the selected taxon and groups."))
       
       selected_order <- unique(as.character(selected_taxa))
       available_taxa <- unique(as.character(df_sub$Taxa))
@@ -771,29 +829,29 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       df_sub
     })
 
+    taxa_plot_layout <- reactive({
+      df <- tryCatch(taxa_plot_data(), shiny.silent.error = function(e) NULL)
+      if (is.null(df) || nrow(df) == 0L) return(NULL)
+      is_secondary <- !is.null(secondary_group())
+      n_taxa <- dplyr::n_distinct(df$Taxa)
+      manual_layout <- get_manual_facet_layout(is_secondary, n_taxa)
+      measured_layout <- measure_facet_layout(df, is_secondary, manual_layout$ncol, manual_layout$nrow)
+      n_x_positions <- if (is_secondary) {
+        dplyr::n_distinct(df$PrimaryGroup, df$Group)
+      } else {
+        measured_layout$n_facet_cols * dplyr::n_distinct(df$Group)
+      }
+      c(measured_layout, list(n_x_positions = n_x_positions))
+    })
+
     plot_dimensions <- reactive({
       if (identical(input$plot_size_mode, "manual")) {
         return(list(width = req(input$plot_width), height = req(input$plot_height)))
       }
-      df <- tryCatch(taxa_plot_data(), shiny.silent.error = function(e) NULL)
-      if (is.null(df) || nrow(df) == 0L) return(list(width = 400, height = 500))
-      n_bars_per_facet <- dplyr::n_distinct(df$Group)
-      is_secondary <- !is.null(input$secondary_group_var) && input$secondary_group_var != "none"
-      n_taxa <- dplyr::n_distinct(df$Taxa)
-      manual_layout <- get_manual_facet_layout(is_secondary, n_taxa)
-      measured_layout <- measure_facet_layout(df, is_secondary, manual_layout$ncol, manual_layout$nrow)
-      n_facet_cols <- measured_layout$n_facet_cols
-      n_facet_rows <- measured_layout$n_facet_rows
-      compute_taxa_comparison_auto_dims(n_facet_cols, n_bars_per_facet, n_facet_rows)
+      layout <- taxa_plot_layout()
+      if (is.null(layout)) return(list(width = 400, height = 500))
+      compute_taxa_comparison_auto_dims(layout$n_x_positions, layout$n_facet_rows)
     })
-    
-    taxa_plot_outliers <- function(values) {
-      if (length(values) < 5L) return(rep(FALSE, length(values)))
-      quartiles <- stats::quantile(values, c(0.25, 0.75), names = FALSE)
-      spread <- diff(quartiles)
-      if (spread == 0) return(rep(FALSE, length(values)))
-      values < quartiles[1L] - 1.5 * spread | values > quartiles[2L] + 1.5 * spread
-    }
 
     taxa_panel_tests <- function(label, compute, can_run_inline) {
       cache <- new.env(parent = emptyenv())
@@ -954,8 +1012,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         taxa_trend_tests()
         stop(e)
       })
-      secondary_col <- input$secondary_group_var
-      is_secondary <- !is.null(secondary_col) && secondary_col != "none"
+      primary_col <- primary_group()
+      secondary_col <- secondary_group()
+      is_secondary <- !is.null(secondary_col)
       enable_longitudinal <- isTRUE(input$enable_longitudinal)
       subject_col <- resolve_meta_colname(input$subject_id_var, names(df))
       has_subject <- enable_longitudinal && !is.null(subject_col) && nzchar(subject_col) && subject_col %in% names(df)
@@ -973,6 +1032,13 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       if (is.null(base_size) || !is.finite(base_size)) {
         base_size <- 14
       }
+      # Apply the preprocessing plot order before deriving group levels (default: alphabetical).
+      order_config <- plot_order()
+      df$PrimaryGroup <- plot_order_factor(df$PrimaryGroup, primary_col, order_config)
+      if (is_secondary) {
+        df$SecondaryGroup <- plot_order_factor(df$SecondaryGroup, secondary_col, order_config)
+      }
+      df$Group <- if (is_secondary) df$SecondaryGroup else df$PrimaryGroup
       group_levels <- levels(factor(df$Group))
       num_groups <- length(group_levels)
       plot_type <- current_plot_type()
@@ -980,16 +1046,10 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       if (length(dot_size) != 1L || !is.finite(dot_size) || dot_size < 0.5 || dot_size > 10) {
         dot_size <- 4
       }
-      plot_title <- paste0(input$tax_level, "-Level Taxa Comparison")
-      use_pattern_requested <- isTRUE(input$use_ggpattern)
-      use_pattern <- plot_type == "barplot" && use_pattern_requested && requireNamespace("ggpattern", quietly = TRUE)
+      plot_title <- paste0(tax_level(), "-Level Taxa Comparison")
       n_groups <- max(1, length(group_levels))
       fill_values <- group_plot_colors(n_groups, input$color_palette)
       names(fill_values) <- group_levels
-      pattern_values <- rep(c("stripe", "stripe", "crosshatch", "none"), length.out = n_groups)
-      names(pattern_values) <- group_levels
-      pattern_angle_values <- rep(c(45, -45, 0, 0), length.out = n_groups)
-      names(pattern_angle_values) <- group_levels
       y_plot_col <- "AbundancePlot"
       y_labels_fn <- scales::label_number(accuracy = 0.1, trim = TRUE)
       use_continuous_x <- identical(plot_type, "scatter") &&
@@ -1000,15 +1060,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       if (isTRUE(use_continuous_x) && sum(is.finite(df$GroupContinuous)) < 3) {
         use_continuous_x <- FALSE
-      }
-      order_config <- plot_order()
-      df$PrimaryGroup <- plot_order_factor(df$PrimaryGroup, input$group_var, order_config)
-      if (is_secondary) {
-        df$SecondaryGroup <- plot_order_factor(df$SecondaryGroup, secondary_col, order_config)
-      }
-      # Categorical regression uses the original group positions as numeric inputs.
-      if (!isTRUE(input$show_trend_line)) {
-        df$Group <- if (is_secondary) df$SecondaryGroup else df$PrimaryGroup
       }
       if (has_subject) {
         df$LongitudinalSubject <- as.character(df[[subject_col]])
@@ -1034,19 +1085,22 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       test_df <- df
       df <- df[!df$.plot_outlier, , drop = FALSE]
       x_var <- if (isTRUE(use_continuous_x)) "GroupContinuous" else "Group"
+      # geom_blank() trains every displayed group first, so layers that drop groups
+      # (e.g. single-sample violins) cannot push those groups to the end of a free x-axis.
       p <- ggplot2::ggplot(df, ggplot2::aes(x = .data[[x_var]], y = .data[[y_plot_col]], fill = Group)) +
+        ggplot2::geom_blank() +
         ggplot2::scale_y_continuous(
           labels = y_labels_fn,
           expand = ggplot2::expansion(mult = c(0, 0.08))
         ) +
         ggplot2::theme_bw(base_size = base_size) +
-          plot_axis_label_theme(base_size, 14) +
+        plot_axis_label_theme(base_size, 14) +
+        plot_title_theme(base_size) +
         ggplot2::labs(title = plot_title,
-                      x = if (is_secondary) secondary_col else input$group_var, y = y_label,
+                      x = if (is_secondary) secondary_col else primary_col, y = y_label,
                       caption = if (!is.null(exclusion_note)) paste(exclusion_note, "Tests use all samples.", sep = "\n")) +
         ggplot2::scale_fill_manual(values = fill_values, drop = FALSE) +
         ggplot2::theme(
-          plot.title = ggplot2::element_text(size = base_size + 3, face = "bold"),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5),
@@ -1055,16 +1109,34 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           strip.text = ggplot2::element_text(face = "bold"),
           plot.margin = ggplot2::margin(t = 8, r = 8, b = 8, l = 8)
         )
-      if (!use_continuous_x && isTRUE(input$x_label_angle %in% c("45", "90"))) {
-        p <- p + ggplot2::guides(x = ggplot2::guide_axis(angle = as.numeric(input$x_label_angle)))
+      angle <- 0
+      if (!plot_x_label_angle_is_auto(input$x_label_angle)) {
+        angle <- as.numeric(input$x_label_angle)
+      } else if (num_groups > 0L) {
+        layout <- taxa_plot_layout()
+        labels <- group_levels
+        n_positions <- layout$n_x_positions
+        if (use_continuous_x) {
+          axis_values <- if (is_secondary) split(df$GroupContinuous, df$PrimaryGroup, drop = TRUE) else list(df$GroupContinuous)
+          axis_breaks <- lapply(axis_values, function(values) {
+            values <- values[is.finite(values)]
+            if (!length(values)) return(numeric())
+            scales::breaks_extended(n = 5)(range(values))
+          })
+          labels <- as.character(unlist(axis_breaks))
+          n_positions <- layout$n_facet_cols * max(0L, lengths(axis_breaks))
+        }
+        angle <- plot_x_label_angle("auto", labels,
+                                    plot_dimensions()$width - 80 - 8 * (layout$n_facet_cols - 1L), n_positions,
+                                    plot_axis_label_size(base_size, 14), dpi = 72)
       }
+      if (angle != 0) p <- p + ggplot2::guides(x = ggplot2::guide_axis(angle = angle))
 
       if (plot_type == "barplot") {
         facet_group_cols <- c("Taxa")
         if (is_secondary) {
           facet_group_cols <- c(facet_group_cols, "PrimaryGroup")
         }
-        scale_group_cols <- facet_group_cols
         summary_group_cols <- c(facet_group_cols, "Group")
         summary_df <- df %>%
           dplyr::group_by(dplyr::across(dplyr::all_of(summary_group_cols))) %>%
@@ -1073,8 +1145,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             se_ab = stats::sd(.data[[y_plot_col]], na.rm = TRUE) / sqrt(dplyr::n()),
             .groups = "drop"
           )
+        # Each taxon row shares a y-axis and a bar baseline across primary groups.
         scale_baseline_df <- df %>%
-          dplyr::group_by(dplyr::across(dplyr::all_of(scale_group_cols))) %>%
+          dplyr::group_by(Taxa) %>%
           dplyr::summarise(
             scale_min = {
               vals <- .data[[y_plot_col]]
@@ -1083,61 +1156,14 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             },
             .groups = "drop"
           )
-        summary_df <- dplyr::left_join(summary_df, scale_baseline_df, by = scale_group_cols)
+        summary_df <- dplyr::left_join(summary_df, scale_baseline_df, by = "Taxa")
         summary_df$mean_ab[!is.finite(summary_df$mean_ab)] <- NA_real_
         summary_df$se_ab[!is.finite(summary_df$se_ab)] <- 0
         summary_df$scale_min[!is.finite(summary_df$scale_min)] <- 0
         summary_df <- summary_df[is.finite(summary_df$mean_ab), , drop = FALSE]
         if (nrow(summary_df) > 0) {
-          use_pattern_crossbar <- use_pattern &&
-            "geom_crossbar_pattern" %in% getNamespaceExports("ggpattern")
-          if (isTRUE(use_pattern_crossbar)) {
-            p <- p +
-              ggpattern::geom_crossbar_pattern(
-                data = summary_df,
-                mapping = ggplot2::aes(
-                  x = Group,
-                  y = mean_ab,
-                  ymin = scale_min,
-                  ymax = mean_ab,
-                  fill = Group,
-                  pattern = Group,
-                  pattern_angle = Group
-                ),
-                inherit.aes = FALSE,
-                alpha = 0.85,
-                width = 0.7,
-                color = "#333333",
-                linewidth = 0.25,
-                fatten = 0,
-                pattern_fill = "white",
-                pattern_colour = "#222222",
-                pattern_density = 0.01,
-                pattern_spacing = 0.03
-              ) +
-              ggpattern::scale_pattern_manual(values = pattern_values, drop = FALSE) +
-              ggpattern::scale_pattern_angle_manual(values = pattern_angle_values, drop = FALSE) +
-              ggplot2::guides(pattern = "none", pattern_angle = "none")
-          } else {
-            p <- p +
-              ggplot2::geom_crossbar(
-                data = summary_df,
-                mapping = ggplot2::aes(
-                  x = Group,
-                  y = mean_ab,
-                  ymin = scale_min,
-                  ymax = mean_ab,
-                  fill = Group
-                ),
-                inherit.aes = FALSE,
-                alpha = 0.8,
-                width = 0.7,
-                color = "#333333",
-                linewidth = 0.25,
-                fatten = 0
-              )
-          }
           p <- p +
+            taxa_comparison_bar_layer(summary_df, group_levels, isTRUE(input$use_ggpattern)) +
             ggplot2::geom_errorbar(
               data = summary_df,
               mapping = ggplot2::aes(
@@ -1180,12 +1206,11 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       }
 
-      if (is_secondary && !use_continuous_x) {
-        p <- p + ggplot2::facet_wrap(
-          ggplot2::vars(PrimaryGroup, Taxa), scales = "free", ncol = dplyr::n_distinct(df$Taxa)
+      if (is_secondary) {
+        p <- p + ggplot2::facet_grid(
+          rows = ggplot2::vars(Taxa), cols = ggplot2::vars(PrimaryGroup), scales = "free",
+          space = if (use_continuous_x) "fixed" else "free_x"
         )
-      } else if (is_secondary) {
-        p <- p + ggplot2::facet_grid(PrimaryGroup + SecondaryGroup ~ Taxa, scales = "free_y")
       } else {
         n_taxa <- dplyr::n_distinct(df$Taxa)
         manual_layout <- get_manual_facet_layout(is_secondary = FALSE, n_taxa = n_taxa)
@@ -1211,20 +1236,24 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           trend_df$TrendX <- trend_df$GroupContinuous
         } else if (identical(trend_group_type, "continuous")) {
           trend_df$TrendX <- suppressWarnings(as.numeric(as.character(trend_df$Group)))
-        } else if (identical(trend_group_type, "categorical")) {
-          trend_df$TrendX <- as.numeric(factor(trend_df$Group, levels = group_levels))
         } else {
+          # Keep the original group coding for the categorical trend test.
           trend_df$TrendX <- as.numeric(factor(trend_df$Group, levels = group_levels))
         }
         trend_df <- trend_df[is.finite(trend_df$TrendX) & is.finite(trend_df[[y_plot_col]]), , drop = FALSE]
-        trend_df$PlotX <- trend_df$TrendX
         if (is_secondary && !use_continuous_x) {
-          trend_df <- trend_df %>%
-            dplyr::group_by(PrimaryGroup, Taxa) %>%
-            dplyr::mutate(PlotX = match(
-              as.character(Group), intersect(group_levels, as.character(Group[!.plot_outlier]))
-            )) %>%
+          # All taxa in a primary-group column use the same displayed x positions.
+          x_positions <- df %>%
+            dplyr::distinct(PrimaryGroup, Group) %>%
+            dplyr::arrange(Group) %>%
+            dplyr::group_by(PrimaryGroup) %>%
+            dplyr::mutate(PlotX = dplyr::row_number()) %>%
             dplyr::ungroup()
+          trend_df <- dplyr::left_join(trend_df, x_positions, by = c("PrimaryGroup", "Group"))
+        } else if (use_continuous_x) {
+          trend_df$PlotX <- trend_df$TrendX
+        } else {
+          trend_df$PlotX <- match(as.character(trend_df$Group), levels(droplevels(df$Group)))
         }
         if (nrow(trend_df) >= 3) {
           trend_method <- input$trend_line_method
@@ -1233,7 +1262,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           }
           smooth_method <- if (identical(trend_method, "spearman")) "loess" else "lm"
           p <- p + ggplot2::geom_smooth(
-            data = trend_df[!trend_df$.plot_outlier, , drop = FALSE],
+            data = trend_df[!trend_df$.plot_outlier & is.finite(trend_df$PlotX), , drop = FALSE],
             mapping = ggplot2::aes(x = PlotX, y = .data[[y_plot_col]], group = 1),
             inherit.aes = FALSE,
             method = smooth_method,
@@ -1264,7 +1293,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             y_vals <- sub_data[[y_plot_col]]
             ok <- is.finite(sub_data$TrendX) & is.finite(y_vals)
 
-            displayed <- ok & !sub_data$.plot_outlier
+            displayed <- ok & !sub_data$.plot_outlier & is.finite(sub_data$PlotX)
             x_min <- suppressWarnings(min(sub_data$PlotX[displayed], na.rm = TRUE))
             x_max <- suppressWarnings(max(sub_data$PlotX[displayed], na.rm = TRUE))
             y_min <- suppressWarnings(min(y_vals[displayed], na.rm = TRUE))
@@ -1505,7 +1534,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     output$taxa_comparison_plot <- renderPlot({
       plot <- withCallingHandlers(
         tryCatch(taxa_plot_reactive(),
-          `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+          `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = !is_preview)
         ),
         error = function(e) {
           if (!inherits(e, "shiny.output.cancel")) comparison_plot_ready(FALSE)
@@ -1514,7 +1543,16 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       comparison_plot_ready(TRUE)
       plot
     }, height = function() plot_dimensions()$height,
-       width = function() plot_dimensions()$width)
+    width = function() plot_dimensions()$width)
+    if (!is_preview) {
+      # Until the auto layout is known, keep the last size instead of the 400x500 placeholder.
+      register_plot_area_size("taxa_comparison_stage", function() {
+        if (!identical(input$plot_size_mode, "manual") && is.null(taxa_plot_layout())) return(NULL)
+        plot_dimensions()
+      }, active = is_active_tab)
+    }
+
+    if (is_preview) return(invisible(NULL))
 
     output$comparison_status <- renderText({
       req(taxa_plot_data(), input$group_var, input$stat_method)
@@ -1605,7 +1643,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
     
     output$download_taxa_plot <- downloadHandler(
-      filename = function() { paste0("taxa_plot_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".png") },
+      filename = function() paste0("taxa_plot_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".png"),
       content = function(file) {
         dimensions <- plot_dimensions()
         ggplot2::ggsave(file, plot = taxa_plot_reactive(), device = "png",
@@ -1615,7 +1653,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     )
     
     output$download_taxa_data <- downloadHandler(
-      filename = function() { paste0("taxa_data_", Sys.Date(), ".tsv") },
+      filename = function() paste0("taxa_data_", Sys.Date(), ".tsv"),
       content = function(file) {
         plot_df <- taxa_plot_data()
         secondary_col <- input$secondary_group_var
@@ -1633,7 +1671,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           output_names <- c("SampleID", input$group_var, secondary_col, "Taxa", abundance_col)
 
           if (isTRUE(input$enable_longitudinal) && !is.null(input$subject_id_var) &&
-              nzchar(input$subject_id_var)) {
+                nzchar(input$subject_id_var)) {
             subject_col <- resolve_meta_colname(input$subject_id_var, names(plot_df))
             if (!is.null(subject_col) && nzchar(subject_col) && subject_col %in% names(plot_df)) {
               selected_cols <- c(selected_cols, subject_col)
@@ -1716,8 +1754,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         "centered log-ratio transformed abundance"
       }
       longitudinal_sentence <- if (isTRUE(input$enable_longitudinal) &&
-        !is.null(input$subject_id_var) &&
-        nzchar(input$subject_id_var)) {
+                                     !is.null(input$subject_id_var) &&
+                                     nzchar(input$subject_id_var)) {
         paste0(
           " Within-subject pairing is applied using ",
           input$subject_id_var,
@@ -1760,7 +1798,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
               } else {
                 " When shown, brackets label pairwise p-values, adjusted when a correction applies."
               }
-            } else "",
+            } else {
+              ""
+            },
             longitudinal_sentence,
             regression_sentence
           )
@@ -1768,5 +1808,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       )
     }
 
+    input
   })
 }

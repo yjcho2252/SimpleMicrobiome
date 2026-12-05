@@ -1,8 +1,75 @@
+plot_status_ui <- function(message, state = "waiting", class = NULL, note = NULL) {
+  shiny::tags$div(
+    class = paste(c("plot-status", class), collapse = " "),
+    role = if (state == "error") "alert" else "status",
+    `data-plot-status` = state,
+    shiny::tags$div(
+      class = "plot-status-message",
+      if (state == "loading") shiny::tags$span(class = "spinner-border spinner-border-sm", `aria-hidden` = "true"),
+      shiny::tags$div(shiny::tags$span(class = "plot-status-text", message),
+                      if (length(note)) shiny::tags$div(class = "plot-status-note", note))
+    )
+  )
+}
+
+plot_status_stop <- function(message, state = "waiting") {
+  shiny::validate(shiny::need(FALSE, message), errorClass = paste0("plot-status-", state))
+}
+
+# The one wording used while an analysis is queued, running or being drawn.
+plot_loading_message <- function(label = "results") {
+  sprintf("Preparing the %s. Please wait...", label)
+}
+
+# Names the plot in the queue wait message (www/analysis-queue-display.js reads the attribute).
+with_plot_loading_message <- function(tag, label) {
+  htmltools::tagAppendAttributes(tag, `data-loading-message` = plot_loading_message(label))
+}
+
+# Renders plotOutput(id) at the size of the module's width/height inputs (use with uiOutput),
+# so wait and error messages are centered in the plot area, as in Beta Diversity.
+fixed_size_plot_ui <- function(id, default_width, default_height,
+                               width_input = "plot_width", height_input = "plot_height", ...,
+                               plot_label = NULL,
+                               session = shiny::getDefaultReactiveDomain()) {
+  px <- function(value, default) {
+    value <- suppressWarnings(as.numeric(value))
+    if (length(value) == 1L && is.finite(value) && value > 0) round(value) else default
+  }
+  shiny::renderUI({
+    plot <- shiny::plotOutput(
+      session$ns(id),
+      width = paste0(px(session$input[[width_input]], default_width), "px"),
+      height = paste0(px(session$input[[height_input]], default_height), "px"),
+      ...
+    )
+    if (is.null(plot_label)) plot else with_plot_loading_message(plot, plot_label)
+  })
+}
+
+# For plots whose size is computed on the server: sends the size to the element with this id
+# (a plot output or a wrapper marked with data-plot-area) so its status messages match the plot.
+register_plot_area_size <- function(id, size, active = function() TRUE,
+                                    session = shiny::getDefaultReactiveDomain()) {
+  px <- function(value) {
+    value <- suppressWarnings(as.numeric(value))
+    if (length(value) == 1L && is.finite(value) && value > 0) round(value) else NULL
+  }
+  shiny::observe({
+    shiny::req(isTRUE(active()))
+    dims <- tryCatch(size(), error = function(e) NULL)
+    shiny::req(!is.null(dims))
+    session$sendCustomMessage("plot-area-size", list(
+      id = session$ns(id), width = px(dims$width), height = px(dims$height)
+    ))
+  })
+}
+
 plot_data_wait_view <- function(ns, ...) {
   shiny::tagList(
     shiny::conditionalPanel(
       "output.plot_data_ready !== 'ready'", ns = ns,
-      shiny::div(class = "taxa-plot-stage", shiny::uiOutput(ns("plot_data_wait")))
+      shiny::uiOutput(ns("plot_data_wait"), class = "plot-status-full")
     ),
     shiny::conditionalPanel("output.plot_data_ready === 'ready'", ..., ns = ns)
   )
@@ -15,16 +82,15 @@ register_plot_data_wait <- function(output, ps_obj, plot_label) {
   })
   shiny::outputOptions(output, "plot_data_ready", suspendWhenHidden = FALSE)
   output$plot_data_wait <- shiny::renderUI({
-    validate_taxa_plot_data(ps_obj(), plot_label)
-    NULL
+    tryCatch({
+      validate_taxa_plot_data(ps_obj(), plot_label)
+      NULL
+    }, shiny.silent.error = function(e) plot_status_ui(conditionMessage(e)))
   })
 }
 
 taxa_plot_loading <- function(plot_label) {
-  shiny::div(
-    class = "taxa-plot-loading", role = "status",
-    shiny::span(sprintf("Preparing the %s. Please wait...", plot_label))
-  )
+  plot_status_ui(plot_loading_message(plot_label), "loading", class = "taxa-plot-loading")
 }
 
 validate_taxa_plot_data <- function(ps, plot_label) {

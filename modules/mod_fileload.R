@@ -368,7 +368,7 @@ mod_fileload_server <- function(id) {
         data_frame
       }, error = function(e) {
         message(paste("File read failed:", file_input$name, "Error:", conditionMessage(e)))
-        return(NULL)
+        NULL
       })
       return(data)
     }
@@ -560,12 +560,12 @@ mod_fileload_server <- function(id) {
       }
     })
     
-    return(list(
+    list(
       ps_initial = ps_obj_initial,
       meta_vars = meta_vars,
       load_completed = load_completed,
       load_in_progress = load_in_progress,
       load_error = load_error
-    ))
+    )
   })
 }

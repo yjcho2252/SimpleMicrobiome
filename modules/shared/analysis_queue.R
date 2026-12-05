@@ -51,7 +51,7 @@ analysis_queue_submit <- function(db, owner, slot, label, request) {
     DBI::dbExecute(db, "
       INSERT INTO analysis_jobs (owner, slot, label, state, submitted, request)
       VALUES (?, ?, ?, 'queued', ?, ?)",
-      params = list(owner, slot, label, as.numeric(Sys.time()), list(payload)))
+                   params = list(owner, slot, label, as.numeric(Sys.time()), list(payload)))
     DBI::dbGetQuery(db, "SELECT last_insert_rowid() AS id")$id[[1L]]
   })
 }
@@ -59,7 +59,7 @@ analysis_queue_submit <- function(db, owner, slot, label, request) {
 analysis_queue_cancel <- function(db, owner, slot) {
   DBI::dbExecute(db, "
     DELETE FROM analysis_jobs WHERE owner = ? AND slot = ? AND state = 'queued'",
-    params = list(owner, slot))
+                 params = list(owner, slot))
 }
 
 analysis_queue_worker_lock <- function(path, worker) {
@@ -72,7 +72,7 @@ analysis_queue_recover_worker <- function(db, worker) {
   DBI::dbExecute(db, "
     UPDATE analysis_jobs SET state = 'failed', finished = ?, request = NULL, response = ?
     WHERE state = 'running' AND COALESCE(worker, 1) = ?",
-    params = list(as.numeric(Sys.time()), list(interrupted), worker))
+                 params = list(as.numeric(Sys.time()), list(interrupted), worker))
 }
 
 analysis_queue_claim <- function(db, worker) {
@@ -81,14 +81,14 @@ analysis_queue_claim <- function(db, worker) {
     claimed <- DBI::dbExecute(db, "
       UPDATE analysis_jobs SET state = 'running', worker = ?
       WHERE id = (SELECT id FROM analysis_jobs WHERE state = 'queued' ORDER BY id LIMIT 1)",
-      params = list(worker))
+                              params = list(worker))
     if (claimed) {
       DBI::dbExecute(db, "
         UPDATE analysis_jobs SET started = ? WHERE state = 'running' AND worker = ?",
-        params = list(as.numeric(Sys.time()), worker))
+                     params = list(as.numeric(Sys.time()), worker))
       DBI::dbGetQuery(db, "
         SELECT id, label, started FROM analysis_jobs WHERE state = 'running' AND worker = ?",
-        params = list(worker))
+                      params = list(worker))
     }
   })
 }
@@ -104,7 +104,7 @@ analysis_queue_worker <- function(path, app_dir, worker = 1L) {
   DBI::dbExecute(db, "
     DELETE FROM analysis_jobs WHERE state != 'running'
       AND (owner = '' OR COALESCE(finished, submitted) < ?)",
-    params = list(cutoff))
+                 params = list(cutoff))
 
   suppressPackageStartupMessages({
     library(shiny)
@@ -148,14 +148,14 @@ analysis_queue_worker <- function(path, app_dir, worker = 1L) {
       DBI::dbExecute(db, "
         UPDATE analysis_jobs SET state = ?, finished = ?, request = NULL, response = ?
         WHERE id = ? AND state = 'running' AND worker = ?",
-        params = list(if (response$ok) "done" else "failed", finished,
-                      list(payload), id, worker))
+                     params = list(if (response$ok) "done" else "failed", finished,
+                                   list(payload), id, worker))
       if (response$ok && is.finite(job$started[[1L]])) {
         DBI::dbExecute(db, "INSERT INTO analysis_timings VALUES (?, ?, ?)",
-          params = list(id, job$label[[1L]], max(0, finished - job$started[[1L]])))
+                       params = list(id, job$label[[1L]], max(0, finished - job$started[[1L]])))
         DBI::dbExecute(db, "DELETE FROM analysis_timings WHERE id NOT IN
           (SELECT id FROM analysis_timings WHERE label = ? ORDER BY id DESC LIMIT 100) AND label = ?",
-          params = rep(list(job$label[[1L]]), 2L))
+                       params = rep(list(job$label[[1L]]), 2L))
       }
       DBI::dbExecute(db, "DELETE FROM analysis_jobs WHERE finished IS NOT NULL AND owner = ''")
     })
@@ -223,7 +223,7 @@ analysis_queue_service <- function(app_dir) {
         source(file.path(app_dir, "modules", "shared", "analysis_queue.R"), encoding = "UTF-8")
         analysis_queue_worker(path, app_dir, worker)
       }, args = list(path, app_dir, worker), stdout = NULL, stderr = log_file,
-         user_profile = FALSE, supervise = TRUE), error = function(e) {
+      user_profile = FALSE, supervise = TRUE), error = function(e) {
         message("Could not start analysis queue worker ", worker, ": ", conditionMessage(e))
         unlink(log_file)
         NULL
@@ -242,9 +242,9 @@ analysis_queue_client <- function(service, session) {
   session$onSessionEnded(function() {
     DBI::dbWithTransaction(db, {
       DBI::dbExecute(db, "DELETE FROM analysis_jobs WHERE owner = ? AND state != 'running'",
-        params = list(owner))
+                     params = list(owner))
       DBI::dbExecute(db, "UPDATE analysis_jobs SET owner = '' WHERE owner = ? AND state = 'running'",
-        params = list(owner))
+                     params = list(owner))
     })
   })
   poll <- shiny::reactive({
@@ -259,16 +259,18 @@ analysis_queue_client <- function(service, session) {
       id
     },
     cancel = function(slot) analysis_queue_cancel(db, owner, slot),
-    find = function(id) DBI::dbGetQuery(db, "
+    find = function(id) {
+      DBI::dbGetQuery(db, "
       SELECT state, response FROM analysis_jobs WHERE id = ? AND owner = ?",
-      params = list(id, owner)),
+                      params = list(id, owner))
+    },
     snapshot = function() {
       poll()
       DBI::dbWithTransaction(db, {
         # Both lists must describe the same queue state.
         own <- DBI::dbGetQuery(db, "
           SELECT id, label, state, submitted, started FROM analysis_jobs WHERE owner = ? ORDER BY id",
-          params = list(owner))
+                               params = list(owner))
         active <- DBI::dbGetQuery(db, "
           SELECT id, label, state, started FROM analysis_jobs
           WHERE state IN ('queued', 'running') ORDER BY id")
@@ -313,7 +315,7 @@ queued_analysis <- function(label, prepare, compute, helpers = list(), trigger =
       if (!is.null(active)) req_active_analysis(active)
       if (!identical(current, request())) {
         cancel_previous()
-        analysis_queue_pending("Updating analysis settings...")
+        analysis_queue_pending(plot_loading_message())
       }
     }
     inputs <- request()
@@ -329,7 +331,7 @@ queued_analysis <- function(label, prepare, compute, helpers = list(), trigger =
       worker_compute <- compute
       environment(worker_compute) <- worker_env
       last_id <<- client$submit(slot, label,
-        list(inputs = inputs, compute = worker_compute, report_errors = report_errors))
+                                list(inputs = inputs, compute = worker_compute, report_errors = report_errors))
       last_inputs <<- inputs
     }
     last_id
@@ -349,7 +351,9 @@ queued_analysis <- function(label, prepare, compute, helpers = list(), trigger =
       shiny::invalidateLater(500, session)
       return(invisible(NULL))
     }
-    outcome <- if (nrow(row)) unserialize(row$response[[1L]]) else {
+    outcome <- if (nrow(row)) {
+      unserialize(row$response[[1L]])
+    } else {
       list(ok = FALSE, message = "This analysis request expired. Submit it again.")
     }
     completed(list(id = id, outcome = outcome))
@@ -362,11 +366,11 @@ queued_analysis <- function(label, prepare, compute, helpers = list(), trigger =
     if (identical(current$id, id)) return(current$outcome)
     watched_id(id)
     busy(TRUE)
-    analysis_queue_pending("Analysis queued or running. See the analysis queue for details.")
+    analysis_queue_pending(plot_loading_message())
   })
   result <- shiny::reactive({
     outcome <- response()
-    shiny::validate(shiny::need(outcome$ok, outcome$message))
+    shiny::validate(shiny::need(outcome$ok, outcome$message), errorClass = "analysis-failed")
     outcome$value
   })
   if (manual) {
@@ -375,6 +379,24 @@ queued_analysis <- function(label, prepare, compute, helpers = list(), trigger =
   attr(result, "busy") <- busy
   attr(result, "outcome") <- response
   result
+}
+
+# Computes in the app process instead of the analysis queue, for quick steps where a queue
+# round trip costs more than the work. Like queued_analysis(), it reuses the last result
+# while prepare() returns identical inputs, so upstream invalidations do not recompute it.
+cached_analysis <- function(prepare, compute) {
+  last_inputs <- NULL
+  last_value <- NULL
+  has_value <- FALSE
+  shiny::reactive({
+    inputs <- prepare()
+    if (has_value && identical(inputs, last_inputs)) return(last_value)
+    value <- compute(inputs)
+    last_inputs <<- inputs
+    last_value <<- value
+    has_value <<- TRUE
+    value
+  })
 }
 
 analysis_queue_pending <- function(message) {
@@ -411,7 +433,7 @@ register_queue_button <- function(result, running, session, message, id, label) 
     ))
     session$sendCustomMessage(message, list(
       id = session$ns(id), disabled = pending, running = pending,
-      label = if (pending) "Queued / Running..." else label
+      label = if (pending) "Running..." else label
     ))
   })
 }
@@ -470,9 +492,9 @@ analysis_queue_summary <- function(own, active, worker_count) {
     } else {
       ahead <- position - 1L
       status <- sprintf(ngettext(ahead,
-        "Your %s will start after %d other analysis starts.",
-        "Your %s will start after %d other analyses start."
-      ), name, ahead)
+                          "Your %s will start after %d other analysis starts.",
+                          "Your %s will start after %d other analyses start."
+                        ), name, ahead)
     }
   }
 

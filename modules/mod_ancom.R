@@ -145,40 +145,40 @@ mod_ancom_ui <- function(id) {
       ),
       mainPanel(
         h4("ANCOM-BC2"),
-        analysis_run_view(ns, "run_ancom_btn",
-        tags$div(
-          id = ns("ancom_tab_container"),
-          style = "max-width: 100%;",
-          tabsetPanel(
-            id = ns("ancom_active_tab"),
-            selected = "Summary Plot",
-            tabPanel("Summary Plot",
-                     plotOutput(ns("ancom_contrast_heatmap"), height = "auto")),
-            tabPanel("Volcano plot",
-                     tags$div(
-                       style = "margin-top: 8px;",
-                       plotOutput(ns("ancom_plot"), height = "auto")
-                     )),
-            tabPanel("Bar plot",
-                     tags$div(
-                       style = "margin-top: 8px;",
-                       plotOutput(ns("ancom_barplot"), height = "auto")
-                     )),
-            tabPanel("Forest plot",
-                     plotOutput(ns("ancom_forest"), height = "auto")),
-            tabPanel("Table",
-                     tags$div(
-                       style = "position: relative; z-index: 1; margin-bottom: 18px;",
-                       p("Select a result row to see the observed relative abundance."),
-                       DTOutput(ns("ancom_table"))
-                     ),
-                     uiOutput(ns("ancom_taxon_detail")))
-          )
-        ),
-        plot_legend_output(ns, "ancom_legend_box", c("ancom_plot", "ancom_barplot", "ancom_forest", "ancom_contrast_heatmap", "ancom_table")),
-        uiOutput(ns("ancom_status_separator")),
-        h5(icon("circle-info"), "ANCOM-BC2 Status"),
-        uiOutput(ns("ancom_status_box"))
+        analysis_run_view(ns, "run_ancom_btn", loading_label = "ANCOM-BC2 results",
+          tags$div(
+            id = ns("ancom_tab_container"),
+            style = "max-width: 100%;",
+            tabsetPanel(
+              id = ns("ancom_active_tab"),
+              selected = "Summary Plot",
+              tabPanel("Summary Plot",
+                       uiOutput(ns("ancom_contrast_heatmap_ui"))),
+              tabPanel("Volcano plot",
+                       tags$div(
+                         style = "margin-top: 8px;",
+                         uiOutput(ns("ancom_plot_ui"))
+                       )),
+              tabPanel("Bar plot",
+                       tags$div(
+                         style = "margin-top: 8px;",
+                         uiOutput(ns("ancom_barplot_ui"))
+                       )),
+              tabPanel("Forest plot",
+                       uiOutput(ns("ancom_forest_ui"))),
+              tabPanel("Table",
+                       tags$div(
+                         style = "position: relative; z-index: 1; margin-bottom: 18px;",
+                         p("Select a result row to see the observed relative abundance."),
+                         DTOutput(ns("ancom_table"))
+                       ),
+                       uiOutput(ns("ancom_taxon_detail")))
+            )
+          ),
+          plot_legend_output(ns, "ancom_legend_box", c("ancom_plot", "ancom_barplot", "ancom_forest", "ancom_contrast_heatmap", "ancom_table")),
+          uiOutput(ns("ancom_status_separator")),
+          h5(icon("circle-info"), "ANCOM-BC2 Status"),
+          uiOutput(ns("ancom_status_box"))
         )
       )
     )
@@ -205,13 +205,6 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       updateSelectInput(session, "tax_level", choices = rank_choices, selected = selected_rank)
     }, ignoreInit = FALSE)
 
-    draw_wait_message <- function(message_text) {
-      old_par <- graphics::par(no.readonly = TRUE)
-      on.exit(graphics::par(old_par), add = TRUE)
-      graphics::par(mar = c(0, 0, 0, 0))
-      graphics::plot.new()
-      graphics::text(0.5, 0.5, message_text, cex = 0.85)
-    }
 
     observe({
       width_px <- suppressWarnings(as.integer(input$plot_width))
@@ -309,9 +302,9 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (length(all_vars) >= 2) {
         comb_mat <- utils::combn(all_vars, 2)
         multi_interactions <- apply(comb_mat, 2, function(x) paste(x[1], x[2], sep = ":"))
-        return(c(single_interactions, multi_interactions))
+        c(single_interactions, multi_interactions)
       } else {
-        return(single_interactions)
+        single_interactions
       }
     }
 
@@ -698,7 +691,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       build_interaction_choices = build_interaction_choices,
       resolve_current_taxa_labels = resolve_current_taxa_labels
     ), trigger = function() if (ancom_run_nonce() > 0L) ancom_run_nonce(),
-       report_errors = TRUE)
+    report_errors = TRUE)
 
     register_queue_button(ancom_job, ancom_running, session, "toggle-ancom-run-btn",
                           "run_ancom_btn", "Run ANCOM-BC2")
@@ -1037,7 +1030,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         p("Points show observed relative abundance in the samples supplied to ANCOM-BC2."),
         div(
           style = sprintf("width: %gpx; max-width: 100%%;", input$plot_width),
-          plotOutput(session$ns("ancom_taxon_distribution"), height = paste0(input$plot_height, "px"))
+          with_plot_loading_message(
+            plotOutput(session$ns("ancom_taxon_distribution"), height = paste0(input$plot_height, "px")),
+            "taxon abundance plot"
+          )
         )
       )
     })
@@ -1053,7 +1049,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         ) +
         ggplot2::labs(x = NULL, y = "Observed relative abundance (%)") +
         ggplot2::theme_bw(base_size = req(input$base_size)) +
-          plot_axis_label_theme(req(input$base_size), 11) +
+        plot_axis_label_theme(req(input$base_size), 11) +
         ggplot2::theme(legend.position = "none")
     })
 
@@ -1080,7 +1076,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
                       caption = "Up to 10 estimates per contrast. Lines show ±1 SE.") +
         ggplot2::theme_bw(base_size = req(input$base_size)) +
         plot_legend_theme() +
-          plot_axis_label_theme(req(input$base_size), 11)
+        plot_axis_label_theme(req(input$base_size), 11)
     })
 
     contrast_heatmap_reactive <- reactive({
@@ -1107,16 +1103,20 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
                       caption = "* ANCOM-BC2 differential call. Grey indicates an unavailable estimate.") +
         ggplot2::theme_bw(base_size = req(input$base_size)) +
         plot_legend_theme() +
-          plot_axis_label_theme(req(input$base_size), 11) +
+        plot_axis_label_theme(req(input$base_size), 11) +
         ggplot2::theme(panel.grid = ggplot2::element_blank(), legend.position = "right")
     })
 
+    output$ancom_forest_ui <- fixed_size_plot_ui("ancom_forest", 700, 400,
+                                                 plot_label = "ANCOM-BC2 forest plot")
     output$ancom_forest <- renderPlot(forest_plot_reactive(),
-                                     width = function() req(input$plot_width),
-                                     height = function() req(input$plot_height))
+                                      width = function() req(input$plot_width),
+                                      height = function() req(input$plot_height))
+    output$ancom_contrast_heatmap_ui <- fixed_size_plot_ui("ancom_contrast_heatmap", 700, 400,
+                                                           plot_label = "ANCOM-BC2 contrast heatmap")
     output$ancom_contrast_heatmap <- renderPlot(contrast_heatmap_reactive(),
-                                               width = function() req(input$plot_width),
-                                               height = function() req(input$plot_height))
+                                                width = function() req(input$plot_width),
+                                                height = function() req(input$plot_height))
     download_effect_plot <- function(name, plot) {
       downloadHandler(
         filename = function() paste0("ancombc2_", name, ".png"),
@@ -1247,7 +1247,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       target_label <- if (length(target_levels) == 1) target_levels[1] else "selected comparison levels"
 
       y_col_name <- input$volcano_y_axis
-      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10]*"(FDR-adjusted p-value)") else expression("-log"[10]*"(p-value)")
+      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10] * "(FDR-adjusted p-value)") else expression("-log"[10] * "(p-value)")
       y_data <- res[[y_col_name]]
 
       plot_df <- res[!is.na(res$lfc) & !is.na(y_data) & y_data > 0, , drop = FALSE]
@@ -1307,15 +1307,15 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         coord_cartesian(ylim = c(0, y_upper), xlim = x_lim) +
         scale_x_continuous(breaks = x_breaks) +
         labs(title = paste0(input$tax_level, "-Level ANCOM-BC2 Volcano plot (reference: ", input$reference_level, ")"),
-             x = expression("log"[2]*"FC"),
+             x = expression("log"[2] * "FC"),
              y = y_axis_label,
              color = "Direction",
              subtitle = paste0("Positive log2FC = increased in ", target_label, " (vs ", input$reference_level, ")")) +
         theme_minimal(base_size = input$base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(input$base_size, 11) +
+        plot_axis_label_theme(input$base_size, 11) +
+        plot_title_theme(input$base_size, subtitle = TRUE) +
         theme(
-          plot.title = element_text(size = 16, face = "bold"),
           plot.subtitle = element_text(size = 12),
           axis.title = element_text(size = 14)
         )
@@ -1398,13 +1398,13 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         ) +
         labs(title = paste0("Top ", top_n, " ", input$tax_level, "-Level Differential Taxa by LFC (reference: ", input$reference_level, ")"),
              x = input$tax_level,
-             y = expression("log"[2]*"FC"),
+             y = expression("log"[2] * "FC"),
              fill = "Direction") +
         theme_bw(base_size = input$base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(input$base_size, 11) +
+        plot_axis_label_theme(input$base_size, 11) +
+        plot_title_theme(input$base_size) +
         theme(
-          plot.title = element_text(size = input$base_size + 3, face = "bold"),
           plot.margin = ggplot2::margin(6, 90, 6, 90)
         )
 
@@ -1415,15 +1415,15 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       p
     })
 
+    output$ancom_plot_ui <- fixed_size_plot_ui("ancom_plot", 700, 400,
+                                               plot_label = "ANCOM-BC2 volcano plot")
     output$ancom_plot <- renderPlot(
       {
         if (is.null(input$run_ancom_btn) || input$run_ancom_btn < 1) {
-          draw_wait_message("Click 'Run ANCOM-BC2' to start analysis.")
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run ANCOM-BC2' to start analysis.")
         }
         if (isTRUE(ancom_running())) {
-          draw_wait_message("ANCOM-BC2 is queued or running.")
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("ANCOM-BC2 volcano plot"), "loading")
         }
         volcano_plot_reactive()
       },
@@ -1440,15 +1440,15 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         if (!is.finite(w) || is.na(w) || w <= 0) 700 else w
       }
     )
+    output$ancom_barplot_ui <- fixed_size_plot_ui("ancom_barplot", 700, 400,
+                                                  plot_label = "ANCOM-BC2 LFC bar plot")
     output$ancom_barplot <- renderPlot(
       {
         if (is.null(input$run_ancom_btn) || input$run_ancom_btn < 1) {
-          draw_wait_message("Click 'Run ANCOM-BC2' to start analysis.")
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run ANCOM-BC2' to start analysis.")
         }
         if (isTRUE(ancom_running())) {
-          draw_wait_message("ANCOM-BC2 is queued or running.")
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("ANCOM-BC2 LFC bar plot"), "loading")
         }
         bar_plot_reactive()
       },

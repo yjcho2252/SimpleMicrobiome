@@ -1,6 +1,6 @@
 add_subject_pair_lines <- function(plot, points, metadata, subject_col, x_col, y_col) {
   if (length(subject_col) != 1L || !subject_col %in% names(metadata) ||
-      !all(c("SampleID", x_col, y_col) %in% names(points))) {
+        !all(c("SampleID", x_col, y_col) %in% names(points))) {
     return(plot)
   }
 

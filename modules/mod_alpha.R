@@ -98,8 +98,7 @@ mod_alpha_ui <- function(id) {
         numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
         numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
         selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                    choices = c("0° Horizontal" = "0", "45° Diagonal" = "45", "90° Vertical" = "90"),
-                    selected = "0"),
+                    choices = plot_x_label_angle_choices, selected = "auto"),
         selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
         checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
         hr(),
@@ -119,11 +118,13 @@ mod_alpha_ui <- function(id) {
         )
       ),
       mainPanel(
+        class = "diversity-results",
         h4("Alpha Diversity"),
         plot_data_wait_view(ns,
           tags$div(
             style = "max-width: 100%;",
-            plotOutput(ns("alpha_plot_out"), height = "auto")
+            uiOutput(ns("alpha_plot_ui"),
+                     `data-loading-message` = plot_loading_message("alpha diversity plot"))
           ),
           plot_legend_output(ns, "alpha_legend_box", c("alpha_plot_out"))
         )
@@ -285,9 +286,20 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       min(phyloseq::sample_sums(ps_obj()))
     })
     
+    # Every index is computed once; the Index Selection only filters what is shown,
+    # so changing it does not rerun rarefaction or the statistical tests.
+    all_alpha_methods <- c("Observed", "Chao1", "Shannon", "Simpson")
+    selected_alpha_indices <- reactive({
+      req(input$alpha_methods)
+      ifelse(input$alpha_methods == "Simpson", "Simpson (1-D)", input$alpha_methods)
+    })
+    select_alpha_indices <- function(alpha_long) {
+      alpha_long[alpha_long$Alpha_Index %in% selected_alpha_indices(), , drop = FALSE]
+    }
+
     alpha_long_reactive <- queued_analysis("Alpha Diversity / Richness and diversity", function() {
       req_active_analysis(is_active_tab)
-      req(ps_obj(), input$group_var, input$alpha_methods)
+      req(ps_obj(), input$group_var)
       list(
         ps = ps_obj(), depth = rarefaction_size(),
         settings = list(
@@ -295,7 +307,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
           secondary_group_var = input$secondary_group_var,
           subject_id_var = input$subject_id_var,
           enable_within_subject_pairing = input$enable_within_subject_pairing,
-          alpha_methods = input$alpha_methods
+          alpha_methods = all_alpha_methods
         )
       )
     }, function(request) {
@@ -337,7 +349,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       )
       out_long
     },
-      helpers = list(resolve_meta_colname = resolve_meta_colname))
+    helpers = list(resolve_meta_colname = resolve_meta_colname))
     
     alpha_tests <- queued_calculation("Alpha Diversity / Statistical comparisons", function(request) {
       alpha_long <- request$data
@@ -487,12 +499,17 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       is_secondary <- !is.null(secondary_col) && secondary_col != "none"
       has_subject <- isTRUE(input$enable_within_subject_pairing) && "SubjectID" %in% colnames(alpha_long)
       x_axis_col <- if (is_secondary) secondary_col else primary_col
-      group_levels <- levels(factor(alpha_long[[x_axis_col]]))
       order_config <- plot_order()
       alpha_long[[primary_col]] <- plot_order_factor(alpha_long[[primary_col]], input$group_var, order_config)
       if (is_secondary) {
         alpha_long[[secondary_col]] <- plot_order_factor(alpha_long[[secondary_col]], input$secondary_group_var, order_config)
       }
+      # Tests run on every index so their queued request does not change with the Index Selection.
+      alpha_long_all <- alpha_long
+      alpha_long <- select_alpha_indices(alpha_long_all)
+      req(nrow(alpha_long) > 0L)
+      # Derive group levels after the plot order so colors and comparisons follow it.
+      group_levels <- levels(factor(alpha_long[[x_axis_col]]))
       num_groups <- length(group_levels)
       plot_type <- input$plot_type
       if (is.null(plot_type) || !plot_type %in% c("boxplot", "violin", "jitter", "barplot")) {
@@ -515,10 +532,13 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       pattern_angle_values <- rep(c(45, -45, 0, 0), length.out = n_groups)
       names(pattern_angle_values) <- group_levels
       
+      # geom_blank() trains every group first so later layers cannot reorder a free x-axis.
       p <- ggplot2::ggplot(alpha_long, ggplot2::aes(x = .data[[x_axis_col]], y = Value, fill = .data[[x_axis_col]])) +
+        ggplot2::geom_blank() +
         ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(base_size, 14) +
+        plot_axis_label_theme(base_size, 14) +
+        plot_title_theme(base_size) +
         ggplot2::scale_fill_manual(values = fill_values, drop = FALSE) +
         ggplot2::labs(
           title = "Alpha Diversity Comparison",
@@ -527,15 +547,19 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.08))) +
         ggplot2::coord_cartesian(clip = "off") +
         ggplot2::theme(
-          plot.title = ggplot2::element_text(size = base_size + 3, face = "bold"),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
           strip.text = ggplot2::element_text(face = "bold"),
           plot.margin = ggplot2::margin(t = 26, r = 8, b = 8, l = 8)
         )
-      if (isTRUE(input$x_label_angle %in% c("45", "90"))) {
-        p <- p + ggplot2::guides(x = ggplot2::guide_axis(angle = as.numeric(input$x_label_angle)))
-      }
+      n_panels <- if (is_secondary) dplyr::n_distinct(alpha_long[[primary_col]]) else
+        min(2L, dplyr::n_distinct(alpha_long$Alpha_Index))
+      n_positions <- if (is_secondary) dplyr::n_distinct(alpha_long[[primary_col]], alpha_long[[x_axis_col]]) else
+        n_panels * num_groups
+      angle <- plot_x_label_angle(input$x_label_angle, group_levels,
+                                  input$plot_width - 80 - 8 * (n_panels - 1L), n_positions,
+                                  plot_axis_label_size(base_size, 14), dpi = 72)
+      if (angle != 0) p <- p + ggplot2::guides(x = ggplot2::guide_axis(angle = angle))
 
       if (plot_type == "barplot") {
         facet_group_cols <- c("Alpha_Index")
@@ -668,7 +692,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       p <- p + ggplot2::geom_point(
         mapping = ggplot2::aes(
           fill = ggplot2::stage(start = .data[[x_axis_col]],
-                               after_scale = colorspace::darken(fill, amount = 0.25))
+                                after_scale = colorspace::darken(fill, amount = 0.25))
         ),
         position = ggplot2::position_jitter(
           width = if (plot_type == "jitter") 0.18 else 0.1,
@@ -728,11 +752,14 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         sig_as_marks <- isTRUE(input$show_sig_as_marks)
         facet_vars <- c("Alpha_Index", if (is_secondary) primary_col)
         annotation_df <- alpha_tests(list(
-          data = alpha_long, facet_vars = facet_vars, x_axis = x_axis_col, groups = group_levels,
+          data = alpha_long_all, facet_vars = facet_vars, x_axis = x_axis_col, groups = group_levels,
           method = paired_stat_method(), paired = isTRUE(paired_ready()), adjust = input$p_adjust_method
         ))
+        if (!is.null(annotation_df)) {
+          annotation_df <- annotation_df[annotation_df$Alpha_Index %in% selected_alpha_indices(), , drop = FALSE]
+        }
         if (!is.null(annotation_df) && isTRUE(input$show_sig_only) &&
-            !(isTRUE(paired_ready()) && identical(paired_stat_method(), "friedman.test"))) {
+              !(isTRUE(paired_ready()) && identical(paired_stat_method(), "friedman.test"))) {
           annotation_df <- annotation_df[annotation_df$p.adj < 0.05, , drop = FALSE]
         }
         if (!is.null(annotation_df) && nrow(annotation_df) > 0L) {
@@ -800,37 +827,11 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       )
     })
     
+    output$alpha_plot_ui <- fixed_size_plot_ui("alpha_plot_out", 500, 700)
+
     output$alpha_plot_out <- renderPlot({
-      ps_now <- ps_obj()
-      if (is.null(ps_now)) {
-        graphics::plot.new()
-        graphics::text(
-          0.5, 0.5,
-          "Applying selected samples and preparing alpha diversity plot.\nPlease wait...",
-          cex = 0.85
-        )
-        return(invisible(NULL))
-      }
-      if (phyloseq::nsamples(ps_now) == 0) {
-        graphics::plot.new()
-        graphics::text(
-          0.5, 0.5,
-          "No samples are currently selected.\nPlease select at least one sample in Preprocessing.",
-          cex = 0.85
-        )
-        return(invisible(NULL))
-      }
-      tryCatch(
-        alpha_plot_reactive(),
-        error = function(e) {
-          graphics::plot.new()
-          graphics::text(
-            0.5, 0.5,
-            paste0("Alpha diversity plot is not ready yet. Please wait...\n", conditionMessage(e)),
-            cex = 0.85
-          )
-        }
-      )
+      validate_taxa_plot_data(ps_obj(), "alpha diversity plot")
+      alpha_plot_reactive()
     },
     height = function() { 
       input$plot_height 
@@ -854,7 +855,8 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         paste0("alpha_data_", Sys.Date(), ".tsv") 
       },
       content = function(file) {
-        utils::write.table(alpha_long_reactive(), file, sep = "\t", row.names = FALSE, quote = FALSE)
+        utils::write.table(select_alpha_indices(alpha_long_reactive()), file,
+                           sep = "\t", row.names = FALSE, quote = FALSE)
       }
     )
 
@@ -970,9 +972,11 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
             ".",
             if (isTRUE(input$show_p_val)) sig_sentence else "",
             if (isTRUE(input$show_p_val) && isTRUE(input$show_sig_as_marks) &&
-                n_groups >= 2 && paired_stat_method() %in% c("t.test", "wilcox.test")) {
+                  n_groups >= 2 && paired_stat_method() %in% c("t.test", "wilcox.test")) {
               " When shown, *, **, and *** mark p-values below 0.05, 0.01, and 0.001, respectively. The label ns indicates that the comparison did not meet the 0.05 threshold."
-            } else ""
+            } else {
+              ""
+            }
           )
         ),
         tags$p(style = "margin: 6px 0 0;", rarefaction_sentence)

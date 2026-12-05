@@ -77,7 +77,7 @@ mod_preprocessing_ui <- function(id) {
             textOutput(ns("read_cap_info"))
           ),
           div(style = "background: #f8f9fa; padding: 10px; border-radius: 5px;",
-              verbatimTextOutput(ns("sample_count_info"))
+            verbatimTextOutput(ns("sample_count_info"))
           ),
           hr(),
           h5(icon("layer-group"), "Group-Based Toggle"),
@@ -311,14 +311,14 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
         df,
         rownames = FALSE, 
         selection = list(
-          mode = 'multiple', 
+          mode = "multiple",
           selected = initial_selected_rows,
-          target = 'row'
+          target = "row"
         ), 
         options = list(
-          dom = 'fti',
+          dom = "fti",
           paging = FALSE,
-          columnDefs = list(list(className = 'dt-center', targets = "_all")),
+          columnDefs = list(list(className = "dt-center", targets = "_all")),
           scrollX = TRUE,
           scrollY = "65vh"
         ),
@@ -341,7 +341,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       ) 
     }, server = TRUE)
     
-    proxy <- DT::dataTableProxy('sample_table')
+    proxy <- DT::dataTableProxy("sample_table")
     
     output$read_count_filter_ui <- renderUI({
       req(meta_df_for_dt())
@@ -562,10 +562,10 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       )
     })
 
-    return(list(
+    list(
       ps_filtered_raw = ps_filtered,
       ps_selected_raw = ps_selected_raw,
       plot_order = plot_order
-    ))
+    )
   })
 }

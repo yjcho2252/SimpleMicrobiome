@@ -1,4 +1,4 @@
-add_ordination_marginal_density <- function(p, group_var, use_secondary = FALSE, palette = NULL) {
+add_ordination_marginal_density <- function(p, group_var, use_secondary = FALSE, palette = NULL) { # nolint: object_length_linter.
   groups <- p$data[[group_var]]
   if (is.null(groups)) return(p)
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-06] v1.3.2
+
+- Added a Taxa Comparison preview when clicking a taxon cell in Association Heatmap's group and sample views.
+- Refined plot loading messages and spinners, including in Alpha and Beta Diversity, and improved reuse of unchanged analysis results.
+- Added automatic X-axis label angles to supported plots and refined plot sizing and labels. See the [release notes](docs/releases/2026-12-06-v1.3.2.md).
+
 ## [2026-12-05] v1.3.1
 
 - Made the Analysis Queue visible across tabs and added plain-language status for your latest active job.

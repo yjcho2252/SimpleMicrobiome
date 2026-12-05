@@ -134,52 +134,52 @@ mod_randomforest_ui <- function(id) {
       mainPanel(
         width = 10,
         h4("Random Forest"),
-        analysis_run_view(ns, "run_rf",
-        tags$div(
-          id = ns("rf_tab_container"),
-          style = "max-width: 100%;",
-          tabsetPanel(
-            id = ns("rf_active_tab"),
-            tabPanel(
-              "RF Table",
-              DTOutput(ns("importance_table"))
-            ),
-            tabPanel(
-              "RF Bar plot",
-              div(
-                style = "display: flex; justify-content: center; margin-top: 8px;",
-                uiOutput(ns("importance_plot_ui"))
-              )
-            ),
-            tabPanel(
-              "ROC / AUC",
-              div(
-                style = "display: flex; justify-content: center; margin-top: 8px;",
-                uiOutput(ns("roc_plot_ui"))
+        analysis_run_view(ns, "run_rf", loading_label = "Random Forest results",
+          tags$div(
+            id = ns("rf_tab_container"),
+            style = "max-width: 100%;",
+            tabsetPanel(
+              id = ns("rf_active_tab"),
+              tabPanel(
+                "RF Table",
+                DTOutput(ns("importance_table"))
               ),
-              verbatimTextOutput(ns("roc_auc_text"))
-            ),
-            tabPanel(
-              "SHAP Table",
-              DTOutput(ns("shap_summary_table"))
-            ),
-            tabPanel(
-              "SHAP Bar plot",
-              div(
-                style = "display: flex; justify-content: center; margin-top: 8px;",
-                uiOutput(ns("shap_summary_plot_ui"))
+              tabPanel(
+                "RF Bar plot",
+                div(
+                  style = "display: flex; justify-content: center; margin-top: 8px;",
+                  uiOutput(ns("importance_plot_ui"))
+                )
+              ),
+              tabPanel(
+                "ROC / AUC",
+                div(
+                  style = "display: flex; justify-content: center; margin-top: 8px;",
+                  uiOutput(ns("roc_plot_ui"))
+                ),
+                verbatimTextOutput(ns("roc_auc_text"))
+              ),
+              tabPanel(
+                "SHAP Table",
+                DTOutput(ns("shap_summary_table"))
+              ),
+              tabPanel(
+                "SHAP Bar plot",
+                div(
+                  style = "display: flex; justify-content: center; margin-top: 8px;",
+                  uiOutput(ns("shap_summary_plot_ui"))
+                )
+              ),
+              tabPanel(
+                "Result",
+                uiOutput(ns("rf_result_box"))
               )
-            ),
-            tabPanel(
-              "Result",
-              uiOutput(ns("rf_result_box"))
             )
-          )
-        ),
-        plot_legend_output(ns, "rf_legend_box", c("importance_plot", "roc_plot", "shap_summary_plot", "importance_table", "shap_summary_table", "rf_result_box")),
-        uiOutput(ns("rf_results_separator")),
-        h5(icon("circle-info"), "Random Forest Status"),
-        uiOutput(ns("rf_metrics_box"))
+          ),
+          plot_legend_output(ns, "rf_legend_box", c("importance_plot", "roc_plot", "shap_summary_plot", "importance_table", "shap_summary_table", "rf_result_box")),
+          uiOutput(ns("rf_results_separator")),
+          h5(icon("circle-info"), "Random Forest Status"),
+          uiOutput(ns("rf_metrics_box"))
         )
       )
     )
@@ -1435,10 +1435,14 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
           "SHAP status: ", shap_status,
           if (!is.null(shap_target_class_used) && nzchar(shap_target_class_used)) {
             paste0("\nSHAP target class: ", shap_target_class_used)
-          } else "",
+          } else {
+            ""
+          },
           if (is.finite(shap_baseline)) {
             paste0("\nSHAP baseline probability: ", sprintf("%.6f", shap_baseline))
-          } else "",
+          } else {
+            ""
+          },
           if (is_classification) {
             paste0(
               "\nSHAP options:",
@@ -1451,7 +1455,9 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
               "\n- stability bootstrap reps: ", as.integer(shap_boot_n),
               "\n- empirical p-value permutations: ", as.integer(shap_perm_n)
             )
-          } else ""
+          } else {
+            ""
+          }
         )
 
         metrics_text <- paste0(
@@ -1486,7 +1492,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       resolve_current_taxa_labels = resolve_current_taxa_labels,
       build_shap_summary_metrics = build_shap_summary_metrics
     ), trigger = function() if (rf_run_nonce() > 0L) rf_run_nonce(),
-       report_errors = TRUE)
+    report_errors = TRUE)
 
     register_queue_button(rf_job, rf_running, session, "toggle-rf-run-btn", "run_rf", "Run Random Forest")
     observe({
@@ -1562,7 +1568,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
 
     output$rf_result_text <- renderText({
       if (isTRUE(rf_running())) {
-        return("Model status: Random Forest is queued or running. See the analysis queue for details.")
+        return(paste("Model status:", plot_loading_message("Random Forest model")))
       }
       if (is.null(input$run_rf) || input$run_rf < 1) {
         return("Model status: Waiting for model run.")
@@ -1643,11 +1649,11 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       h <- as.integer(input$plot_height)
       w <- ifelse(is.na(w) || w < 100, 1160L, w)
       h <- ifelse(is.na(h) || h < 100, 500L, h)
-      plotOutput(
+      with_plot_loading_message(plotOutput(
         session$ns("importance_plot"),
         width = paste0(w, "px"),
         height = paste0(h, "px")
-      )
+      ), "feature importance plot")
     })
 
     output$shap_summary_plot_ui <- renderUI({
@@ -1655,11 +1661,11 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       h <- as.integer(input$plot_height)
       w <- ifelse(is.na(w) || w < 100, 1160L, w)
       h <- ifelse(is.na(h) || h < 100, 500L, h)
-      plotOutput(
+      with_plot_loading_message(plotOutput(
         session$ns("shap_summary_plot"),
         width = paste0(w, "px"),
         height = paste0(h, "px")
-      )
+      ), "SHAP summary plot")
     })
 
     derive_shap_summary <- function(res) {
@@ -1931,20 +1937,14 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     output$shap_summary_plot <- renderPlot(
       {
         if (is.null(input$run_rf) || input$run_rf < 1) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Click 'Run Random Forest' to start analysis.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run Random Forest' to start analysis.")
         }
         if (isTRUE(rf_running())) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Random Forest is queued or running.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("SHAP summary plot"), "loading")
         }
         res <- display_model_result()
         if (is.null(res)) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Random Forest results are not ready yet. Please wait...", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("No Random Forest results are available. Run the analysis again.", "error")
         }
         ss <- derive_shap_summary(res)
         validate(need(!is.null(ss) && nrow(ss) > 0, "SHAP plot is not available."))
@@ -2144,20 +2144,14 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     output$importance_plot <- renderPlot(
       {
         if (is.null(input$run_rf) || input$run_rf < 1) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Click 'Run Random Forest' to start analysis.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run Random Forest' to start analysis.")
         }
         if (isTRUE(rf_running())) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Random Forest is queued or running.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("feature importance plot"), "loading")
         }
         res <- display_model_result()
         if (is.null(res)) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Random Forest results are not ready yet. Please wait...", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("No Random Forest results are available. Run the analysis again.", "error")
         }
         geom <- compute_plot_geom(input$plot_width, input$plot_height, n_rows = 20L)
         taxa_font <- plot_axis_label_size(input$base_size, 11)
@@ -2283,9 +2277,9 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
         ) +
         ggplot2::theme_minimal(base_size = base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(base_size, 11) +
+        plot_axis_label_theme(base_size, 11) +
+        plot_title_theme(base_size, subtitle = TRUE) +
         ggplot2::theme(
-          plot.title = ggplot2::element_text(face = "bold"),
           panel.grid.minor = ggplot2::element_blank(),
           panel.grid.major = ggplot2::element_line(color = "#e6e6e6", linewidth = 0.4),
           legend.position = "right",
@@ -2296,25 +2290,17 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     output$roc_plot <- renderPlot(
       {
         if (is.null(input$run_rf) || input$run_rf < 1) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Click 'Run Random Forest' to start analysis.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run Random Forest' to start analysis.")
         }
         if (isTRUE(rf_running())) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Random Forest is queued or running.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("ROC curve plot"), "loading")
         }
         res <- display_model_result()
         if (is.null(res)) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Random Forest results are not ready yet. Please wait...", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("No Random Forest results are available. Run the analysis again.", "error")
         }
         if (is.null(res$roc) || length(res$roc$curves) == 0) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "ROC curve is available for classification results only.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("ROC curve is available for classification results only.")
         }
         p <- build_roc_plot(res, base_size = input$base_size)
         print(p)
@@ -2452,11 +2438,11 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       h <- as.integer(input$plot_height)
       w <- ifelse(is.na(w) || w < 100, 1160L, w)
       h <- ifelse(is.na(h) || h < 100, 500L, h)
-      plotOutput(
+      with_plot_loading_message(plotOutput(
         session$ns("roc_plot"),
         width = paste0(w, "px"),
         height = paste0(h, "px")
-      )
+      ), "ROC curve plot")
     })
 
   })

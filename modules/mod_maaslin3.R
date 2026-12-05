@@ -66,7 +66,7 @@ mod_maaslin3_ui <- function(id) {
 
         function setMaaslin3RunButton(button, running) {
           button.disabled = running;
-          button.textContent = running ? 'Queued / Running...' : 'Run MaAsLin3';
+          button.textContent = running ? 'Running...' : 'Run MaAsLin3';
           if (running) {
             const spinner = document.createElement('span');
             spinner.className = 'spinner-border spinner-border-sm me-1';
@@ -96,53 +96,53 @@ mod_maaslin3_ui <- function(id) {
     mainPanel(
       width = 10,
       h4("MaAsLin3"),
-      analysis_run_view(ns, "run",
-      uiOutput(ns("results_width_style")),
-      div(
-        id = ns("results_content"),
-        style = "width: var(--results-width, 700px); max-width: 100%;",
-      tabsetPanel(
-          id = ns("result_tab"),
-          tabPanel("Summary Plot", uiOutput(ns("summary"))),
-          tabPanel("Volcano Plot",
-            checkboxInput(ns("volcano_primary_only"), "Show only the primary variable", TRUE),
-            div(style = "overflow-x: auto;", plotOutput(ns("volcano"), height = "auto"))
-          ),
-          tabPanel(
-            "Results Table",
-            div(
-              style = "margin-top: 12px; margin-bottom: 18px;",
-              p("Abundance effects are relative fold changes among detected samples. Prevalence effects are detection odds ratios. Individual q-values apply to each model. Joint q-values combine evidence across both models."),
-              fluidRow(
-                column(6,
-                  selectInput(ns("view"), "Model", c("Abundance", "Prevalence", "All results"), width = "100%"),
-                  checkboxInput(ns("primary_only"), "Show only the primary variable", TRUE)
+      analysis_run_view(ns, "run", loading_label = "MaAsLin3 results",
+        uiOutput(ns("results_width_style")),
+        div(
+          id = ns("results_content"),
+          style = "width: var(--results-width, 700px); max-width: 100%;",
+          tabsetPanel(
+            id = ns("result_tab"),
+            tabPanel("Summary Plot", uiOutput(ns("summary"))),
+            tabPanel("Volcano Plot",
+              checkboxInput(ns("volcano_primary_only"), "Show only the primary variable", TRUE),
+              div(style = "overflow-x: auto;", uiOutput(ns("volcano_ui")))
+            ),
+            tabPanel(
+              "Results Table",
+              div(
+                style = "margin-top: 12px; margin-bottom: 18px;",
+                p("Abundance effects are relative fold changes among detected samples. Prevalence effects are detection odds ratios. Individual q-values apply to each model. Joint q-values combine evidence across both models."),
+                fluidRow(
+                  column(6,
+                    selectInput(ns("view"), "Model", c("Abundance", "Prevalence", "All results"), width = "100%"),
+                    checkboxInput(ns("primary_only"), "Show only the primary variable", TRUE)
+                  ),
+                  column(6,
+                    selectInput(ns("test"), "Significance test", c("Individual", "Joint"), width = "100%"),
+                    checkboxInput(ns("significant"), "Significant results only", FALSE)
+                  )
                 ),
-                column(6,
-                  selectInput(ns("test"), "Significance test", c("Individual", "Joint"), width = "100%"),
-                  checkboxInput(ns("significant"), "Significant results only", FALSE)
-                )
-              ),
-              p("Select a result row to inspect its abundance and prevalence."),
-              DT::DTOutput(ns("results")),
-              uiOutput(ns("association_detail"))
+                p("Select a result row to inspect its abundance and prevalence."),
+                DT::DTOutput(ns("results")),
+                uiOutput(ns("association_detail"))
+              )
+            )
+          ),
+          plot_legend_output(
+            ns, "figure_legend", c("summary_image", "volcano", "detail_abundance", "detail_prevalence")
+          ),
+          div(
+            style = "clear: both; margin-top: 16px;",
+            tags$hr(style = "margin: 14px 0 12px 0; border-top: 1px solid #d1d5db;"),
+            h5(icon("circle-info"), "MaAsLin3 Status"),
+            div(
+              class = "app-result-card app-status-card",
+              style = "width: 100%;",
+              verbatimTextOutput(ns("status"))
             )
           )
-        ),
-        plot_legend_output(
-          ns, "figure_legend", c("summary_image", "volcano", "detail_abundance", "detail_prevalence")
-        ),
-        div(
-          style = "clear: both; margin-top: 16px;",
-          tags$hr(style = "margin: 14px 0 12px 0; border-top: 1px solid #d1d5db;"),
-          h5(icon("circle-info"), "MaAsLin3 Status"),
-          div(
-            class = "app-result-card app-status-card",
-            style = "width: 100%;",
-            verbatimTextOutput(ns("status"))
-          )
         )
-      )
       )
     )
   )
@@ -155,13 +155,15 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     running <- reactiveVal(FALSE)
     next_run_at <- -Inf
 
-    draw_wait_message <- function(message_text) {
-      old_par <- graphics::par(no.readonly = TRUE)
-      on.exit(graphics::par(old_par), add = TRUE)
-      graphics::par(mar = c(0, 0, 0, 0))
-      graphics::plot.new()
-      graphics::text(0.5, 0.5, message_text, cex = 0.85)
-    }
+    plot_status <- reactive({
+      if (isTRUE(running())) {
+        list(message = plot_loading_message("MaAsLin3 results"), state = "loading")
+      } else if (isTruthy(input$run) && nzchar(status())) {
+        list(message = status(), state = "error")
+      } else {
+        list(message = "Click 'Run MaAsLin3' to start analysis.", state = "waiting")
+      }
+    })
 
     metadata <- reactive({
       req(ps_obj())
@@ -320,7 +322,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (length(strata) && length(subject)) stop("Matched strata and random intercepts cannot be used together.")
       if (any(strata %in% fixed)) stop("Choose a matched strata variable that is not a fixed effect.")
       if (anyDuplicated(special) || !all(special %in% fixed) ||
-          any(vapply(meta[special], is.numeric, logical(1)))) {
+            any(vapply(meta[special], is.numeric, logical(1)))) {
         stop("Choose distinct categorical fixed effects for group tests and ordered contrasts.")
       }
       if (any(unlist(config$interactions, use.names = FALSE) %in% special)) {
@@ -468,7 +470,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
           stop("Enter a q-value threshold greater than 0 and at most 1.")
         }
         if (length(config$prevalence) != 1L || !is.finite(config$prevalence) ||
-            config$prevalence < 0 || config$prevalence > 100) {
+              config$prevalence < 0 || config$prevalence > 100) {
           stop("Enter a prevalence filter between 0% and 100%.")
         }
         if (!requireNamespace("maaslin3", quietly = TRUE)) {
@@ -519,7 +521,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       read_bytes <- function(path) readBin(path, "raw", n = file.size(path))
       read_features <- function(filename) {
         utils::read.delim(file.path(out, "features", filename), row.names = 1,
-                         check.names = FALSE, comment.char = "")
+                          check.names = FALSE, comment.char = "")
       }
       list(
         settings = config, model = spec,
@@ -553,7 +555,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     output$status <- renderText({
       run <- result()
       message <- status()
-      if (isTRUE(running())) return("MaAsLin3 is queued or running. See the analysis queue for details.")
+      if (isTRUE(running())) return(plot_loading_message("MaAsLin3 results"))
       if (startsWith(message, "MaAsLin3:")) return(message)
       if (is.null(ps_obj())) return("Load data to run MaAsLin3.")
       if (!is.null(run) && !identical(run$settings, settings())) {
@@ -656,7 +658,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         axis.title = ggplot2::element_text(size = font + 2),
         axis.text = ggplot2::element_text(size = font, colour = "black"),
         axis.text.x = ggplot2::element_text(size = font, colour = "black"),
-        strip.text = ggplot2::element_text(size = font)
+        strip.text = ggplot2::element_text(size = 1.1 * font, face = "bold")
       ) + plot_legend_theme()
       style_panel <- function(panel) {
         fill_scale <- panel$scales$get_scales("fill")
@@ -706,23 +708,16 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     outputOptions(output, "summary_download_state", suspendWhenHidden = FALSE)
     output$summary <- renderUI({
       if (is.null(result())) {
-        return(plotOutput(session$ns("summary_wait"), height = "200px"))
+        return(do.call(plot_status_ui, plot_status()))
       }
       run <- current()
       if (is.null(run$summary_plot)) {
-        return(p(sprintf("No summary plot was produced at q ≤ %g. Check the results table and fit status.",
-                         run$settings$q)))
+        return(plot_status_ui(sprintf("No summary plot was produced at q ≤ %g. Check the results table and fit status.",
+                                      run$settings$q)))
       }
       div(style = "overflow-x: auto;",
           imageOutput(session$ns("summary_image"), height = "auto"))
     })
-    output$summary_wait <- renderPlot({
-      if (isTRUE(running())) {
-        draw_wait_message("MaAsLin3 is queued or running.")
-      } else {
-        draw_wait_message("Click 'Run MaAsLin3' to start analysis.")
-      }
-    }, height = 200)
     output$summary_image <- renderImage({
       png <- summary_png()
       file <- tempfile(fileext = ".png")
@@ -776,11 +771,11 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         ggplot2::geom_hline(yintercept = -log10(threshold), colour = "grey55", linetype = "dashed") +
         ggplot2::geom_point(alpha = 0.75, size = 2) +
         ggrepel::geom_text_repel(data = labels, ggplot2::aes(label = feature),
-                                size = 3, seed = 42, show.legend = FALSE) +
+                                 size = 3, seed = 42, show.legend = FALSE) +
         ggplot2::facet_wrap(~ model_label, scales = "free_x", drop = FALSE) +
         ggplot2::scale_colour_manual(values = c("Positive effect" = "#B54443",
-                                               "Negative effect" = "#3568A7",
-                                               "Above q cutoff" = "#808080")) +
+                                                "Negative effect" = "#3568A7",
+                                                "Above q cutoff" = "#808080")) +
         ggplot2::labs(
           x = "Model coefficient minus the tested null value",
           y = expression(-log[10]("individual q-value")),
@@ -792,23 +787,17 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         ) +
         ggplot2::theme_bw(base_size = req(input$summary_font)) +
         plot_legend_theme() +
-          plot_axis_label_theme(req(input$summary_font), 10) +
+        plot_axis_label_theme(req(input$summary_font), 10) +
         ggplot2::theme(strip.text = ggplot2::element_text(face = "bold"), legend.position = "bottom")
     })
 
+    output$volcano_ui <- fixed_size_plot_ui("volcano", 700, 1000, "summary_width", "summary_height",
+                                            plot_label = "MaAsLin3 volcano plot")
     output$volcano <- renderPlot({
-                                   if (is.null(result())) {
-                                     if (isTRUE(running())) {
-                                       draw_wait_message("MaAsLin3 is queued or running.")
-                                     } else {
-                                       draw_wait_message("Click 'Run MaAsLin3' to start analysis.")
-                                     }
-                                     return(invisible(NULL))
-                                   }
-                                   volcano_plot()
-                                 },
-                                 width = function() volcano_dimensions()$width,
-                                 height = function() if (is.null(result())) 200 else volcano_dimensions()$height)
+      if (is.null(result())) do.call(plot_status_stop, plot_status())
+      volcano_plot()
+    }, width = function() volcano_dimensions()$width,
+    height = function() if (is.null(result())) 200 else volcano_dimensions()$height)
     output$volcano_download <- downloadHandler("maaslin3-volcano.png", function(file) {
       size <- volcano_dimensions()
       ggplot2::ggsave(file, plot = volcano_plot(), device = ragg::agg_png, units = "in",
@@ -919,7 +908,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     detail_theme <- function() {
       req(isTruthy(input$summary_font), is.finite(input$summary_font))
       ggplot2::theme_minimal(base_size = input$summary_font) +
-      plot_legend_theme() +
+        plot_legend_theme() +
         plot_axis_label_theme(input$summary_font, 10) +
         ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
                        panel.grid.major.x = ggplot2::element_blank(),
@@ -939,9 +928,11 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         div(
           style = "display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px;",
           div(style = "min-width: 0;", h5("Abundance"), p(association_fit_label(detail, "abundance")),
-              plotOutput(session$ns("detail_abundance"), height = "300px")),
+              with_plot_loading_message(plotOutput(session$ns("detail_abundance"), height = "300px"),
+                                        "abundance detail plot")),
           div(style = "min-width: 0;", h5("Prevalence"), p(association_fit_label(detail, "prevalence")),
-              plotOutput(session$ns("detail_prevalence"), height = "300px"))
+              with_plot_loading_message(plotOutput(session$ns("detail_prevalence"), height = "300px"),
+                                        "prevalence detail plot"))
         )
       )
     })

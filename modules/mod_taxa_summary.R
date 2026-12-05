@@ -20,9 +20,8 @@ mod_taxa_summary_ui <- function(id) {
         numericInput(ns("plot_height"), "Plot Height (px)", 700, min = 300, max = 4000, step = 50)
       ),
       numericInput(ns("base_size"), "Base Font Size", 12, min = 6, max = 30, step = 1),
-      selectInput(ns("x_label_angle"), "X-Axis Label Angle", choices = c(
-        "0° Horizontal" = "0", "45° Diagonal" = "45", "90° Vertical" = "90"
-      ), selected = "45"),
+      selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+                  choices = plot_x_label_angle_choices, selected = "auto"),
       selectInput(ns("color_palette"), "Color Palette", bubble_plot_palettes, selected = "blues"),
       selectInput(ns("bubble_size"), "Bubble Size", choices = c(
         "Prevalence" = "prevalence", "Mean Relative Abundance" = "abundance",
@@ -110,11 +109,11 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     taxa_summary <- queued_analysis("Taxa Bubble Plot / Prevalence and abundance", function() {
       list(rank = rank_counts(), metadata = metadata(), order = plot_order(),
-        settings = list(
-          primary = input$primary,
-          secondary = input$secondary,
-          top_n = input$top_n
-        ))
+           settings = list(
+             primary = input$primary,
+             secondary = input$secondary,
+             top_n = input$top_n
+           ))
     }, function(request) {
       rank <- request$rank
       sample_ids <- colnames(rank$counts)
@@ -242,7 +241,17 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
     })
     outputOptions(output, "figure_legend", suspendWhenHidden = FALSE, priority = -10)
 
-    label_angle <- reactive(if (isTruthy(input$x_label_angle)) as.numeric(input$x_label_angle) else 45)
+    label_angle <- reactive({
+      if (!plot_x_label_angle_is_auto(input$x_label_angle)) return(as.numeric(input$x_label_angle))
+      cells <- taxa_summary()$cells
+      observed <- cells[cells$samples > 0L, , drop = FALSE]
+      n_panels <- dplyr::n_distinct(observed$panel)
+      label_size <- plot_axis_label_size(base_font(), 12)
+      # Reserve space for the taxon names, legend and gaps between panels.
+      inset <- plot_label_width_px(levels(cells$taxon), label_size) + 125 + 8 * max(0, n_panels - 1L)
+      plot_x_label_angle(input$x_label_angle, unique(as.character(observed$x)),
+                         bubble_display_width() - inset, dplyr::n_distinct(observed$panel, observed$x), label_size)
+    })
     x_title_gap <- reactive(switch(as.character(label_angle()), "45" = 14, "90" = 6, 8))
     base_font <- reactive(if (isTruthy(input$base_size)) input$base_size else 12)
     bubble_marker_size <- reactive({
@@ -257,12 +266,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
 
       # Measure the longest tick label across all panels and project it onto the vertical axis.
       label_size <- plot_axis_label_size(base_font(), 12)
-      ragg::agg_capture(res = 96)
-      on.exit(grDevices::dev.off())
-      grid::pushViewport(grid::viewport(gp = grid::gpar(fontfamily = "sans", fontsize = label_size)))
-      label_width <- max(grid::convertWidth(
-        grid::stringWidth(levels(summary$cells$x)), "inches", valueOnly = TRUE
-      )) * 96
+      label_width <- plot_label_width_px(levels(summary$cells$x), label_size)
       angle <- label_angle() * pi / 180
       label_depth <- label_width * sin(angle) + label_size * 96 / 72 * cos(angle)
       ceiling(label_depth + x_title_gap() * 96 / 72 + 4)
@@ -294,8 +298,8 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         ggplot2::scale_y_discrete(drop = FALSE, expand = ggplot2::expansion(add = y_padding)) +
         ggplot2::labs(x = summary$x_label, y = NULL) +
         ggplot2::theme_minimal(base_size = base_font(), base_family = "sans") +
-          plot_legend_theme() +
-          plot_axis_label_theme(base_font(), 12) +
+        plot_legend_theme() +
+        plot_axis_label_theme(base_font(), 12) +
         ggplot2::theme(
           legend.key.size = grid::unit(4, "mm"),
           legend.spacing.y = grid::unit(2, "mm"),
@@ -349,18 +353,27 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (fixed_color) p + ggplot2::scale_fill_identity() else p + metric_color_scale(metrics$color, "fill")
     }
 
-    plot_dimensions <- reactive({
-      if (identical(input$plot_size_mode, "manual")) {
-        req(isTruthy(input$plot_width), isTruthy(input$plot_height))
-        return(list(width = input$plot_width, height = input$plot_height))
-      }
+    bubble_auto_width <- reactive({
       cells <- taxa_summary()$cells
       n_columns <- nrow(unique(cells[cells$samples > 0L, c("x", "panel")]))
       n_columns <- max(1L, n_columns)
       per_column <- min(50, max(28, 110 / sqrt(n_columns)))
-      auto_width <- ceiling(min(2200, max(500, 350 + n_columns * per_column)))
-      list(width = "100%", max_width = auto_width,
-           height = max(380, 700 + 18 * (nlevels(cells$taxon) - 20)) + rotated_title_offset())
+      ceiling(min(2200, max(500, 350 + n_columns * per_column)))
+    })
+
+    bubble_display_width <- reactive({
+      if (identical(input$plot_size_mode, "manual")) return(req(input$plot_width))
+      width <- session$clientData[[paste0("output_", session$ns("bubble"), "_width")]]
+      if (length(width) == 1L && is.finite(width) && width > 0) min(width, bubble_auto_width()) else bubble_auto_width()
+    })
+
+    plot_dimensions <- reactive({
+      if (identical(input$plot_size_mode, "manual")) {
+        return(list(width = req(input$plot_width), height = req(input$plot_height)))
+      }
+      n_taxa <- nlevels(taxa_summary()$cells$taxon)
+      list(width = "100%", max_width = bubble_auto_width(),
+           height = max(380, 700 + 18 * (n_taxa - 20)) + rotated_title_offset())
     })
 
     plot_container <- function(id) {
@@ -434,7 +447,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       widget$x$layout$shapes <- lapply(widget$x$layout$shapes, function(shape) {
         # ggplotly can place panel borders under the data and drop their line width.
         if (identical(shape$type, "rect") && identical(shape$fillcolor, "transparent") &&
-            is.null(shape$ysizemode)) {
+              is.null(shape$ysizemode)) {
           shape$layer <- "above"
           shape$line$width <- 2
         } else if (identical(shape$type, "rect") && identical(shape$ysizemode, "pixel")) {
@@ -449,7 +462,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         if (is.null(annotation$annotationType) && identical(annotation$yanchor, "bottom")) {
           for (strip in strips) {
             if (isTRUE(abs(annotation$x - mean(c(strip$x0, strip$x1))) < 1e-6) &&
-                isTRUE(abs(annotation$y - strip$yanchor) < 1e-6)) {
+                  isTRUE(abs(annotation$y - strip$yanchor) < 1e-6)) {
               annotation$yanchor <- "middle"
               annotation$yshift <- mean(c(strip$y0, strip$y1))
               annotation$text <- paste0("<b>", htmltools::htmlEscape(annotation$text), "</b>")
@@ -500,12 +513,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       filename = function() "taxa_summary_bubble.png",
       content = function(file) {
         dimensions <- plot_dimensions()
-        width <- dimensions$width
-        if (!is.numeric(width)) {
-          width <- session$clientData[[paste0("output_", session$ns("bubble"), "_width")]]
-          if (length(width) != 1L || !is.finite(width) || width <= 0) width <- dimensions$max_width
-          width <- min(width, dimensions$max_width)
-        }
+        width <- bubble_display_width()
         ggplot2::ggsave(
           file, plot = summary_plot(), device = "png",
           width = width / 96, height = dimensions$height / 96, units = "in",

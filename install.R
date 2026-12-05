@@ -5,7 +5,7 @@
 # The package versions and remote GitHub commits are defined in renv.lock.
 # Run this script from the project root with either:
 #   Rscript install.R
-#   source("install.R")
+#   or source install.R from an R session
 #
 # Docker sets SIMPLEMICROBIOME_R_LIBRARY explicitly. For an interactive local
 # installation, the first writable default R library is used.

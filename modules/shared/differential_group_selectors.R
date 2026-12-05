@@ -1,4 +1,4 @@
-differential_group_selectors_ui <- function(ns, primary_id = "group_var", show_primary_type = FALSE) {
+differential_group_selectors_ui <- function(ns, primary_id = "group_var", show_primary_type = FALSE) { # nolint: object_length_linter.
   shiny::tagList(
     shiny::selectInput(ns(primary_id), "1. Primary Explanatory Variable", choices = NULL),
     if (show_primary_type) shiny::uiOutput(ns("primary_type_ui")),
@@ -9,7 +9,7 @@ differential_group_selectors_ui <- function(ns, primary_id = "group_var", show_p
   )
 }
 
-register_differential_group_selectors <- function(
+register_differential_group_selectors <- function( # nolint: object_length_linter.
     input, output, session, ps_obj,
     ids = c(primary = "group_var", secondary = "secondary_var", levels = "group_levels", reference = "reference_level"),
     primary = function() input[[ids[["primary"]]]], allow_continuous = FALSE,

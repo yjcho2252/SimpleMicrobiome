@@ -133,7 +133,7 @@ mod_barplot_ui <- function(id) {
                        value = 400, min = 300, step = 50)
         ),
         numericInput(ns("base_size"), "Base Font Size",
-                     value = 12, min = 6, max = 30, step = 1),
+                     value = 10, min = 6, max = 30, step = 1),
         selectInput(ns("color_palette"), "Color Palette", palette_choices, selected = "Paired"),
         hr(),
         h5(icon("download"), "Download"),
@@ -333,11 +333,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     generate_taxa_colors <- function(n) {
       if (n <= 0L) return(character(0))
       hues <- seq(15, 375, length.out = n + 1L)[seq_len(n)]
-      colors <- grDevices::hcl(h = hues, c = 100, l = 65)
-      return(colors)
+      grDevices::hcl(h = hues, c = 100, l = 65)
     }
 
-    build_disambiguated_rank_labels <- function(df_taxa, current_rank, rank_order) {
+    build_disambiguated_rank_labels <- function(df_taxa, current_rank, rank_order) { # nolint: object_length_linter.
       if (!current_rank %in% colnames(df_taxa)) {
         return(rep("Unassigned", nrow(df_taxa)))
       }
@@ -513,7 +512,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       tax_df$Full_Taxa_Name <- apply(tax_df, 1, function(taxa) {
         valid_ranks <- taxa[tax_ranks[tax_ranks %in% names(taxa)]]
         full_name_parts <- c()
-        for (i in 1:length(valid_ranks)) {
+        for (i in seq_along(valid_ranks)) {
           part <- valid_ranks[i]
           if (is.na(part) || part == "") {
             rk <- names(valid_ranks)[i]
@@ -533,7 +532,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       metadata <- as(phyloseq::sample_data(ps_rel), "data.frame")
       list(abundance = abundance, taxonomy = tax_df, metadata = metadata, tax_ranks = tax_ranks)
     }, helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank),
-       report_errors = TRUE)
+    report_errors = TRUE)
 
     barplot_summary <- queued_analysis("Taxa Bar Plot / Abundance summary", function() {
       req(ps_obj(), input$group_var, input$tax_level, input$name_display_mode,
@@ -678,7 +677,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     }, helpers = list(resolve_meta_colname = resolve_meta_colname,
                       build_disambiguated_rank_labels = build_disambiguated_rank_labels,
                       resolve_taxa_selection = resolve_taxa_selection),
-       report_errors = TRUE)
+    report_errors = TRUE)
 
     barplot_data <- reactive({
       tryCatch(barplot_summary(),
@@ -760,10 +759,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           sort_method <- input$sort_method
           ordered_sample_levels <- c()
           meta_df_base <- data$metadata
-          if (!"Sample" %in% names(meta_df_base)) { meta_df_base$Sample <- rownames(meta_df_base) }
+          if (!"Sample" %in% names(meta_df_base)) meta_df_base$Sample <- rownames(meta_df_base)
 
           required_vars <- c("Sample", primary_var)
-          if (!is.null(secondary_var_val)) { required_vars <- c(required_vars, secondary_var_val) }
+          if (!is.null(secondary_var_val)) required_vars <- c(required_vars, secondary_var_val)
 
           if (sort_method == "metadata_var") {
             req(input$sort_metadata_var)
@@ -794,8 +793,8 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
             main_top_taxa_name <- as.character(ordered_taxa_levels[1])
             df_sort <- df_plot %>%
               dplyr::filter(Taxa_Group == main_top_taxa_name) %>%
-              dplyr::group_by_at(c("Sample", primary_var, if(!is.null(secondary_var_val)) secondary_var_val)) %>%
-              dplyr::summarise(Sort_Abundance = sum(Abundance, na.rm = TRUE), .groups = 'drop')
+              dplyr::group_by_at(c("Sample", primary_var, if (!is.null(secondary_var_val)) secondary_var_val)) %>%
+              dplyr::summarise(Sort_Abundance = sum(Abundance, na.rm = TRUE), .groups = "drop")
 
             sort_args_taxa <- c(sort_args, dplyr::quo(dplyr::desc(!!dplyr::sym("Sort_Abundance"))), dplyr::sym("Sample"))
             df_sort_ordered <- df_sort %>% dplyr::arrange(!!!sort_args_taxa)
@@ -807,11 +806,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
 
           } else if (sort_method == "metadata_var") {
             req(input$secondary_sort)
-            sort_meta_var <- sort_metadata_var_resolved(); secondary_sort_crit <- input$secondary_sort; meta_df_sortable <- meta_df
+            sort_meta_var <- sort_metadata_var_resolved()
+            secondary_sort_crit <- input$secondary_sort
+            meta_df_sortable <- meta_df
 
             if (secondary_sort_crit == "taxa_top1") {
               main_top_taxa_name <- as.character(ordered_taxa_levels[1])
-              taxa_abun_data <- df_plot %>% dplyr::filter(Taxa_Group == main_top_taxa_name) %>% dplyr::group_by(Sample) %>% dplyr::summarise(Sort_Abundance = sum(Abundance, na.rm = TRUE), .groups = 'drop')
+              taxa_abun_data <- df_plot %>% dplyr::filter(Taxa_Group == main_top_taxa_name) %>% dplyr::group_by(Sample) %>% dplyr::summarise(Sort_Abundance = sum(Abundance, na.rm = TRUE), .groups = "drop")
               meta_df_sortable <- meta_df_sortable %>% dplyr::left_join(taxa_abun_data, by = "Sample")
             }
 
@@ -999,7 +1000,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       p <- p +
         ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(base_size, 12) +
+        plot_axis_label_theme(base_size, 10) +
         ggplot2::scale_y_continuous(
           expand = if (subgroup_headroom > 0) {
             ggplot2::expansion(add = c(0, subgroup_headroom / 2))
@@ -1132,7 +1133,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       layout$hoverlabel$font$family <- font_family
       for (axis_name in grep("^[xy]axis[0-9]*$", names(layout), value = TRUE)) {
         layout[[axis_name]]$tickfont$family <- font_family
-        layout[[axis_name]]$tickfont$size <- plot_axis_label_size(input$base_size, 12) * 96 / 72
+        layout[[axis_name]]$tickfont$size <- plot_axis_label_size(input$base_size, 10) * 96 / 72
         layout[[axis_name]]$tickfont$color <- "black"
       }
       layout$annotations <- lapply(layout$annotations, function(annotation) {
@@ -1244,7 +1245,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     })
     
     output$download_barplot <- downloadHandler(
-      filename = function() { paste0("taxa_barplot_", input$tax_level, "_", input$plot_mode, ".png") },
+      filename = function() paste0("taxa_barplot_", input$tax_level, "_", input$plot_mode, ".png"),
       content = function(file) {
         plot_width_in <- effective_plot_width() / 72
         plot_height_in <- effective_plot_height() / 72
@@ -1278,7 +1279,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     )
 
     output$download_barplot_matrix <- downloadHandler(
-      filename = function() { paste0("taxa_barplot_matrix_", input$tax_level, "_", input$plot_mode, ".tsv") },
+      filename = function() paste0("taxa_barplot_matrix_", input$tax_level, "_", input$plot_mode, ".tsv"),
       content = function(file) {
         req(barplot_matrix_reactive())
         readr::write_tsv(barplot_matrix_reactive(), file)
@@ -1376,4 +1377,3 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
 
   })
 }
-

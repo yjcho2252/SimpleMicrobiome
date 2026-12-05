@@ -69,8 +69,8 @@ mod_upset_ui <- function(id) {
               plot_legend_output(ns, "figure_legend", c("plot"))
             ),
             tabPanel("Results Table",
-              div(id = ns("core_taxa_frame"), style = table_style,
-                  DT::DTOutput(ns("core_taxa"))))
+                     div(id = ns("core_taxa_frame"), style = table_style,
+                         DT::DTOutput(ns("core_taxa"))))
           ),
           uiOutput(ns("core_table_width")),
           uiOutput(ns("status_box"))
@@ -86,8 +86,8 @@ mod_upset_ui <- function(id) {
               plot_legend_output(ns, "indval_figure_legend", c("indval_plot"))
             ),
             tabPanel("Results Table",
-              div(id = ns("indval_table_frame"), style = table_style,
-                  DT::DTOutput(ns("indval_table"))))
+                     div(id = ns("indval_table_frame"), style = table_style,
+                         DT::DTOutput(ns("indval_table"))))
           ),
           uiOutput(ns("indval_table_width")),
           uiOutput(ns("indval_status_box"))
@@ -131,7 +131,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       values <- group_values()
       choices <- sort(unique(values[!is.na(values) & nzchar(values)]))
       updateSelectizeInput(session, "levels", choices = choices,
-                          selected = if (length(choices) <= 12L) choices else character())
+                           selected = if (length(choices) <= 12L) choices else character())
     }, ignoreNULL = FALSE)
 
     indval_pattern_cap <- reactive({
@@ -195,8 +195,8 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         rownames(relative) <- ranked$labels[detected]
         groups <- factor(values[keep], levels = config$groups)
         fit <- indicspecies::multipatt(t(relative), groups, func = "IndVal.g",
-                                     max.order = config$max_pattern_size,
-                                     control = permute::how(nperm = 999))
+                                       max.order = config$max_pattern_size,
+                                       control = permute::how(nperm = 999))
         group_rows <- match(config$groups, as.character(groups))
         pattern_groups <- lapply(seq_len(ncol(fit$comb)), function(i) {
           config$groups[as.logical(fit$comb[group_rows, i])]
@@ -273,7 +273,9 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       groups <- input$levels
       max_size <- if (identical(input$analysis_mode, "indval")) {
         min(length(groups), indval_pattern_size())
-      } else length(groups)
+      } else {
+        length(groups)
+      }
       sizes <- c("all", as.character(seq_len(max_size)))
       current <- input$pattern_size
       updateSelectInput(session, "pattern_size", choices = stats::setNames(sizes, c("All", sizes[-1L])),
@@ -441,7 +443,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       labels <- draw_indval(size)
       indval_hit_map <<- pattern_hit_map("indval_patterns", labels)
     }, width = function() indval_width(), height = function() indval_height(), res = 96,
-       execOnResize = TRUE)
+    execOnResize = TRUE)
     outputOptions(output, "indval_plot", suspendWhenHidden = FALSE)
     displayed_indicators <- reactive({
       results <- significant_indicators()
@@ -459,7 +461,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         paste("Grouping variable:", config$group),
         paste("Taxonomic level:", config$rank),
         paste("Samples per group:", paste(sprintf("%s (%d)", names(sample_counts),
-                                                   as.integer(sample_counts)), collapse = ", ")),
+                                                  as.integer(sample_counts)), collapse = ", ")),
         paste("Maximum groups per pattern:", config$max_pattern_size),
         paste("BH-adjusted q-value cutoff:", format(req(input$q_cutoff))),
         paste("Taxa tested:", nrow(data$indicators)),
@@ -561,13 +563,13 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
     outputOptions(output, "plot_container", suspendWhenHidden = FALSE)
     register_automatic_analysis_status(output, active, displayed_result,
                                        "Choose data and at least two groups to analyze core or indicator taxa.",
-                                       updating_message = "Analyzing taxa. Please wait...")
+                                       updating_message = plot_loading_message("taxa analysis"))
     output$plot <- renderPlot({
       core_hit_map <<- NULL
       draw_upset()
       core_hit_map <<- pattern_hit_map("core_patterns", plotted_core_patterns()$Code)
     }, width = function() dimensions()[["width"]], height = function() dimensions()[["height"]], res = 96,
-       execOnResize = TRUE)
+    execOnResize = TRUE)
     outputOptions(output, "plot", suspendWhenHidden = FALSE)
     output$figure_legend <- renderUI({
       req_plot_legend_tab(session, "mod_upset")

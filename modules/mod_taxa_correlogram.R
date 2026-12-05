@@ -42,9 +42,8 @@ mod_taxa_correlogram_ui <- function(id) {
         numericInput(ns("plot_height"), "Plot Height (px)", 750, min = 400, max = 3000, step = 50)
       ),
       numericInput(ns("base_size"), "Base Font Size", 11, min = 6, max = 30),
-      selectInput(ns("x_label_angle"), "X-Axis Label Angle", choices = c(
-        "0° Horizontal" = "0", "45° Diagonal" = "45", "90° Vertical" = "90"
-      ), selected = "45"),
+      selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+                  choices = plot_x_label_angle_choices, selected = "auto"),
       selectInput(ns("color_palette"), "Color Palette", diverging_plot_palettes, selected = "blue_red"),
       checkboxInput(ns("cluster"), "Cluster Taxa", TRUE),
       checkboxInput(ns("show_significance_marks"), "Show Significance Marks (*)", FALSE),
@@ -223,7 +222,12 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
       font <- if (isTruthy(input$base_size)) input$base_size else 11
       circle_size <- if (isTruthy(input$max_circle_size)) input$max_circle_size else 8
       colors <- diverging_plot_colors(input$color_palette)
-      angle <- if (isTruthy(input$x_label_angle)) as.numeric(input$x_label_angle) else 45
+      x_labels <- levels(droplevels(view$cells$x))
+      y_labels <- levels(droplevels(view$cells$y))
+      label_size <- plot_axis_label_size(font, 11)
+      angle <- plot_x_label_angle(input$x_label_angle, x_labels,
+                                  min(dimensions()[["width"]] - plot_label_width_px(y_labels, label_size) - 75,
+                                      dimensions()[["height"]] - 50), length(x_labels), label_size)
       visible <- if (isTRUE(input$mask) && length(view$labels) > 1L) {
         view$cells[view$cells$significant, , drop = FALSE]
       } else {
@@ -250,8 +254,8 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
             legend.key.width = grid::unit(3, "mm"), legend.key.height = grid::unit(26, "mm")
           ))
         ) +
-        ggplot2::scale_x_discrete(limits = levels(droplevels(view$cells$x))) +
-        ggplot2::scale_y_discrete(limits = levels(droplevels(view$cells$y))) +
+        ggplot2::scale_x_discrete(limits = x_labels) +
+        ggplot2::scale_y_discrete(limits = y_labels) +
         ggplot2::coord_fixed() +
         ggplot2::labs(x = NULL, y = NULL) +
         ggplot2::theme_minimal(base_size = font) +

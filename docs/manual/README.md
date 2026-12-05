@@ -1,5 +1,10 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.2 Highlights
+
+- Click a taxon cell in Association Heatmap's **Group Summary** or **Individual Samples** view to open a **Taxa Comparison** preview below the heatmap.
+- **X-Axis Label Angle** defaults to **Auto** wherever the control is available. Plot loading messages and spinners are more consistent across modules.
+
 ## v1.3.1 Highlights
 
 - Check the **Analysis queue** heading to see whether your latest active job is waiting, next in line, or in progress. Expand it to see the status of all your active jobs and estimated start times when available.

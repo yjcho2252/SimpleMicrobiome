@@ -133,68 +133,68 @@ mod_sparcc_ui <- function(id) {
       ),
       mainPanel(
         h4("SparCC Network"),
-        analysis_run_view(ns, "run_network_btn",
-        tags$div(
-          id = ns("sparcc_tab_container"),
-          style = "max-width: 100%;",
-          tabsetPanel(
-            id = ns("sparcc_active_tab"),
-          tabPanel(
-            "All",
-            downloadButton(ns("download_network_plot_all"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
-            tags$div(
-              style = "margin-top: 8px;",
-              plotOutput(ns("network_plot_all"), height = "auto")
+        analysis_run_view(ns, "run_network_btn", loading_label = "SparCC results",
+          tags$div(
+            id = ns("sparcc_tab_container"),
+            style = "max-width: 100%;",
+            tabsetPanel(
+              id = ns("sparcc_active_tab"),
+              tabPanel(
+                "All",
+                downloadButton(ns("download_network_plot_all"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                tags$div(
+                  style = "margin-top: 8px;",
+                  uiOutput(ns("network_plot_all_ui"))
+                )
+              ),
+              tabPanel(
+                "Connected",
+                downloadButton(ns("download_network_plot_connected"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                tags$div(
+                  style = "margin-top: 8px;",
+                  uiOutput(ns("network_plot_connected_ui"))
+                )
+              ),
+              tabPanel(
+                "Table",
+                downloadButton(ns("download_edge_table_all"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                tags$div(
+                  class = "sparcc-dt-panel",
+                  DTOutput(ns("edge_table_all"))
+                )
+              ),
+              tabPanel("Summary", verbatimTextOutput(ns("network_summary"))),
+              tabPanel(
+                "Comparison Network",
+                downloadButton(ns("download_comparison_network_plot"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                tags$div(
+                  style = "margin-top: 8px;",
+                  uiOutput(ns("comparison_network_plot_ui"))
+                )
+              ),
+              tabPanel(
+                "Differential Edges",
+                downloadButton(ns("download_comparison_edge_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                tags$div(
+                  class = "sparcc-dt-panel",
+                  DTOutput(ns("comparison_edge_table"))
+                )
+              ),
+              tabPanel("Comparison Summary", verbatimTextOutput(ns("comparison_summary"))),
+              tabPanel(
+                "Hub Table",
+                downloadButton(ns("download_hub_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                tags$div(
+                  class = "sparcc-dt-panel",
+                  DTOutput(ns("hub_table"))
+                )
+              )
             )
           ),
-          tabPanel(
-            "Connected",
-            downloadButton(ns("download_network_plot_connected"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
-            tags$div(
-              style = "margin-top: 8px;",
-              plotOutput(ns("network_plot_connected"), height = "auto")
-            )
-          ),
-          tabPanel(
-            "Table",
-            downloadButton(ns("download_edge_table_all"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
-            tags$div(
-              class = "sparcc-dt-panel",
-              DTOutput(ns("edge_table_all"))
-            )
-          ),
-          tabPanel("Summary", verbatimTextOutput(ns("network_summary"))),
-          tabPanel(
-            "Comparison Network",
-            downloadButton(ns("download_comparison_network_plot"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
-            tags$div(
-              style = "margin-top: 8px;",
-              plotOutput(ns("comparison_network_plot"), height = "auto")
-            )
-          ),
-          tabPanel(
-            "Differential Edges",
-            downloadButton(ns("download_comparison_edge_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
-            tags$div(
-              class = "sparcc-dt-panel",
-              DTOutput(ns("comparison_edge_table"))
-            )
-          ),
-          tabPanel("Comparison Summary", verbatimTextOutput(ns("comparison_summary"))),
-          tabPanel(
-            "Hub Table",
-            downloadButton(ns("download_hub_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
-            tags$div(
-              class = "sparcc-dt-panel",
-              DTOutput(ns("hub_table"))
-            )
-          )
-          )
-        ),
-        plot_legend_output(ns, "sparcc_legend_box", c("network_plot_all", "network_plot_connected", "comparison_network_plot", "edge_table_all", "network_summary", "comparison_edge_table", "comparison_summary", "hub_table")),
-        uiOutput(ns("sparcc_status_separator")),
-        h5(icon("circle-info"), "SparCC Status"),
-        uiOutput(ns("sparcc_status_box"))
+          plot_legend_output(ns, "sparcc_legend_box", c("network_plot_all", "network_plot_connected", "comparison_network_plot", "edge_table_all", "network_summary", "comparison_edge_table", "comparison_summary", "hub_table")),
+          uiOutput(ns("sparcc_status_separator")),
+          h5(icon("circle-info"), "SparCC Status"),
+          uiOutput(ns("sparcc_status_box"))
         )
       )
     )
@@ -222,13 +222,6 @@ mod_sparcc_server <- function(id, ps_obj) {
       updateSelectInput(session, "tax_level", choices = rank_choices, selected = selected_rank)
     }, ignoreInit = FALSE)
 
-    draw_wait_message <- function(message_text) {
-      old_par <- graphics::par(no.readonly = TRUE)
-      on.exit(graphics::par(old_par), add = TRUE)
-      graphics::par(mar = c(0, 0, 0, 0))
-      graphics::plot.new()
-      graphics::text(0.5, 0.5, message_text, cex = 0.85)
-    }
 
     observe({
       width_px <- suppressWarnings(as.integer(input$plot_width))
@@ -671,15 +664,15 @@ mod_sparcc_server <- function(id, ps_obj) {
 
         weight_mat <- adja_mat
         if (!is.null(assoc) &&
-            is.matrix(assoc) &&
-            nrow(assoc) == nrow(adja_mat) &&
-            ncol(assoc) == ncol(adja_mat)) {
+              is.matrix(assoc) &&
+              nrow(assoc) == nrow(adja_mat) &&
+              ncol(assoc) == ncol(adja_mat)) {
           if (!is.null(rownames(adja_mat)) &&
-              !is.null(colnames(adja_mat)) &&
-              !is.null(rownames(assoc)) &&
-              !is.null(colnames(assoc)) &&
-              all(rownames(adja_mat) %in% rownames(assoc)) &&
-              all(colnames(adja_mat) %in% colnames(assoc))) {
+                !is.null(colnames(adja_mat)) &&
+                !is.null(rownames(assoc)) &&
+                !is.null(colnames(assoc)) &&
+                all(rownames(adja_mat) %in% rownames(assoc)) &&
+                all(colnames(adja_mat) %in% colnames(assoc))) {
             assoc <- assoc[rownames(adja_mat), colnames(adja_mat), drop = FALSE]
           }
           weight_mat[adja_mat != 0] <- assoc[adja_mat != 0]
@@ -778,7 +771,7 @@ mod_sparcc_server <- function(id, ps_obj) {
       apply_disambiguated_taxrank = apply_disambiguated_taxrank,
       summarize_network_structure = summarize_network_structure
     ), trigger = function() if (isTRUE(network_run_nonce() > 0L)) network_run_nonce(),
-       report_errors = TRUE)
+    report_errors = TRUE)
 
     register_queue_button(network_job, network_running, session, "toggle-sparcc-run-btn",
                           "run_network_btn", "Run SparCC")
@@ -886,7 +879,7 @@ mod_sparcc_server <- function(id, ps_obj) {
           paste0("Mode: ", analysis_mode),
           paste0("Group variable: ", selected_group_var),
           sample_count_line,
-          if (isTRUE(network_running())) "Status: Queued or running." else "Status: Run network to compute available groups.",
+          if (isTRUE(network_running())) paste("Status:", plot_loading_message("SparCC network")) else "Status: Run network to compute available groups.",
           sep = "\n"
         ))
       }
@@ -1249,21 +1242,21 @@ mod_sparcc_server <- function(id, ps_obj) {
         ggplot2::scale_size(name = "Node degree", range = c(2.5, 7)) +
         ggplot2::theme_void() +
         plot_legend_theme() +
+        plot_title_theme(hjust = 0.5) +
         ggplot2::theme(
-          panel.border = ggplot2::element_rect(color = "grey70", fill = NA, linewidth = 0.4),
-          plot.title = ggplot2::element_text(hjust = 0.5, face = "bold")
+          panel.border = ggplot2::element_rect(color = "grey70", fill = NA, linewidth = 0.4)
         ) +
         ggplot2::ggtitle(paste0(run_settings$tax_level, "-Level SparCC Differential Network (Two-Group Comparison)"))
     }
 
+    output$comparison_network_plot_ui <- fixed_size_plot_ui("comparison_network_plot", 800, 550,
+                                                            plot_label = "SparCC differential network")
     output$comparison_network_plot <- renderPlot({
       if (is.null(input$run_network_btn) || input$run_network_btn < 1) {
-        draw_wait_message("Click 'Run SparCC' to start analysis.")
-        return(invisible(NULL))
+        plot_status_stop("Click 'Run SparCC' to start analysis.")
       }
       if (isTRUE(network_running())) {
-        draw_wait_message("SparCC analysis is queued or running.")
-        return(invisible(NULL))
+        plot_status_stop(plot_loading_message("SparCC differential network"), "loading")
       }
       res <- display_network_result()
       validate(need(identical(res$run_settings$analysis_mode, "Compare two groups"), "Enable 'Compare two groups' to view differential network."))
@@ -1321,6 +1314,7 @@ mod_sparcc_server <- function(id, ps_obj) {
       }
     )
     outputOptions(output, "comparison_network_plot", suspendWhenHidden = FALSE)
+    outputOptions(output, "comparison_network_plot_ui", suspendWhenHidden = FALSE)
     outputOptions(output, "download_comparison_network_plot", suspendWhenHidden = FALSE)
 
 
@@ -1499,12 +1493,12 @@ mod_sparcc_server <- function(id, ps_obj) {
         ggplot2::scale_size(name = if (identical(size_var, "Abundance")) "Node size: Relative Abundance" else "Node size: Connectivity", range = c(2.4, 7.2)) +
         ggplot2::theme_void() +
         plot_legend_theme() +
+        plot_title_theme(size = 12, hjust = 0.5) +
         ggplot2::theme(
           strip.text = ggplot2::element_text(face = "bold", size = 10, margin = ggplot2::margin(t = 4, b = 4)),
           strip.background = ggplot2::element_rect(fill = "grey95", color = "grey65", linewidth = 0.4),
           panel.spacing = grid::unit(6, "mm"),
-          panel.border = ggplot2::element_rect(color = "grey70", fill = NA, linewidth = 0.4),
-          plot.title = ggplot2::element_text(hjust = 0.5, face = "bold", size = 12, margin = ggplot2::margin(b = 10))
+          panel.border = ggplot2::element_rect(color = "grey70", fill = NA, linewidth = 0.4)
         ) +
         ggplot2::ggtitle(
           if (connected_only) {
@@ -1539,14 +1533,14 @@ mod_sparcc_server <- function(id, ps_obj) {
       edge_tbl
     })
 
+    output$network_plot_all_ui <- fixed_size_plot_ui("network_plot_all", 800, 550,
+                                                     plot_label = "SparCC network")
     output$network_plot_all <- renderPlot({
       if (is.null(input$run_network_btn) || input$run_network_btn < 1) {
-        draw_wait_message("Click 'Run SparCC' to start analysis.")
-        return(invisible(NULL))
+        plot_status_stop("Click 'Run SparCC' to start analysis.")
       }
       if (isTRUE(network_running())) {
-        draw_wait_message("SparCC analysis is queued or running.")
-        return(invisible(NULL))
+        plot_status_stop(plot_loading_message("SparCC network"), "loading")
       }
       res <- display_network_result()
       draw_network_plot(res, connected_only = FALSE)
@@ -1564,14 +1558,14 @@ mod_sparcc_server <- function(id, ps_obj) {
       if (!is.finite(w) || is.na(w) || w <= 0) 800 else w
     })
 
+    output$network_plot_connected_ui <- fixed_size_plot_ui("network_plot_connected", 800, 550,
+                                                           plot_label = "SparCC connected network")
     output$network_plot_connected <- renderPlot({
       if (is.null(input$run_network_btn) || input$run_network_btn < 1) {
-        draw_wait_message("Click 'Run SparCC' to start analysis.")
-        return(invisible(NULL))
+        plot_status_stop("Click 'Run SparCC' to start analysis.")
       }
       if (isTRUE(network_running())) {
-        draw_wait_message("SparCC analysis is queued or running.")
-        return(invisible(NULL))
+        plot_status_stop(plot_loading_message("SparCC connected network"), "loading")
       }
       res <- display_network_result()
       draw_network_plot(res, connected_only = TRUE)
@@ -1737,4 +1731,3 @@ mod_sparcc_server <- function(id, ps_obj) {
 
   })
 }
-

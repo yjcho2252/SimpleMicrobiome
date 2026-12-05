@@ -224,6 +224,7 @@ mod_beta_ui <- function(id) {
       
       mainPanel(
         width = 9,
+        class = "diversity-results",
         h4("Beta Diversity"),
         plot_data_wait_view(ns,
           tags$div(
@@ -231,11 +232,13 @@ mod_beta_ui <- function(id) {
             style = "max-width: 100%;",
             conditionalPanel(
               "input.analysis_method === 'PCoA'", ns = ns,
-              uiOutput(ns("pcoa_plot_ui"))
+              uiOutput(ns("pcoa_plot_ui"),
+                       `data-loading-message` = plot_loading_message("PCoA plot"))
             ),
             conditionalPanel(
               "input.analysis_method === 'NMDS'", ns = ns,
-              uiOutput(ns("nmds_plot_ui")),
+              uiOutput(ns("nmds_plot_ui"),
+                       `data-loading-message` = plot_loading_message("NMDS plot")),
               tags$div(
                 style = "margin-top: 12px; display: flex; gap: 10px; align-items: center;",
                 actionButton(
@@ -578,7 +581,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     })
     
     plot_shape_var <- reactive({
-      if (secondary_group_var() == "None") { NULL } else { secondary_group_var() }
+      if (secondary_group_var() == "None") NULL else secondary_group_var()
     })
     
     dist_method <- reactive({
@@ -699,7 +702,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       taxa[missing] <- rownames(counts)[missing]
       rowsum(counts, taxa)
     },
-      helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
+    helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
 
     observe({
       counts <- sample_color_tax_counts()
@@ -708,9 +711,10 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
                            choices = c("Choose a taxon" = "", choices), selected = "", server = TRUE)
     })
 
-    sample_color_alpha <- queued_analysis("Beta Diversity / Sample richness", function() {
+    # Every metric is computed once, so switching the Alpha Metric does not rerun rarefaction.
+    sample_color_richness <- queued_analysis("Beta Diversity / Sample richness", function() {
       require_analysis_queue_tab(session, "Beta Diversity")
-      list(ps = req(ps_obj()), metric = req(input$sample_alpha_metric))
+      list(ps = req(ps_obj()))
     }, function(request) {
       ps <- request$ps
       depth <- min(phyloseq::sample_sums(ps), 100000)
@@ -720,8 +724,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       ps <- phyloseq::rarefy_even_depth(
         ps, sample.size = depth, rngseed = 42, replace = FALSE, verbose = FALSE
       )
-      metric <- request$metric
-      richness <- phyloseq::estimate_richness(ps, measures = metric)
+      phyloseq::estimate_richness(ps, measures = c("Observed", "Chao1", "Shannon", "Simpson"))
+    })
+
+    sample_color_alpha <- reactive({
+      metric <- req(input$sample_alpha_metric)
+      richness <- sample_color_richness()
+      if (is.null(richness)) return(NULL)
       list(values = setNames(richness[[metric]], rownames(richness)),
            label = if (metric == "Simpson") "Simpson (1-D)" else metric)
     })
@@ -732,7 +741,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         return(sample_color_alpha())
       }
       if (mode != "taxon" || !isTruthy(input$sample_color_taxon) ||
-          !isTruthy(input$sample_color_tax_rank)) {
+            !isTruthy(input$sample_color_tax_rank)) {
         return(NULL)
       }
       counts <- sample_color_tax_counts()
@@ -951,7 +960,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         candidates = colnames(scaled_env), global_best = global_best
       )
     },
-      helpers = list(normalize_beta = normalize_beta, apply_disambiguated_taxrank = apply_disambiguated_taxrank), trigger = function() input$run_bioenv)
+    helpers = list(normalize_beta = normalize_beta, apply_disambiguated_taxrank = apply_disambiguated_taxrank), trigger = function() input$run_bioenv)
 
     display_bioenv_result <- reactive({
       result <- bioenv_result()
@@ -972,7 +981,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         tags$div(
           class = "app-result-card",
           tags$p(tags$strong("Best combination"), paste0(" ", best$variables, " (Spearman \u03c1 = ",
-                                                        formatC(best$rho, digits = 4, format = "f"), ")")),
+                                                         formatC(best$rho, digits = 4, format = "f"), ")")),
           tags$p(sprintf("%s level, %s distance. %d samples included, %d excluded. %d combinations evaluated.",
                          result$settings$tax_level, result$distance, result$included,
                          result$excluded, result$combinations)),
@@ -984,7 +993,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           if (is.null(test)) {
             tags$p("Global BEST uses independent samples. Only the BIOENV search was run in within-subject pairing mode.")
           },
-          plotOutput(session$ns("bioenv_plot"), height = "230px"),
+          with_plot_loading_message(plotOutput(session$ns("bioenv_plot"), height = "230px"),
+                                    "BIOENV plot"),
           downloadButton(session$ns("download_bioenv"), "Download BIOENV TSV"),
           if (!is.null(test)) {
             tagList(
@@ -1009,7 +1019,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
                 "%s comparisons. %d permuted maxima met or exceeded the observed maximum.",
                 format(test$comparisons, big.mark = ",", scientific = FALSE), test$exceedances
               )),
-              plotOutput(session$ns("bioenv_best_plot"), height = "230px"),
+              with_plot_loading_message(plotOutput(session$ns("bioenv_best_plot"), height = "230px"),
+                                        "Global BEST plot"),
               downloadButton(session$ns("download_bioenv_best"), "Download Global BEST TSV")
             )
           }
@@ -1216,12 +1227,12 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       cluster_next_allowed_at(now_ts + 10)
       cluster_request(list(run = input$run_clustering, normalization = normalization, method = dist_method(),
                            primary = primary_group_var(), secondary = secondary_group_var(),
-                             settings = list(
-                               cluster_mode = input$cluster_mode,
-                               cluster_k_min = input$cluster_k_min,
-                               cluster_k_max = input$cluster_k_max,
-                               cluster_k = input$cluster_k
-                             )))
+                           settings = list(
+                             cluster_mode = input$cluster_mode,
+                             cluster_k_min = input$cluster_k_min,
+                             cluster_k_max = input$cluster_k_max,
+                             cluster_k = input$cluster_k
+                           )))
     }, ignoreInit = TRUE)
 
     clustering <- queued_analysis("Beta Diversity / Clustering", cluster_request, function(request) {
@@ -1292,13 +1303,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       result
     }, helpers = list(normalize_beta = normalize_beta, apply_disambiguated_taxrank = apply_disambiguated_taxrank,
                       phyloseq_signature = phyloseq_signature, coerce_group_vars_to_factor = coerce_group_vars_to_factor),
-       trigger = cluster_request)
+    trigger = cluster_request)
     register_queue_button(clustering, cluster_running, session, "toggle-cluster-run-btn",
                           "run_clustering", "Run Clustering")
     observe({
       outcome <- queued_analysis_outcome(clustering)
       cluster_result_val(list(result = outcome$value,
-        note = if (outcome$ok) "Clustering completed successfully." else outcome$message))
+                              note = if (outcome$ok) "Clustering completed successfully." else outcome$message))
     })
 
     cluster_lookup <- reactive({
@@ -1625,7 +1636,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     }, helpers = list(normalize_beta = normalize_beta, apply_disambiguated_taxrank = apply_disambiguated_taxrank,
                       run_beta_nmds = run_beta_nmds, phyloseq_signature = phyloseq_signature,
                       coerce_group_vars_to_factor = coerce_group_vars_to_factor),
-       trigger = envfit_request)
+    trigger = envfit_request)
     register_queue_button(envfit, envfit_running, session, "toggle-envfit-run-btn",
                           "run_envfit", "Run EnvFit")
     observe({
@@ -1706,6 +1717,14 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       return(ps_data)
     })
 
+    ordination_group_breaks <- function(variable) {
+      order_config <- plot_order()
+      function(values) {
+        ordered <- levels(plot_order_factor(values, variable, order_config, values))
+        plot_order_levels(values, ordered)
+      }
+    }
+
     build_ordination_plot <- function(ps, ord, group_var, shape_var) {
       plot_data <- phyloseq::plot_ordination(ps, ord, justDF = TRUE)
       x_col <- names(plot_data)[1L]
@@ -1717,13 +1736,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       if (!is.null(shape_var)) {
         p <- p + ggplot2::aes(shape = .data[[shape_var]])
       }
-      add_sample_points(p)
+      add_sample_points(p, shape_var) +
+        ggplot2::scale_colour_manual(values = primary_color_map(), breaks = ordination_group_breaks(group_var))
     }
 
-    add_sample_points <- function(p) {
+    add_sample_points <- function(p, shape_var) {
       overlay <- sample_color_data()
       dot_size <- input$dot_size
-      shape_var <- plot_shape_var()
       shape_levels <- if (!is.null(shape_var)) levels(droplevels(factor(p$data[[shape_var]])))
       p$layers <- list()
       if (length(shape_levels)) {
@@ -1734,6 +1753,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         # Reuse symbols beyond the standard palette so every sample remains visible.
         p <- p + ggplot2::scale_shape_manual(
           values = setNames(rep_len(palette, length(shape_levels)), shape_levels),
+          breaks = ordination_group_breaks(shape_var),
           na.value = 16
         )
       }
@@ -1744,7 +1764,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         if (length(shape_levels) > 5L) {
           # Draw an outline behind the group symbol when fillable shapes are insufficient.
           return(p + ggplot2::geom_point(color = "black", size = dot_size + 0.4, show.legend = FALSE) +
-            ggplot2::geom_point(size = dot_size))
+                   ggplot2::geom_point(size = dot_size))
         }
         group_var <- primary_group_var()
         point_mapping <- ggplot2::aes(
@@ -1821,7 +1841,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     
     axis_limits <- reactive({
       build_limits <- function(min_val, max_val) {
-        if (all(is.na(c(min_val, max_val)))) { NULL } else { c(min_val, max_val) }
+        if (all(is.na(c(min_val, max_val)))) NULL else c(min_val, max_val)
       }
       list(x = build_limits(input$x_min, input$x_max),
            y = build_limits(input$y_min, input$y_max))
@@ -1881,7 +1901,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     }
     
     
-    pcoa_ordination_reactive <- queued_analysis("Beta Diversity / PCoA", function() {
+    pcoa_ordination_reactive <- cached_analysis(function() {
       list(ps = req(ps_normalized_local()), distance = beta_distance())
     }, function(request) {
       phyloseq::ordinate(request$ps, method = "PCoA", distance = request$distance)
@@ -1914,7 +1934,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       group_var <- primary_group_var()
       p <- build_ordination_plot(ps_data_for_plot, ord, group_var, plot_shape_var())
       plot_data <- p$data
-      p <- p + ggplot2::scale_color_manual(values = primary_color_map())
       
       if (input$show_ellipses) {
         p <- p + ggplot2::stat_ellipse(ggplot2::aes(group = .data[[group_var]], shape = NULL), level = 0.80)
@@ -1923,6 +1942,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       p <- p + ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
         plot_axis_label_theme(base_size, 14) +
+        plot_title_theme(base_size) +
         ggplot2::labs(title = paste0("PCoA - ", distance_label(), " (", input$beta_tax_level, " Level)"),
                       color = primary_group_var(),
                       shape = if (is.null(plot_shape_var())) NULL else plot_shape_var(),
@@ -1930,7 +1950,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
                       y = y_axis_label) +
         ggplot2::theme(
           panel.border = ggplot2::element_rect(colour = "black", fill = NA, linewidth = 1),
-          plot.title = ggplot2::element_text(size = base_size + 3, face = "bold"),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
           legend.title = ggplot2::element_text(face = "bold")
@@ -2224,43 +2243,21 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     }
 
     output$pcoa_plot_out <- renderPlot({
-      tryCatch(
-        {
-          plot <- add_marginal_density(pcoa_plot_reactive())
-          if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
-        },
-        `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE),
-        error = function(e) {
-          msg <- conditionMessage(e)
-          if (grepl("No samples are currently selected|at least one sample", msg, ignore.case = TRUE)) {
-            graphics::plot.new()
-            graphics::text(
-              0.5, 0.5,
-              "No samples are currently selected.\nPlease select at least one sample in Preprocessing.",
-              cex = 0.85
-            )
-          } else {
-            graphics::plot.new()
-            graphics::text(
-              0.5, 0.5,
-              paste0("PCoA plot is not ready yet. Please wait...\n", msg),
-              cex = 0.85
-            )
-          }
-        }
-      )
+      validate_taxa_plot_data(ps_obj(), "beta diversity plot")
+      plot <- add_marginal_density(pcoa_plot_reactive())
+      if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
     })
     
-    nmds_ordination_reactive <- queued_analysis("Beta Diversity / NMDS", function() {
+    nmds_ordination_reactive <- cached_analysis(function() {
       ps <- req(ps_normalized_local())
       list(ps = ps, distance = ordination_distance(), redraw = input$redraw_nmds,
            dimensions = nmds_dimensions, trymax = nmds_trymax)
     }, function(request) {
       redraw_index <- if (is.null(request$redraw)) 0L else as.integer(request$redraw)
-      set.seed(42L + redraw_index)
-      run_beta_nmds(request$ps, request$distance, request$dimensions, request$trymax)
-    },
-      helpers = list(run_beta_nmds = run_beta_nmds))
+      # Seed locally so the app session's random stream is left untouched.
+      withr::with_seed(42L + redraw_index,
+                       run_beta_nmds(request$ps, request$distance, request$dimensions, request$trymax))
+    })
 
     nmds_run_info <- reactive({
       ord <- nmds_ordination_reactive()
@@ -2314,7 +2311,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       group_var <- primary_group_var()
       p <- build_ordination_plot(ps_data_for_plot, ord, group_var, plot_shape_var())
       plot_data <- p$data
-      p <- p + ggplot2::scale_color_manual(values = primary_color_map())
       
       if (input$show_ellipses) {
         p <- p + ggplot2::stat_ellipse(ggplot2::aes(group = .data[[group_var]], shape = NULL), level = 0.80)
@@ -2323,12 +2319,12 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       p <- p + ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
         plot_axis_label_theme(base_size, 14) +
+        plot_title_theme(base_size) +
         ggplot2::labs(title = paste0("NMDS - ", distance_label(), " (", input$beta_tax_level, " Level, Stress: ", round(ord$stress, 3), ")"),
                       color = primary_group_var(),
                       shape = if (is.null(plot_shape_var())) NULL else plot_shape_var()) +
         ggplot2::theme(
           panel.border = ggplot2::element_rect(colour = "black", fill = NA, linewidth = 1),
-          plot.title = ggplot2::element_text(size = base_size + 3, face = "bold"),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
           legend.title = ggplot2::element_text(face = "bold")
@@ -2614,34 +2610,15 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     nmds_legend_info <- reactiveVal(NULL)
 
     output$nmds_plot_out <- renderPlot({
-      tryCatch(
-        {
-          plot <- nmds_plot_reactive()
-          nmds_legend_info(tryCatch(nmds_run_info(), error = function(e) NULL))
-          plot <- add_marginal_density(plot)
-          if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
-        },
-        `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE),
-        error = function(e) {
-          nmds_legend_info(NULL)
-          msg <- conditionMessage(e)
-          if (grepl("No samples are currently selected|at least one sample", msg, ignore.case = TRUE)) {
-            graphics::plot.new()
-            graphics::text(
-              0.5, 0.5,
-              "No samples are currently selected.\nPlease select at least one sample in Preprocessing.",
-              cex = 0.85
-            )
-          } else {
-            graphics::plot.new()
-            graphics::text(
-              0.5, 0.5,
-              paste0("NMDS plot is not ready yet. Please wait...\n", msg),
-              cex = 0.85
-            )
-          }
-        }
-      )
+      validate_taxa_plot_data(ps_obj(), "beta diversity plot")
+      withCallingHandlers({
+        plot <- nmds_plot_reactive()
+        nmds_legend_info(tryCatch(nmds_run_info(), error = function(e) NULL))
+        plot <- add_marginal_density(plot)
+        if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
+      }, error = function(e) {
+        if (!inherits(e, "analysis-queue-pending")) nmds_legend_info(NULL)
+      })
     })
     
     output$download_beta_plot <- downloadHandler(
@@ -2781,19 +2758,19 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         )
       }
       
-      R2 <- permanova_result$R2[[1]]
-      Pval <- permanova_result$`Pr(>F)`[[1]]
+      r2 <- permanova_result$R2[[1]]
+      p_value <- permanova_result$`Pr(>F)`[[1]]
       
       list(
-        R2 = R2,
-        Pval = Pval,
+        R2 = r2,
+        Pval = p_value,
         n = nrow(metadata),
         paired = request$paired,
         pairing_var = if (request$paired && !is.null(subject_col)) subject_col else NULL,
         grouping_var = x_axis_col
       )
     },
-      helpers = list(adjusted_permanova = adjusted_permanova))
+    helpers = list(adjusted_permanova = adjusted_permanova))
 
     permdisp_data <- reactive({
       req(isTRUE(input$show_permdisp))
@@ -2816,7 +2793,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
                     value = isTRUE(isolate(input$run_pairwise_permdisp)))
     })
 
-    permdisp_reactive <- queued_analysis("Beta Diversity / PERMDISP", function() {
+    permdisp_reactive <- cached_analysis(function() {
       list(data = permdisp_data(), repeated = isTRUE(input$enable_within_subject_pairing))
     }, function(request) {
       data <- request$data
@@ -2849,7 +2826,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       }
       pairwise <- length(result$group_sizes) >= 3L && request$pairwise
       withr::with_seed(42L, vegan::permutest(result$dispersion, pairwise = pairwise,
-                                           permutations = 999))
+                                             permutations = 999))
     })
 
     output$permdisp_results_out <- renderUI({
@@ -2870,7 +2847,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         tags$div(tags$strong("Taxonomic level: "), input$beta_tax_level),
         tags$div(tags$strong("Samples: "), nrow(result$points)),
         tags$div(test_summary),
-        plotOutput(session$ns("permdisp_plot"), height = "300px"),
+        with_plot_loading_message(plotOutput(session$ns("permdisp_plot"), height = "300px"),
+                                  "PERMDISP plot"),
         uiOutput(session$ns("pairwise_permdisp_results"))
       )
     })
@@ -2929,7 +2907,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         }) +
         ggplot2::labs(x = result$group_var, y = "Distance to group spatial median") +
         ggplot2::theme_bw() +
-          plot_axis_label_theme(input$base_size, 14)
+        plot_axis_label_theme(input$base_size, 14)
     })
     
     pairwise_permanova_data <- reactive({
@@ -3203,7 +3181,9 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           },
           if (secondary_requested && is.null(secondary)) {
             "Primary grouping is used because no secondary variable is selected. "
-          } else "",
+          } else {
+            ""
+          },
           "A density curve requires at least two samples in its group."
         )
       }
@@ -3222,15 +3202,19 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             if (!is.null(secondary)) paste0("Point shapes represent ", secondary, ". ") else "",
             if (!is.null(overlay)) paste0("The sample color overlay shows ", overlay$label, ". ") else "",
             if (sample_color_mode() == "none" && isTRUE(input$overlay_cluster_colors) &&
-                !is.null(cluster_result_val()$result) && !cluster_results_stale()) {
+                  !is.null(cluster_result_val()$result) && !cluster_results_stale()) {
               "Filled circles indicate PAM cluster membership. "
-            } else "",
+            } else {
+              ""
+            },
             if (isTRUE(input$show_sample_names)) "Sample labels show sample IDs. " else "",
             if (isTRUE(input$show_cluster_labels) && !is.null(cluster_result_val()$result) &&
-                !cluster_results_stale()) "C labels identify PAM clusters. " else "",
+                  !cluster_results_stale()) "C labels identify PAM clusters. " else "",
             if (isTRUE(input$show_envfit_vectors) && isTRUE(input$run_envfit > 0) && !envfit_results_stale()) {
               "EnvFit overlays indicate the direction of association with fitted metadata or taxa. "
-            } else "",
+            } else {
+              ""
+            },
             if (identical(input$analysis_method, "PCoA")) {
               "Axis percentages, when shown, indicate the variation represented by each displayed axis. "
             } else {
@@ -3241,7 +3225,9 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             if (isTRUE(input$show_centroid_lines)) paste0("Lines connect samples to centroids grouped by ", centroid_group_var(), ". ") else "",
             if (isTRUE(input$connect_subject_samples) && isTruthy(input$subject_id_var)) {
               "Thin gray lines connect pairs of samples from the same subject. "
-            } else "",
+            } else {
+              ""
+            },
             if (isTRUE(input$show_group_hulls)) "Group hulls show convex envelopes (chull). " else "",
             rarefaction_sentence,
             pairing_sentence,
@@ -3292,8 +3278,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           class = "app-result-card app-status-card",
           style = paste0("width: ", box_width, "px; max-width: 100%;",
                          if (isTRUE(input$run_pairwise_permanova) ||
-                             (isTRUE(input$permanova_adjust) &&
-                              !isTRUE(input$enable_within_subject_pairing))) "height: auto;"),
+                               (isTRUE(input$permanova_adjust) &&
+                                  !isTRUE(input$enable_within_subject_pairing))) "height: auto;"),
           htmlOutput(session$ns("permanova_results_out")),
           uiOutput(session$ns("pairwise_permanova_results"))
         ),
@@ -3385,12 +3371,16 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
 
       pcoa_taxa <- if (!is.null(env_obj$pcoa) && nrow(env_obj$pcoa) > 0) {
         env_obj$pcoa[isTRUE(any(env_obj$pcoa$is_taxa)) & env_obj$pcoa$is_taxa,
-                         c("variable_label", "r2", "p_value"), drop = FALSE]
-      } else data.frame()
+                     c("variable_label", "r2", "p_value"), drop = FALSE]
+      } else {
+        data.frame()
+      }
       nmds_taxa <- if (!is.null(env_obj$nmds) && nrow(env_obj$nmds) > 0) {
         env_obj$nmds[isTRUE(any(env_obj$nmds$is_taxa)) & env_obj$nmds$is_taxa,
-                         c("variable_label", "r2", "p_value"), drop = FALSE]
-      } else data.frame()
+                     c("variable_label", "r2", "p_value"), drop = FALSE]
+      } else {
+        data.frame()
+      }
 
       fmt_taxa_lines <- function(df, title) {
         if (is.null(df) || nrow(df) == 0) {

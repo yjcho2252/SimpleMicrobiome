@@ -209,17 +209,17 @@ mod_biplot_ui <- function(id) {
       ),
       mainPanel(
         h4("Constrained Ordination"),
-        analysis_run_view(ns, "run_biplot",
-        plotOutput(ns("biplot_plot"), height = "auto"),
-        plot_legend_output(ns, "biplot_legend_box", c("biplot_plot")),
-        uiOutput(ns("biplot_status_separator")),
-        tabsetPanel(
-          id = ns("biplot_results_tab"),
-          tabPanel("Model Summary", uiOutput(ns("biplot_status_box"))),
-          tabPanel("Term Tests", tableOutput(ns("biplot_term_tests"))),
-          tabPanel("Collinearity", tableOutput(ns("biplot_vif_table"))),
-          tabPanel("Sample Exclusions", tableOutput(ns("biplot_exclusions")))
-        )
+        analysis_run_view(ns, "run_biplot", loading_label = "constrained ordination results",
+          uiOutput(ns("biplot_plot_ui")),
+          plot_legend_output(ns, "biplot_legend_box", c("biplot_plot")),
+          uiOutput(ns("biplot_status_separator")),
+          tabsetPanel(
+            id = ns("biplot_results_tab"),
+            tabPanel("Model Summary", uiOutput(ns("biplot_status_box"))),
+            tabPanel("Term Tests", tableOutput(ns("biplot_term_tests"))),
+            tabPanel("Collinearity", tableOutput(ns("biplot_vif_table"))),
+            tabPanel("Sample Exclusions", tableOutput(ns("biplot_exclusions")))
+          )
         )
       )
     )
@@ -482,7 +482,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       list(
         ps = ps_obj(), model_vars = selected_model_variables(), run_settings = current_analysis_settings(),
         rarefaction = if (identical(input$analysis_method, "dbrda") &&
-                          identical(input$distance_metric, "jaccard")) jaccard_rarefaction(),
+                            identical(input$distance_metric, "jaccard")) jaccard_rarefaction(),
         settings = list(
           analysis_method = input$analysis_method,
           distance_metric = input$distance_metric,
@@ -837,8 +837,8 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         run_settings = request$run_settings
       )
     },
-      helpers = list(sanitize_taxa_names = sanitize_taxa_names),
-      trigger = function() if (biplot_run_nonce() > 0L) biplot_run_nonce())
+    helpers = list(sanitize_taxa_names = sanitize_taxa_names),
+    trigger = function() if (biplot_run_nonce() > 0L) biplot_run_nonce())
 
     register_queue_button(biplot_payload, biplot_running, session, "toggle-biplot-run-btn",
                           "run_biplot", "Run Ordination")
@@ -888,7 +888,8 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       p <- ggplot2::ggplot(site_df, ggplot2::aes(x = Axis1, y = Axis2, color = Group)) +
         ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
-          plot_axis_label_theme(base_size, 14) +
+        plot_axis_label_theme(base_size, 14) +
+        plot_title_theme(base_size) +
         ggplot2::labs(
           title = if (identical(payload$model_type, "cca")) {
             paste0(input$tax_level, "-Level Constrained Ordination (CCA)")
@@ -900,7 +901,6 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
           color = input$group_var
         ) +
         ggplot2::theme(
-          plot.title = ggplot2::element_text(size = base_size + 3, face = "bold"),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1)
         )
@@ -1159,17 +1159,15 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       p
     })
 
+    output$biplot_plot_ui <- fixed_size_plot_ui("biplot_plot", 700, 500,
+                                                plot_label = "constrained ordination plot")
     output$biplot_plot <- renderPlot(
       {
         if (is.null(input$run_biplot) || input$run_biplot < 1) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Click 'Run Ordination' to start analysis.", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop("Click 'Run Ordination' to start analysis.")
         }
         if (isTRUE(biplot_running())) {
-          graphics::plot.new()
-          graphics::text(0.5, 0.5, "Constrained ordination is running. Please wait...", cex = 0.85)
-          return(invisible(NULL))
+          plot_status_stop(plot_loading_message("constrained ordination plot"), "loading")
         }
         plot <- biplot_plot()
         if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
@@ -1355,7 +1353,9 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
               "their directions and relative lengths describe associations with the displayed axes, ",
               "and individual taxa p-values are not calculated. "
             )
-          } else "",
+          } else {
+            ""
+          },
           if (isTRUE(input$show_environment_vectors)) "Green dashed arrows show fitted continuous environmental variables. " else "",
           if (isTRUE(input$show_ellipses) && isTRUE(payload$primary_is_categorical)) "Ellipses show the fitted 80% contours for each group. " else "",
           if (group_hulls_shown) "Shaded polygons show convex hulls for primary-group samples. " else "",
@@ -1381,7 +1381,9 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
               "their directions and relative lengths describe associations with the displayed axes, ",
               "and individual taxa p-values are not calculated. "
             )
-          } else "",
+          } else {
+            ""
+          },
           if (isTRUE(input$show_environment_vectors)) "Green dashed arrows show fitted continuous environmental variables. " else "",
           if (isTRUE(input$show_ellipses) && isTRUE(payload$primary_is_categorical)) "Ellipses show the fitted 80% contours for each group. " else "",
           if (group_hulls_shown) "Shaded polygons show convex hulls for primary-group samples. " else "",

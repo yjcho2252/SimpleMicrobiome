@@ -54,6 +54,7 @@ For signed color scales that use a data-dependent range, the range is symmetric 
 
 ### 2.8 Display Options
 - `Plot Size` defaults to `Auto`. Choose `Manual` to set the width and height, and use `Base Font Size` to adjust text.
+- `X-Axis Label Angle` defaults to `Auto`. You can also choose horizontal, diagonal, or vertical labels.
 - `Swap X and Y Axes` puts taxa in columns and row names on the right. Group labels and sample dendrograms move to the side. The plot and PNG follow the selected orientation. The matrix TSV lists taxa as rows.
 - In dense sample views with swapped axes, `Auto` may space out sample IDs while displaying every sample row.
 
@@ -84,6 +85,10 @@ For signed color scales that use a data-dependent range, the range is symmetric 
 - `Cell Color` defaults to `Effect direction and size`. Abundance uses correlation coefficients and prevalence uses log odds ratios. In the effect view, gray cells include overall tests of variables with three or more levels.
 - An asterisk marks a cell at or below the FDR cutoff. FDR is recalculated across the selected variables and tested taxa whenever the variable selection changes.
 - Click a cell for the test, q-value, effect, or level summaries. Use `FDR-adjusted significance` to color cells by `−log10(q-value)`, the value also reported in the matrix TSV.
+
+### 3.6 Taxa Comparison preview
+
+- In **Group Summary** or **Individual Samples**, click a taxon cell to open its **Taxa Comparison** plot below the heatmap. Adjust its appearance under **Taxa Comparison → Display Options**.
 
 ## 4. Practical Presets
 

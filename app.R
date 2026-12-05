@@ -36,7 +36,7 @@ sass_cache_path <- file.path(app_root_dir, "app_cache", "sass")
 sass_cache_ancestors <- c(sass_cache_path, dirname(sass_cache_path), app_root_dir)
 sass_cache_parent <- sass_cache_ancestors[dir.exists(sass_cache_ancestors)][1L]
 if (is.null(getOption("sass.cache")) && !isTRUE(getOption("shiny.devmode")) &&
-    file.access(sass_cache_parent, mode = 2L) != 0L) {
+      file.access(sass_cache_parent, mode = 2L) != 0L) {
   options(sass.cache = file.path(tempdir(), "simplemicrobiome-sass"))
 }
 options(shiny.maxRequestSize = 100 * 1024^2) # 100MB upload limit
@@ -79,7 +79,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.1", class = "navbar-app-version")
+      tags$span("v1.3.2", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -101,6 +101,18 @@ ui <- page_navbar(
     tags$style(HTML("
       body { font-size: 14px; }
       .app-plot-legend:not([data-legend-ready]) { display: none; }
+      .app-card-close {
+        flex: 0 0 auto;
+        padding: 0.1rem 0.35rem;
+        border: 0;
+        border-radius: 0.25rem;
+        background: transparent;
+        color: #6b7280;
+        font-size: 1rem;
+        line-height: 1;
+      }
+      .app-card-close:hover { color: #111827; background: #f3f4f6; }
+      .app-card-close:focus-visible { outline: 2px solid #2c3e50; outline-offset: 1px; }
       .app-result-card,
       .app-plot-legend > div {
         max-width: 100%;
@@ -137,6 +149,22 @@ ui <- page_navbar(
       }
       .app-status-card p { margin-bottom: 0.4rem; }
       .profile-group-selectors[disabled] > .shiny-input-container { pointer-events: none; }
+      .plot-status { display: grid; place-items: center; padding: 1rem; text-align: center; color: #334155; }
+      .plot-status-message {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        max-width: 100%;
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.94);
+        overflow-wrap: anywhere;
+      }
+      .plot-status-message .spinner-border { flex: 0 0 auto; }
+      .plot-status-note, .plot-status[data-plot-status=error] { color: #b91c1c; }
+      .plot-status-full { max-width: 900px; }
+      .plot-status-full > .plot-status { min-height: 700px; }
+      .shiny-output-error > .plot-status { min-height: 12rem; }
       :root {
         --taxa-plot-loading-width: 900px;
         --taxa-plot-loading-height: 700px;
@@ -174,12 +202,6 @@ ui <- page_navbar(
         pointer-events: none;
         z-index: 1;
       }
-      .taxa-plot-loading span {
-        padding: 8px 12px;
-        border-radius: 6px;
-        background: rgba(255, 255, 255, 0.94);
-        color: #334155;
-      }
       .taxa-plot-stage:has(.plotly.html-widget-output:not(.shiny-output-error, [data-taxa-ready], :has(.main-svg, .gl-container))) > .taxa-plot-loading,
       .taxa-plot-stage:has(.shiny-plot-output:empty:not(.shiny-output-error)) > .taxa-plot-loading,
       .taxa-plot-stage:has(.taxa-plot-container:empty:not(.shiny-output-error)) > .taxa-plot-loading {
@@ -211,13 +233,64 @@ ui <- page_navbar(
       }
       .analysis-run-queue-wait { display: none; }
       :is(.shiny-plot-output, .html-widget-output, .taxa-plot-stage .shiny-html-output).shiny-output-error-analysis-queue-pending,
-      .analysis-run-results[data-queue-pending]:not(:has(.shiny-plot-output img, .html-widget-output :is(canvas, .main-svg), [data-taxa-ready], .shiny-output-error-analysis-queue-pending, .dataTables_wrapper tbody td:not(.dataTables_empty))) > .analysis-run-queue-wait {
+      .analysis-run-results[data-queue-pending]:not(:has(.shiny-plot-output img, .html-widget-output :is(canvas, .main-svg), [data-taxa-ready], .shiny-output-error-analysis-queue-pending, .shiny-output-error-plot-status-loading, .dataTables_wrapper tbody td:not(.dataTables_empty))) > .analysis-run-queue-wait {
         display: grid;
         place-content: center;
         min-height: 12rem;
         padding: 1rem;
         text-align: center;
         color: #334155;
+      }
+      /* Outputs that show the raw queue message (not the status template) get a spinner instead of Shiny's red 'Error:' prefix. */
+      .shiny-output-error-analysis-queue-pending { color: #334155; }
+      .shiny-output-error-analysis-queue-pending::before {
+        content: '';
+        display: inline-block;
+        width: 1rem;
+        height: 1rem;
+        margin-right: 0.5rem;
+        vertical-align: -0.125em;
+        border: 0.2em solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        animation: 0.75s linear infinite spinner-border;
+      }
+      .shiny-output-error-analysis-queue-pending:has(> .plot-status)::before { content: none; }
+      /* In grid-centered plot outputs, keep the fallback spinner on the same line as the text. */
+      .shiny-output-error-analysis-queue-pending:not(:has(> .plot-status)):is(.shiny-plot-output, .html-widget-output) {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .shiny-output-error-analysis-queue-pending:not(:has(> .plot-status))::before { flex: 0 0 auto; }
+      /* Diversity plots already show a spinner beside the queue message. */
+      [data-shiny-busy-spinners] .diversity-results .recalculating:is(
+        .shiny-output-error-analysis-queue-pending,
+        :has(> .plot-status[data-plot-status=loading])
+      )::after { content: none; }
+      /* Taxa plots show one waiting message: while the analysis is queued or running,
+         hide the queue message and show the same 'Preparing' overlay used while rendering. */
+      /* Match the specificity of the generic queue-pending rule above so this plot-sized height wins. */
+      .taxa-plot-stage :is(.shiny-plot-output, .html-widget-output, .shiny-html-output).shiny-output-error-analysis-queue-pending {
+        visibility: hidden;
+        width: min(var(--taxa-plot-loading-width), 100%);
+        min-height: var(--taxa-plot-loading-height);
+      }
+      .taxa-plot-stage:has(.shiny-output-error-analysis-queue-pending) > .taxa-plot-loading {
+        display: flex;
+      }
+      /* Keep status messages inside the plot area (sizes come from www/analysis-queue-display.js).
+         Only the message box is sized: the output keeps its width, which some plots measure. */
+      :is([data-plot-area] .shiny-plot-output, .shiny-plot-output[data-plot-area]).shiny-output-error {
+        display: block;
+        min-height: 0;
+        padding: 0;
+      }
+      :is([data-plot-area] .shiny-plot-output, .shiny-plot-output[data-plot-area]).shiny-output-error > .plot-status {
+        box-sizing: border-box;
+        width: var(--plot-area-width, 100%);
+        max-width: 100%;
+        min-height: var(--plot-area-height, 12rem);
       }
       @media (min-width: 768px) and (min-height: 480px) {
         .plot-scroll-layout > div {
@@ -288,7 +361,9 @@ ui <- page_navbar(
         margin-bottom: 2px;
       }
     "))
-  ), tags$details(
+  ), lapply(c("waiting", "loading", "error"), function(state) {
+    tags$template(id = paste0("plot-status-template-", state), plot_status_ui("", state))
+  }), tags$details(
     id = "analysis_queue_panel",
     class = "container-fluid analysis-queue-panel",
     tags$summary("Analysis queue", tags$span(" \u00b7 ", `aria-hidden` = "true"),
@@ -368,7 +443,9 @@ server <- function(input, output, session) {
   ps_obj_initial <- file_data$ps_initial
   meta_vars <- file_data$meta_vars
   
-  active_tab <- reactive({ input$tab_panel_main })
+  active_tab <- reactive({
+    input$tab_panel_main
+  })
   session$userData$active_plot_tab <- active_tab
   session$userData$analysis_queue <- analysis_queue_client(analysis_queue, session)
   queue_panel <- analysis_queue_panel(session$userData$analysis_queue)
@@ -383,7 +460,9 @@ server <- function(input, output, session) {
   plot_order <- preprocessing_data$plot_order
   mod_barplot_server("mod_barplot", preprocessing_data$ps_selected_raw, meta_vars, plot_order)
   mod_taxa_summary_server("mod_taxa_summary", preprocessing_data$ps_selected_raw, plot_order)
-  mod_taxa_comparison_server("mod_taxa_comparison", ps_obj_filtered_raw, meta_vars, active_tab, plot_order)
+  taxa_comparison_input <- mod_taxa_comparison_server(
+    "mod_taxa_comparison", ps_obj_filtered_raw, meta_vars, active_tab, plot_order
+  )
   mod_alpha_server("mod_alpha", ps_obj_filtered_raw, meta_vars, active_tab, plot_order)
   mod_beta_server("mod_beta", ps_obj_filtered_raw, meta_vars, plot_order)
   mod_ancom_server("mod_ancom", ps_obj_filtered_raw, plot_order)
@@ -393,7 +472,8 @@ server <- function(input, output, session) {
   mod_spieceasi_server("mod_spieceasi", ps_obj_filtered_raw)
   mod_sparcc_server("mod_sparcc", ps_obj_filtered_raw)
   mod_heatmap_server("mod_heatmap", ps_obj_filtered_raw, meta_vars, plot_order,
-                     active = reactive(identical(active_tab(), "Association Heatmap")))
+                     active = reactive(identical(active_tab(), "Association Heatmap")),
+                     comparison_input = taxa_comparison_input)
   mod_taxa_correlogram_server("mod_taxa_correlogram", ps_obj_filtered_raw,
                               active = reactive(identical(active_tab(), "Taxa Correlogram")))
   mod_upset_server("mod_upset", ps_obj_filtered_raw, plot_order,
