@@ -1,3 +1,12 @@
+analysis_plot_loading <- function(plot, label, width = "100%") {
+  shiny::tags$div(
+    class = "analysis-plot-stage",
+    style = sprintf("width: %s;", width),
+    with_plot_loading_message(plot, label),
+    plot_status_ui(plot_loading_message(label), "loading", class = "analysis-plot-wait")
+  )
+}
+
 analysis_run_view <- function(ns, run_id, ..., loading_label = "results") {
   started <- sprintf("input.%s > 0", run_id)
   shiny::tagList(

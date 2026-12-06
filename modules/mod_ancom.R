@@ -1030,7 +1030,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         p("Points show observed relative abundance in the samples supplied to ANCOM-BC2."),
         div(
           style = sprintf("width: %gpx; max-width: 100%%;", input$plot_width),
-          with_plot_loading_message(
+          analysis_plot_loading(
             plotOutput(session$ns("ancom_taxon_distribution"), height = paste0(input$plot_height, "px")),
             "taxon abundance plot"
           )

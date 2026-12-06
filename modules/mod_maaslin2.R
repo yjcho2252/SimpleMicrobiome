@@ -1026,11 +1026,11 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       size <- association_dimensions()
       div(
         style = "overflow-x: auto; margin-bottom: 12px;",
-        with_plot_loading_message(
+        analysis_plot_loading(
           plotOutput(session$ns("association_heatmap"),
                      width = paste0(size$width, "px"), height = paste0(size$height, "px"),
                      click = session$ns("association_cell")),
-          "MaAsLin2 association heatmap"
+          "MaAsLin2 association heatmap", width = paste0(size$width, "px")
         )
       )
     })
@@ -1238,10 +1238,10 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
                   format(row$coef, digits = 4), format(row$qval, digits = 4))),
         p("The figure shows observed sample values. The coefficient and q-value come from the fitted model."),
         div(style = "overflow-x: auto;",
-            with_plot_loading_message(
+            analysis_plot_loading(
               plotOutput(session$ns("table_association_plot"),
                          width = paste0(size$width, "px"), height = paste0(size$height, "px")),
-              "association detail plot"
+              "association detail plot", width = paste0(size$width, "px")
             ))
       )
     })

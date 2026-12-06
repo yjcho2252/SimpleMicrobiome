@@ -21,7 +21,7 @@ mod_taxa_summary_ui <- function(id) {
       ),
       numericInput(ns("base_size"), "Base Font Size", 12, min = 6, max = 30, step = 1),
       selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                  choices = plot_x_label_angle_choices, selected = "auto"),
+                  choices = plot_x_label_angle_choices, selected = "0"),
       selectInput(ns("color_palette"), "Color Palette", bubble_plot_palettes, selected = "blues"),
       selectInput(ns("bubble_size"), "Bubble Size", choices = c(
         "Prevalence" = "prevalence", "Mean Relative Abundance" = "abundance",
@@ -241,16 +241,18 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
     })
     outputOptions(output, "figure_legend", suspendWhenHidden = FALSE, priority = -10)
 
-    label_angle <- reactive({
-      if (!plot_x_label_angle_is_auto(input$x_label_angle)) return(as.numeric(input$x_label_angle))
+    bubble_axis_metrics <- reactive({
       cells <- taxa_summary()$cells
       observed <- cells[cells$samples > 0L, , drop = FALSE]
+      labels <- unique(as.character(observed$x))
+      positions <- dplyr::n_distinct(observed$panel, observed$x)
+      if (length(labels) < 2L || positions < 2L) return(NULL)
       n_panels <- dplyr::n_distinct(observed$panel)
       label_size <- plot_axis_label_size(base_font(), 12)
       # Reserve space for the taxon names, legend and gaps between panels.
-      inset <- plot_label_width_px(levels(cells$taxon), label_size) + 125 + 8 * max(0, n_panels - 1L)
-      plot_x_label_angle(input$x_label_angle, unique(as.character(observed$x)),
-                         bubble_display_width() - inset, dplyr::n_distinct(observed$panel, observed$x), label_size)
+      list(width = plot_label_width_px(labels, label_size), height = label_size * 96 / 72,
+           positions = positions,
+           inset = plot_label_width_px(levels(cells$taxon), label_size) + 125 + 8 * max(0, n_panels - 1L))
     })
     x_title_gap <- reactive(switch(as.character(label_angle()), "45" = 14, "90" = 6, 8))
     base_font <- reactive(if (isTruthy(input$base_size)) input$base_size else 12)
@@ -260,19 +262,23 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (isTruthy(size)) size else 7
     })
 
+    bubble_title_label_width <- reactive({
+      plot_label_width_px(levels(taxa_summary()$cells$x), plot_axis_label_size(base_font(), 12))
+    })
+
     rotated_title_offset <- reactive({
       summary <- taxa_summary()
       if (label_angle() == 0 || !isTruthy(summary$x_label)) return(0)
 
       # Measure the longest tick label across all panels and project it onto the vertical axis.
       label_size <- plot_axis_label_size(base_font(), 12)
-      label_width <- plot_label_width_px(levels(summary$cells$x), label_size)
+      label_width <- bubble_title_label_width()
       angle <- label_angle() * pi / 180
       label_depth <- label_width * sin(angle) + label_size * 96 / 72 * cos(angle)
       ceiling(label_depth + x_title_gap() * 96 / 72 + 4)
     })
 
-    summary_plot <- function() {
+    summary_plot_base <- reactive({
       summary <- taxa_summary()
       cells <- summary$cells
       observed <- cells[cells$samples > 0L, , drop = FALSE]
@@ -289,13 +295,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
           guide = plot_colourbar_guide()
         )
       }
-      angle <- label_angle()
-      radius_px <- bubble_marker_size() * 96 / 25.4 / 2 + 5
-      panel_height <- plot_dimensions()$height - rotated_title_offset() - 145
-      y_padding <- max(0.85, (nlevels(cells$taxon) - 1L) * radius_px /
-                         max(75, panel_height - 2 * radius_px))
       p <- ggplot2::ggplot(observed, ggplot2::aes(x = x, y = taxon, text = detail)) +
-        ggplot2::scale_y_discrete(drop = FALSE, expand = ggplot2::expansion(add = y_padding)) +
         ggplot2::labs(x = summary$x_label, y = NULL) +
         ggplot2::theme_minimal(base_size = base_font(), base_family = "sans") +
         plot_legend_theme() +
@@ -305,11 +305,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
           legend.spacing.y = grid::unit(2, "mm"),
           strip.background = ggplot2::element_rect(fill = "#F1F3F5", colour = "#595959", linewidth = 0.8),
           strip.text.x = ggplot2::element_text(face = "bold", vjust = 0.5),
-          axis.text.x = ggplot2::element_text(
-            angle = angle, hjust = if (angle == 0) 0.5 else 1, vjust = if (angle == 90) 0.5 else 1
-          ),
-          axis.text.y = ggplot2::element_text(margin = ggplot2::margin(r = 8)),
-          axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = x_title_gap()))
+          axis.text.y = ggplot2::element_text(margin = ggplot2::margin(r = 8))
         )
       if (summary$faceted) {
         p <- p +
@@ -351,7 +347,27 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
           )
       }
       if (fixed_color) p + ggplot2::scale_fill_identity() else p + metric_color_scale(metrics$color, "fill")
-    }
+    })
+
+    label_angle <- plot_label_angle_control(input, session, summary_plot_base, function() {
+      plot_guide_angle(bubble_axis_metrics, bubble_display_width)
+    })
+
+    summary_plot <- reactive({
+      angle <- label_angle()
+      radius_px <- bubble_marker_size() * 96 / 25.4 / 2 + 5
+      panel_height <- plot_dimensions()$height - rotated_title_offset() - 145
+      y_padding <- max(0.85, (nlevels(taxa_summary()$cells$taxon) - 1L) * radius_px /
+                         max(75, panel_height - 2 * radius_px))
+      summary_plot_base() +
+        ggplot2::scale_y_discrete(drop = FALSE, expand = ggplot2::expansion(add = y_padding)) +
+        ggplot2::theme(
+          axis.text.x = ggplot2::element_text(
+            angle = angle, hjust = if (angle == 0) 0.5 else 1, vjust = if (angle == 90) 0.5 else 1
+          ),
+          axis.title.x = ggplot2::element_text(margin = ggplot2::margin(t = x_title_gap()))
+        )
+    })
 
     bubble_auto_width <- reactive({
       cells <- taxa_summary()$cells

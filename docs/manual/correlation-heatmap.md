@@ -40,7 +40,7 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 - Do not compare color intensity across heatmaps unless value scale and settings are the same.
 
 ### 2.7 Advanced options
-- `Data transform`: `TSS` or `CLR` for abundance-based calculations.
+- `Data transform`: `Relative abundance (TSS)` or `Centered log-ratio (CLR)` for abundance-based calculations. TSS uses each sample's total count before the prevalence and Max Taxa filters in every view.
 - `Correlation method`: `Pearson` or `Spearman` for abundance-based calculations.
 - `Prevalence filter (%)`: removes low-prevalence taxa before heatmap construction.
 - `Max taxa`: limits the number of taxa shown.
@@ -48,13 +48,13 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 - `Show row dendrogram` and `Show column dendrogram`: controls clustering display.
 - `Color palette`: selects a diverging palette, including a colorblind-friendly option.
 - `Mask non-significant cells (FDR)`: hides cells that do not pass the selected FDR cutoff.
-- An asterisk marks cells at or below the selected FDR cutoff. With masking enabled, cells above the cutoff or without a valid q-value are shown in gray.
+- In **Group Summary**, `Show Significance Marks (*)` is on by default. An asterisk marks cells at or below the selected FDR cutoff. With masking enabled, cells above the cutoff or without a valid q-value are shown in gray.
 
 For signed color scales that use a data-dependent range, the range is symmetric around zero and typically uses the 98th percentile of the absolute values of the displayed cells.
 
 ### 2.8 Display Options
 - `Plot Size` defaults to `Auto`. Choose `Manual` to set the width and height, and use `Base Font Size` to adjust text.
-- `X-Axis Label Angle` defaults to `Auto`. You can also choose horizontal, diagonal, or vertical labels.
+- The heatmap chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current heatmap. Resizing keeps the current angle.
 - `Swap X and Y Axes` puts taxa in columns and row names on the right. Group labels and sample dendrograms move to the side. The plot and PNG follow the selected orientation. The matrix TSV lists taxa as rows.
 - In dense sample views with swapped axes, `Auto` may space out sample IDs while displaying every sample row.
 
@@ -88,7 +88,7 @@ For signed color scales that use a data-dependent range, the range is symmetric 
 
 ### 3.6 Taxa Comparison preview
 
-- In **Group Summary** or **Individual Samples**, click a taxon cell to open its **Taxa Comparison** plot below the heatmap. Adjust its appearance under **Taxa Comparison → Display Options**.
+- Click a taxon cell in **Group Summary** or **Individual Samples** to open a **Taxa Comparison** preview using the heatmap's samples and transformed values. The card shows the clicked cell's value and q-value when available. Plot brackets follow the Taxa Comparison pairwise settings.
 
 ## 4. Practical Presets
 

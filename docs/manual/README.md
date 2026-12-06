@@ -1,9 +1,14 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.3 Highlights
+
+- Taxa Comparison uses a 10% minimum detection prevalence by default for statistical tests and shows overall detection counts.
+- Association Heatmap previews use the heatmap's transformed values and show pairwise brackets according to Taxa Comparison settings.
+- Supported plots choose an initial X-axis label angle and keep it during resizing. Loading indicators are more consistent across analysis views.
+
 ## v1.3.2 Highlights
 
 - Click a taxon cell in Association Heatmap's **Group Summary** or **Individual Samples** view to open a **Taxa Comparison** preview below the heatmap.
-- **X-Axis Label Angle** defaults to **Auto** wherever the control is available. Plot loading messages and spinners are more consistent across modules.
 
 ## v1.3.1 Highlights
 

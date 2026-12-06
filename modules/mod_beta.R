@@ -224,7 +224,6 @@ mod_beta_ui <- function(id) {
       
       mainPanel(
         width = 9,
-        class = "diversity-results",
         h4("Beta Diversity"),
         plot_data_wait_view(ns,
           tags$div(
@@ -232,13 +231,11 @@ mod_beta_ui <- function(id) {
             style = "max-width: 100%;",
             conditionalPanel(
               "input.analysis_method === 'PCoA'", ns = ns,
-              uiOutput(ns("pcoa_plot_ui"),
-                       `data-loading-message` = plot_loading_message("PCoA plot"))
+              diversity_plot_stage(ns, "pcoa_plot_stage", "pcoa_plot_ui", "PCoA plot", 700, 500)
             ),
             conditionalPanel(
               "input.analysis_method === 'NMDS'", ns = ns,
-              uiOutput(ns("nmds_plot_ui"),
-                       `data-loading-message` = plot_loading_message("NMDS plot")),
+              diversity_plot_stage(ns, "nmds_plot_stage", "nmds_plot_ui", "NMDS plot", 700, 500),
               tags$div(
                 style = "margin-top: 12px; display: flex; gap: 10px; align-items: center;",
                 actionButton(
@@ -1815,6 +1812,12 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       )
     }
     
+    beta_plot_size <- function() {
+      list(width = input$plot_width_px, height = input$plot_height_px)
+    }
+    register_plot_area_size("pcoa_plot_stage", beta_plot_size)
+    register_plot_area_size("nmds_plot_stage", beta_plot_size)
+
     output$pcoa_plot_ui <- renderUI({ 
       req(input$plot_width_px, input$plot_height_px)
       tags$div(

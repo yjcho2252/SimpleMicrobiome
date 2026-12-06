@@ -98,7 +98,7 @@ mod_alpha_ui <- function(id) {
         numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
         numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
         selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                    choices = plot_x_label_angle_choices, selected = "auto"),
+                    choices = plot_x_label_angle_choices, selected = "0"),
         selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
         checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
         hr(),
@@ -118,14 +118,9 @@ mod_alpha_ui <- function(id) {
         )
       ),
       mainPanel(
-        class = "diversity-results",
         h4("Alpha Diversity"),
         plot_data_wait_view(ns,
-          tags$div(
-            style = "max-width: 100%;",
-            uiOutput(ns("alpha_plot_ui"),
-                     `data-loading-message` = plot_loading_message("alpha diversity plot"))
-          ),
+          diversity_plot_stage(ns, "alpha_plot_stage", "alpha_plot_ui", "alpha diversity plot", 500, 700),
           plot_legend_output(ns, "alpha_legend_box", c("alpha_plot_out"))
         )
       )
@@ -491,7 +486,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       if (length(annotation_rows)) do.call(rbind, annotation_rows)
     })
 
-    alpha_plot_reactive <- reactive({
+    alpha_plot_base <- reactive({
       req_active_analysis(is_active_tab)
       req(alpha_long <- alpha_long_reactive())
       primary_col <- resolve_meta_colname(input$group_var, colnames(alpha_long))
@@ -556,10 +551,6 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         min(2L, dplyr::n_distinct(alpha_long$Alpha_Index))
       n_positions <- if (is_secondary) dplyr::n_distinct(alpha_long[[primary_col]], alpha_long[[x_axis_col]]) else
         n_panels * num_groups
-      angle <- plot_x_label_angle(input$x_label_angle, group_levels,
-                                  input$plot_width - 80 - 8 * (n_panels - 1L), n_positions,
-                                  plot_axis_label_size(base_size, 14), dpi = 72)
-      if (angle != 0) p <- p + ggplot2::guides(x = ggplot2::guide_axis(angle = angle))
 
       if (plot_type == "barplot") {
         facet_group_cols <- c("Alpha_Index")
@@ -819,14 +810,36 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
           }
         }
       }
-      return(
-        p + ggplot2::theme(
-          legend.position = "none",
-          strip.background = ggplot2::element_rect(fill = "grey85", color = "grey20")
-        )
+      p <- p + ggplot2::theme(
+        legend.position = "none",
+        strip.background = ggplot2::element_rect(fill = "grey85", color = "grey20")
       )
+      list(plot = p, labels = group_levels, label_size = plot_axis_label_size(base_size, 14),
+           positions = n_positions, inset = 80 + 8 * (n_panels - 1L))
     })
-    
+
+    alpha_axis_metrics <- reactive({
+      base <- alpha_plot_base()
+      if (length(base$labels) < 2L || base$positions < 2L) return(NULL)
+      list(width = plot_label_width_px(base$labels, base$label_size, dpi = 72),
+           height = base$label_size, positions = base$positions, inset = base$inset)
+    })
+
+    alpha_label_angle <- plot_label_angle_control(input, session, alpha_plot_base, function() {
+      plot_guide_angle(alpha_axis_metrics, function() input$plot_width)
+    })
+
+    alpha_plot_reactive <- reactive({
+      base <- alpha_plot_base()
+      angle <- alpha_label_angle()
+      if (angle == 0) return(base$plot)
+      base$plot + ggplot2::guides(x = ggplot2::guide_axis(angle = angle))
+    })
+
+
+    register_plot_area_size("alpha_plot_stage", function() {
+      list(width = input$plot_width, height = input$plot_height)
+    })
     output$alpha_plot_ui <- fixed_size_plot_ui("alpha_plot_out", 500, 700)
 
     output$alpha_plot_out <- renderPlot({

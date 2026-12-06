@@ -1649,11 +1649,11 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       h <- as.integer(input$plot_height)
       w <- ifelse(is.na(w) || w < 100, 1160L, w)
       h <- ifelse(is.na(h) || h < 100, 500L, h)
-      with_plot_loading_message(plotOutput(
+      analysis_plot_loading(plotOutput(
         session$ns("importance_plot"),
         width = paste0(w, "px"),
         height = paste0(h, "px")
-      ), "feature importance plot")
+      ), "feature importance plot", width = paste0(w, "px"))
     })
 
     output$shap_summary_plot_ui <- renderUI({
@@ -1661,11 +1661,11 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       h <- as.integer(input$plot_height)
       w <- ifelse(is.na(w) || w < 100, 1160L, w)
       h <- ifelse(is.na(h) || h < 100, 500L, h)
-      with_plot_loading_message(plotOutput(
+      analysis_plot_loading(plotOutput(
         session$ns("shap_summary_plot"),
         width = paste0(w, "px"),
         height = paste0(h, "px")
-      ), "SHAP summary plot")
+      ), "SHAP summary plot", width = paste0(w, "px"))
     })
 
     derive_shap_summary <- function(res) {
@@ -2438,11 +2438,11 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       h <- as.integer(input$plot_height)
       w <- ifelse(is.na(w) || w < 100, 1160L, w)
       h <- ifelse(is.na(h) || h < 100, 500L, h)
-      with_plot_loading_message(plotOutput(
+      analysis_plot_loading(plotOutput(
         session$ns("roc_plot"),
         width = paste0(w, "px"),
         height = paste0(h, "px")
-      ), "ROC curve plot")
+      ), "ROC curve plot", width = paste0(w, "px"))
     })
 
   })

@@ -78,21 +78,33 @@ For this example, set **Primary grouping variable** to `Timepoint`, leave **Seco
 
 ### Transformation
 - **Options**:
-  - `CLR Abundance`
-  - `Relative Abundance (%)`
-  - `Log TSS (log10(% + 1))`
+  - `Centered log-ratio (CLR)`
+  - `Relative abundance (TSS)`
+  - `Log TSS (plot and tests)`
 - **Interpretation impact**:
   - `CLR`: compositional-aware, centered log-ratio scale.
   - `Relative`: intuitive percent scale, but compositional constraints remain.
-  - `Log TSS`: compresses extreme values and improves visual stability.
+  - `Log TSS (plot and tests)` applies `log10(relative abundance % + 1)` before plotting and testing.
 - **Recommendation**:
   - Primary inference: `CLR`
-  - Communication figure: `Relative` or `Log TSS` as supplementary.
+  - Communication figure: `Relative abundance (TSS)` with the `Y-axis Scale` that best shows the distribution.
+
+### Y-axis Scale
+
+Available with `Relative abundance (TSS)`. Tick labels show the units of the selected scale.
+
+- `Raw` (default) shows relative abundance as a percentage.
+- `Square Root (Hellinger)` shows the square root of the relative abundance proportion.
+- `Log TSS (Log10(% + 1))` shows `log10(relative abundance % + 1)`.
+
+**Minimum Prevalence for Testing (%)** defaults to 10. It uses the percentage of samples in the comparison with a positive raw count at the selected taxonomic level. Set it to 0 to disable the filter. Taxa below the threshold can still appear in the plot. Overall, pairwise, and trend tests skip them before multiple testing correction. The Detection Summary below the plot reports overall counts before plot outlier exclusion and shows whether each taxon meets the prevalence threshold.
+
+The plot applies the selected scale after calculating group summaries and regression fits. Statistical tests and TSV exports use the selected `Transformation` values.
 
 ### Plot Type
 - **Options**: `Violin plot` (default), `Box plot`, `Jitter plot`, `Bar plot`, and `Scatter plot`.
 - Use `Plot Size` to switch between `Auto` and `Manual` dimensions.
-- Dot Size defaults to 4 and Base Font Size defaults to 14. Categorical X-axis label angle defaults to `Auto`, with manual options of 0°, 45°, or 90°.
+- Dot Size defaults to 4 and Base Font Size defaults to 14. The plot chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current plot. Resizing keeps the current angle.
 - **Interpretation impact**:
   - `Box plot`: shows distribution/spread/outliers.
   - `Bar plot`: emphasizes mean-level differences.
@@ -135,7 +147,7 @@ For this example, set **Primary grouping variable** to `Timepoint`, leave **Seco
   - Standardize layout across figures for publication consistency.
 
 ### Plot Width / Height / Base Font Size
-- **Exclude outliers from plot** applies the 1.5 × IQR rule within each group and panel. The plot is recalculated from retained observations, and statistical tests use all observations. The Comparison Status box describes the rule when it is active.
+- **Exclude outliers from plot** applies the 1.5 × IQR rule within each group and panel. The plot is recalculated from retained observations, and statistical tests for eligible taxa use observations before plot outlier exclusion. The Comparison Status box describes the rule when it is active.
 - **Recommendation**:
   - Multi-taxa comparisons typically need larger width.
   - Increase base font for presentation exports.

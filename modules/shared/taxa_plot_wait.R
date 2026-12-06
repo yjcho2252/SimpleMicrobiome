@@ -37,13 +37,14 @@ fixed_size_plot_ui <- function(id, default_width, default_height,
     if (length(value) == 1L && is.finite(value) && value > 0) round(value) else default
   }
   shiny::renderUI({
+    width <- paste0(px(session$input[[width_input]], default_width), "px")
     plot <- shiny::plotOutput(
       session$ns(id),
-      width = paste0(px(session$input[[width_input]], default_width), "px"),
+      width = width,
       height = paste0(px(session$input[[height_input]], default_height), "px"),
       ...
     )
-    if (is.null(plot_label)) plot else with_plot_loading_message(plot, plot_label)
+    if (is.null(plot_label)) plot else analysis_plot_loading(plot, plot_label, width)
   })
 }
 
@@ -91,6 +92,19 @@ register_plot_data_wait <- function(output, ps_obj, plot_label) {
 
 taxa_plot_loading <- function(plot_label) {
   plot_status_ui(plot_loading_message(plot_label), "loading", class = "taxa-plot-loading")
+}
+
+diversity_plot_stage <- function(ns, id, plot_ui_id, plot_label, default_width, default_height) {
+  shiny::tags$div(
+    id = ns(id),
+    class = "taxa-plot-stage diversity-plot-stage",
+    style = sprintf("--diversity-plot-width: %spx; --diversity-plot-height: %spx;",
+                    default_width, default_height),
+    `data-plot-area` = NA,
+    shiny::uiOutput(ns(plot_ui_id), class = "taxa-plot-container",
+                    `data-loading-message` = plot_loading_message(plot_label)),
+    taxa_plot_loading(plot_label)
+  )
 }
 
 validate_taxa_plot_data <- function(ps, plot_label) {

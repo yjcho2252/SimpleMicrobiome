@@ -79,7 +79,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.2", class = "navbar-app-version")
+      tags$span("v1.3.3", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -231,9 +231,10 @@ ui <- page_navbar(
         border-radius: 0.375rem;
         box-shadow: var(--bs-box-shadow-sm);
       }
-      .analysis-run-queue-wait { display: none; }
+      .analysis-run-queue-wait,
+      .analysis-plot-wait { display: none; }
       :is(.shiny-plot-output, .html-widget-output, .taxa-plot-stage .shiny-html-output).shiny-output-error-analysis-queue-pending,
-      .analysis-run-results[data-queue-pending]:not(:has(.shiny-plot-output img, .html-widget-output :is(canvas, .main-svg), [data-taxa-ready], .shiny-output-error-analysis-queue-pending, .shiny-output-error-plot-status-loading, .dataTables_wrapper tbody td:not(.dataTables_empty))) > .analysis-run-queue-wait {
+      .analysis-run-results[data-queue-pending] > .analysis-run-queue-wait {
         display: grid;
         place-content: center;
         min-height: 12rem;
@@ -241,6 +242,30 @@ ui <- page_navbar(
         text-align: center;
         color: #334155;
       }
+      .analysis-plot-stage { position: relative; max-width: 100%; }
+      .analysis-plot-wait {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1;
+      }
+      .analysis-plot-stage:has(> :where(.shiny-plot-output:is(
+        :empty:not(.shiny-output-error),
+        .recalculating:not(.shiny-output-error),
+        .shiny-output-error-analysis-queue-pending,
+        .shiny-output-error-plot-status-loading
+      ))) > .analysis-plot-wait { display: grid; }
+      .analysis-plot-stage > .shiny-plot-output:is(
+        .shiny-output-error-analysis-queue-pending, .shiny-output-error-plot-status-loading
+      ),
+      .analysis-run-results[data-queue-pending] :is(
+        .shiny-output-error-analysis-queue-pending, .shiny-output-error-plot-status-loading
+      ) { visibility: hidden; }
+      .analysis-run-results[data-queue-pending] .analysis-plot-stage > .analysis-plot-wait {
+        display: none;
+      }
+      [data-shiny-busy-spinners] :is(.analysis-plot-stage, .analysis-run-results[data-queue-pending])
+        .recalculating::after { content: none; }
       /* Outputs that show the raw queue message (not the status template) get a spinner instead of Shiny's red 'Error:' prefix. */
       .shiny-output-error-analysis-queue-pending { color: #334155; }
       .shiny-output-error-analysis-queue-pending::before {
@@ -263,11 +288,24 @@ ui <- page_navbar(
         justify-content: center;
       }
       .shiny-output-error-analysis-queue-pending:not(:has(> .plot-status))::before { flex: 0 0 auto; }
-      /* Diversity plots already show a spinner beside the queue message. */
-      [data-shiny-busy-spinners] .diversity-results .recalculating:is(
-        .shiny-output-error-analysis-queue-pending,
-        :has(> .plot-status[data-plot-status=loading])
-      )::after { content: none; }
+      .diversity-plot-stage {
+        --taxa-plot-loading-width: var(--plot-area-width, var(--diversity-plot-width));
+        --taxa-plot-loading-height: var(--plot-area-height, var(--diversity-plot-height));
+        width: min(var(--taxa-plot-loading-width), 100%);
+      }
+      .diversity-plot-stage:has(> .taxa-plot-container.recalculating,
+        .shiny-plot-output:is(.recalculating:not(.shiny-output-error), .shiny-output-error-plot-status-loading)) {
+        min-height: var(--taxa-plot-loading-height);
+      }
+      .diversity-plot-stage:has(> .taxa-plot-container.recalculating,
+        .shiny-plot-output:is(.recalculating:not(.shiny-output-error), .shiny-output-error-plot-status-loading))
+        > .taxa-plot-loading {
+        display: flex;
+      }
+      .diversity-plot-stage .shiny-plot-output.shiny-output-error-plot-status-loading {
+        visibility: hidden;
+      }
+      [data-shiny-busy-spinners] .diversity-plot-stage .recalculating::after { content: none; }
       /* Taxa plots show one waiting message: while the analysis is queued or running,
          hide the queue message and show the same 'Preparing' overlay used while rendering. */
       /* Match the specificity of the generic queue-pending rule above so this plot-sized height wins. */

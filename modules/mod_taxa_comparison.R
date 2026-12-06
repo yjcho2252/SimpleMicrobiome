@@ -3,6 +3,23 @@ taxa_comparison_plot_types <- c(
   "Bar plot" = "barplot", "Scatter plot" = "scatter"
 )
 
+taxa_comparison_y_transform <- function(scale) {
+  # Keep plotted intervals and fitted curves within the abundance scale at zero.
+  switch(
+    scale,
+    hellinger = scales::new_transform(
+      "Square root of relative abundance",
+      transform = function(x) sqrt(pmax(x, 0) / 100),
+      inverse = function(x) 100 * x^2
+    ),
+    log_tss = scales::new_transform(
+      "Log10(relative abundance % + 1)",
+      transform = function(x) log10(pmax(x, 0) + 1),
+      inverse = function(x) 10^x - 1
+    )
+  )
+}
+
 compute_taxa_comparison_auto_dims <- function(n_x_positions, n_facet_rows) { # nolint: object_length_linter.
   width <- min(max(300, 220 + n_x_positions * 20), 2200)
   height <- min(max(360, 220 + n_facet_rows * 200), 1600)
@@ -24,8 +41,17 @@ taxa_plot_outliers <- function(values) {
   if (length(values) < 5L) return(rep(FALSE, length(values)))
   quartiles <- stats::quantile(values, c(0.25, 0.75), names = FALSE)
   spread <- diff(quartiles)
-  if (spread == 0) return(rep(FALSE, length(values)))
   values < quartiles[1L] - 1.5 * spread | values > quartiles[2L] + 1.5 * spread
+}
+
+taxa_detection_counts <- function(grouped_data) {
+  dplyr::summarise(
+    grouped_data,
+    detected = dplyr::n_distinct(Sample[Detected]),
+    samples = dplyr::n_distinct(Sample),
+    prevalence = 100 * detected / samples,
+    .groups = "drop"
+  )
 }
 
 taxa_comparison_bar_layer <- function(data, group_levels, use_pattern) {
@@ -113,11 +139,20 @@ mod_taxa_comparison_ui <- function(id) {
           ns("abundance_mode"),
           "Transformation",
           choices = c(
-            "CLR Abundance" = "clr",
-            "Relative Abundance (%)" = "relative",
-            "Log TSS (log10(% + 1))" = "log_tss"
+            "Centered log-ratio (CLR)" = "clr",
+            "Relative abundance (TSS)" = "relative",
+            "Log TSS (plot and tests)" = "log_tss"
           ),
           selected = "clr"
+        ),
+        conditionalPanel(
+          "input.abundance_mode === 'relative'", ns = ns,
+          selectInput(
+            ns("y_axis_scale"),
+            "Y-axis Scale",
+            choices = c("Raw" = "raw", "Square Root (Hellinger)" = "hellinger", "Log TSS (Log10(% + 1))" = "log_tss"),
+            selected = "raw"
+          )
         ),
         selectInput(
           ns("plot_type"),
@@ -190,7 +225,10 @@ mod_taxa_comparison_ui <- function(id) {
               "Bonferroni" = "bonferroni"
             ),
             selected = "BH"
-          )
+          ),
+          numericInput(ns("min_prevalence"), "Minimum Prevalence for Testing (%)",
+                       value = 10, min = 0, max = 100, step = 1),
+          tags$small("Use 0 to test without a prevalence filter.")
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
@@ -211,7 +249,7 @@ mod_taxa_comparison_ui <- function(id) {
         numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
         numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
         selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                    choices = plot_x_label_angle_choices, selected = "auto"),
+                    choices = plot_x_label_angle_choices, selected = "0"),
         selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
         checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
         checkboxInput(ns("exclude_plot_outliers"), "Exclude Outliers from Plot", value = FALSE),
@@ -261,6 +299,7 @@ mod_taxa_comparison_ui <- function(id) {
           conditionalPanel(
             "output.taxa_comparison_plot_ready === 'ready'", ns = ns,
             plot_legend_output(ns, "taxa_legend_box", c("taxa_comparison_plot")),
+            uiOutput(ns("taxa_detection_summary")),
             uiOutput(ns("taxa_status_separator")),
             h5(icon("circle-info"), "Comparison Status"),
             uiOutput(ns("comparison_status_box"))
@@ -277,7 +316,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
   moduleServer(id, function(input, output, session) {
     is_preview <- !is.null(preview)
     if (is_preview) input <- preview$input
-    heatmap_aggregate_taxa <- preview$helpers$heatmap_aggregate_taxa
     tax_level <- reactive(if (is_preview) preview$selection()$rank else input$tax_level)
     primary_group <- reactive(if (is_preview) preview$selection()$primary_group else input$group_var)
     secondary_group <- reactive({
@@ -454,8 +492,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
 
     taxa_abundance_matrix <- queued_analysis("Taxa Comparison / Abundance transformation", function() {
       req(opened())
-      list(ps = tax_level_ps_raw(), settings = list(tax_level = tax_level(), abundance_mode = input$abundance_mode,
-                                                    use_taxon_ids = is_preview))
+      list(ps = tax_level_ps_raw(), settings = list(tax_level = tax_level(), abundance_mode = input$abundance_mode))
     }, function(request) {
       ps <- request$ps
       otu <- phyloseq::otu_table(ps)
@@ -463,13 +500,14 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       if (!phyloseq::taxa_are_rows(otu)) abundance <- t(abundance)
 
       labels <- rownames(abundance)
-      if (!isTRUE(request$settings$use_taxon_ids) && !identical(request$settings$tax_level, "ASV")) {
+      if (!identical(request$settings$tax_level, "ASV")) {
         taxonomy <- as(phyloseq::tax_table(ps), "matrix")
         labels <- taxonomy[rownames(abundance), request$settings$tax_level]
         missing <- is.na(labels) | !nzchar(labels)
         labels[missing] <- rownames(abundance)[missing]
       }
 
+      detected <- is.finite(abundance) & abundance > 0
       mode <- request$settings$abundance_mode
       if (identical(mode, "relative") || identical(mode, "log_tss")) {
         totals <- colSums(abundance)
@@ -483,7 +521,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         values <- abundance
       }
       metadata <- as(phyloseq::sample_data(ps), "data.frame")
-      list(values = values, abundance = abundance, labels = unname(labels),
+      list(values = values, abundance = abundance, detected = detected, labels = unname(labels),
            metadata = metadata[colnames(values), , drop = FALSE])
     })
 
@@ -521,6 +559,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       df$Taxa <- data$labels[taxon_rows]
       df$Abundance <- data$abundance[cbind(taxon_rows, sample_rows)]
       df$AbundancePlot <- values[cells]
+      df$Detected <- data$detected[cbind(taxon_rows, sample_rows)]
       df[order(df$Abundance, decreasing = TRUE), , drop = FALSE]
     }
 
@@ -537,6 +576,12 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
                  mean_abundance = totals[keep, "total"] / totals[keep, "n"])
     })
 
+    min_prevalence <- reactive({
+      value <- input$min_prevalence
+      if (length(value) != 1L || !is.finite(value)) return(10)
+      max(0, min(100, value))
+    })
+
     taxa_stats <- queued_analysis("Taxa Comparison / Statistical tests", function() {
       req(opened())
       list(data = taxa_abundance_matrix(), grouped = taxa_grouped_samples(),
@@ -547,10 +592,16 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
              subject_id_var = input$subject_id_var,
              enable_longitudinal = input$enable_longitudinal,
              stat_method = input$stat_method,
-             p_adjust_method = input$p_adjust_method
+             p_adjust_method = input$p_adjust_method,
+             min_prevalence = min_prevalence()
            ))
     }, function(request) {
       df <- build_taxa_long_data(request$data, request$grouped)
+      if (request$settings$min_prevalence > 0) {
+        counts <- taxa_detection_counts(dplyr::group_by(df, Taxa))
+        eligible <- counts$Taxa[counts$prevalence >= request$settings$min_prevalence]
+        df <- dplyr::filter(df, Taxa %in% eligible)
+      }
       trend_group_type <- request$settings$trend_group_type
       trend_method <- request$settings$trend_line_method
       show_regression_line <- isTRUE(request$settings$show_trend_line)
@@ -671,15 +722,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       out_stats
     },
-    helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data))
+    helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data,
+                   taxa_detection_counts = taxa_detection_counts))
     
     tax_level_ps_raw <- queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
       req(opened())
-      list(ps = req(ps_obj()), settings = list(tax_level = req(tax_level()), is_preview = is_preview))
+      list(ps = req(ps_obj()), settings = list(tax_level = req(tax_level())))
     }, function(request) {
       ps <- request$ps
       tax_level <- request$settings$tax_level
-      if (request$settings$is_preview) return(heatmap_aggregate_taxa(ps, tax_level))
       
       if (tax_level != "ASV") {
         validate(
@@ -694,7 +745,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       ps
     },
-    helpers = c(list(apply_disambiguated_taxrank = apply_disambiguated_taxrank), preview$helpers))
+    helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
     
     tax_matrices <- queued_analysis("Taxa Comparison / Abundance tables", function() {
       req(opened())
@@ -797,7 +848,12 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     taxa_plot_data <- reactive({
       req(opened(), cancelOutput = TRUE)
       req(primary_group())
-      selected_taxa <- if (is_preview) preview$selection()$taxon else input$taxa_selected
+      if (is_preview) {
+        data <- preview$selection()$data
+        validate(need(nrow(data) > 0L, "No samples are available for the selected taxon and groups."))
+        return(data)
+      }
+      selected_taxa <- input$taxa_selected
       if (!length(selected_taxa)) req(!is.null(last_taxa_choices()), cancelOutput = TRUE)
 
       validate(need(
@@ -809,15 +865,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       ))
       
-      if (is_preview && isTRUE(input$show_p_lt_0_05_only)) {
-        stats <- taxa_stats()
-        significant <- stats$Taxa[!is.na(stats$q_value) & stats$q_value < 0.05]
-        validate(need(selected_taxa %in% significant, "The selected taxon does not meet the q-value < 0.05 filter."))
-      }
-
       df_sub <- build_taxa_long_data(taxa_abundance_matrix(), taxa_grouped_samples(), selected_taxa)
-      if (is_preview) validate(need(nrow(df_sub) > 0L, "No samples are available for the selected taxon and groups."))
-      
+
       selected_order <- unique(as.character(selected_taxa))
       available_taxa <- unique(as.character(df_sub$Taxa))
       taxa_order <- selected_order[selected_order %in% available_taxa]
@@ -827,6 +876,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       df_sub$Taxa <- factor(df_sub$Taxa, levels = taxa_order)
       
       df_sub
+    })
+
+    taxa_detection_totals <- reactive({
+      taxa_detection_counts(dplyr::group_by(taxa_plot_data(), Taxa))
+    })
+
+    testable_taxa <- reactive({
+      totals <- taxa_detection_totals()
+      totals$Taxa[totals$prevalence >= min_prevalence()]
     })
 
     taxa_plot_layout <- reactive({
@@ -935,7 +993,10 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           }
           return(
             tryCatch({
-              if (request$method == "wilcox.test") {
+              if (request$method == "fisher.test") {
+                detected <- c(sum(d1 == 1), sum(d2 == 1))
+                stats::fisher.test(cbind(detected, c(length(d1), length(d2)) - detected))$p.value
+              } else if (request$method == "wilcox.test") {
                 stats::wilcox.test(d1, d2)$p.value
               } else {
                 stats::t.test(d1, d2)$p.value
@@ -1006,7 +1067,18 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       sum(vapply(data, function(panel) length(panel$x), integer(1))) <= 5000L
     })
 
-    taxa_plot_reactive <- reactive({
+    taxa_y_transform <- reactive({
+      if (is_preview) {
+        selection <- preview$selection()
+        if (identical(selection$mode, "relative")) return(taxa_comparison_y_transform(selection$scale))
+        return(NULL)
+      }
+      if (identical(input$abundance_mode, "relative") && !is.null(input$y_axis_scale)) {
+        taxa_comparison_y_transform(input$y_axis_scale)
+      }
+    })
+
+    taxa_plot_base <- reactive({
       df <- tryCatch(taxa_plot_data(), shiny.silent.error = function(e) {
         pairwise_taxa_tests()
         taxa_trend_tests()
@@ -1015,17 +1087,19 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       primary_col <- primary_group()
       secondary_col <- secondary_group()
       is_secondary <- !is.null(secondary_col)
-      enable_longitudinal <- isTRUE(input$enable_longitudinal)
+      selection <- if (is_preview) preview$selection()
+      enable_longitudinal <- !is_preview && isTRUE(input$enable_longitudinal)
       subject_col <- resolve_meta_colname(input$subject_id_var, names(df))
       has_subject <- enable_longitudinal && !is.null(subject_col) && nzchar(subject_col) && subject_col %in% names(df)
-      abundance_mode <- input$abundance_mode
-      if (is.null(abundance_mode) || !abundance_mode %in% c("clr", "relative", "log_tss")) {
+      abundance_mode <- if (is_preview) selection$mode else input$abundance_mode
+      if (is.null(abundance_mode) || !abundance_mode %in% c("clr", "relative", "log_tss", "prevalence")) {
         abundance_mode <- "clr"
       }
       y_label <- switch(
         abundance_mode,
-        "relative" = "Relative Abundance (%)",
-        "log_tss" = "Log TSS (log10(% + 1))",
+        "relative" = "Relative abundance (%)",
+        "log_tss" = "Log10(relative abundance % + 1)",
+        "prevalence" = "Detection (0 = absent, 1 = detected)",
         "CLR Abundance"
       )
       base_size <- input$base_size
@@ -1041,7 +1115,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       df$Group <- if (is_secondary) df$SecondaryGroup else df$PrimaryGroup
       group_levels <- levels(factor(df$Group))
       num_groups <- length(group_levels)
-      plot_type <- current_plot_type()
+      plot_type <- if (is_preview && !is.null(df$PreviewX)) "scatter" else current_plot_type()
       dot_size <- input$dot_size
       if (length(dot_size) != 1L || !is.finite(dot_size) || dot_size < 0.5 || dot_size > 10) {
         dot_size <- 4
@@ -1051,12 +1125,29 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       fill_values <- group_plot_colors(n_groups, input$color_palette)
       names(fill_values) <- group_levels
       y_plot_col <- "AbundancePlot"
-      y_labels_fn <- scales::label_number(accuracy = 0.1, trim = TRUE)
-      use_continuous_x <- identical(plot_type, "scatter") &&
-        isTRUE(input$show_trend_line) &&
-        identical(input$trend_group_type, "continuous")
-      if (isTRUE(use_continuous_x)) {
-        df$GroupContinuous <- suppressWarnings(as.numeric(as.character(df$Group)))
+      y_labels_fn <- if (identical(abundance_mode, "relative")) {
+        scales::label_number()
+      } else {
+        scales::label_number(accuracy = 0.1, trim = TRUE)
+      }
+      y_breaks <- ggplot2::waiver()
+      y_transform <- taxa_y_transform()
+      if (!is.null(y_transform)) {
+        y_label <- y_transform$name
+        y_labels_fn <- function(values) scales::label_number()(y_transform$transform(values))
+        y_breaks <- function(limits) {
+          breaks <- scales::breaks_extended(n = 5)(y_transform$transform(limits))
+          y_transform$inverse(breaks[breaks >= 0])
+        }
+      }
+      use_continuous_x <- if (is_preview) {
+        !is.null(df$PreviewX)
+      } else {
+        identical(plot_type, "scatter") && isTRUE(input$show_trend_line) &&
+          identical(input$trend_group_type, "continuous")
+      }
+      if (use_continuous_x) {
+        df$GroupContinuous <- if (is_preview) df$PreviewX else suppressWarnings(as.numeric(as.character(df$Group)))
       }
       if (isTRUE(use_continuous_x) && sum(is.finite(df$GroupContinuous)) < 3) {
         use_continuous_x <- FALSE
@@ -1066,7 +1157,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       df$.plot_outlier <- FALSE
       exclusion_note <- NULL
-      if (isTRUE(input$exclude_plot_outliers)) {
+      if (!is_preview && isTRUE(input$exclude_plot_outliers)) {
         df <- df %>%
           dplyr::group_by(Taxa, PrimaryGroup, Group) %>%
           dplyr::mutate(.plot_outlier = taxa_plot_outliers(AbundancePlot)) %>%
@@ -1090,6 +1181,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       p <- ggplot2::ggplot(df, ggplot2::aes(x = .data[[x_var]], y = .data[[y_plot_col]], fill = Group)) +
         ggplot2::geom_blank() +
         ggplot2::scale_y_continuous(
+          breaks = y_breaks,
           labels = y_labels_fn,
           expand = ggplot2::expansion(mult = c(0, 0.08))
         ) +
@@ -1109,29 +1201,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           strip.text = ggplot2::element_text(face = "bold"),
           plot.margin = ggplot2::margin(t = 8, r = 8, b = 8, l = 8)
         )
-      angle <- 0
-      if (!plot_x_label_angle_is_auto(input$x_label_angle)) {
-        angle <- as.numeric(input$x_label_angle)
-      } else if (num_groups > 0L) {
-        layout <- taxa_plot_layout()
-        labels <- group_levels
-        n_positions <- layout$n_x_positions
-        if (use_continuous_x) {
-          axis_values <- if (is_secondary) split(df$GroupContinuous, df$PrimaryGroup, drop = TRUE) else list(df$GroupContinuous)
-          axis_breaks <- lapply(axis_values, function(values) {
-            values <- values[is.finite(values)]
-            if (!length(values)) return(numeric())
-            scales::breaks_extended(n = 5)(range(values))
-          })
-          labels <- as.character(unlist(axis_breaks))
-          n_positions <- layout$n_facet_cols * max(0L, lengths(axis_breaks))
-        }
-        angle <- plot_x_label_angle("auto", labels,
-                                    plot_dimensions()$width - 80 - 8 * (layout$n_facet_cols - 1L), n_positions,
-                                    plot_axis_label_size(base_size, 14), dpi = 72)
-      }
-      if (angle != 0) p <- p + ggplot2::guides(x = ggplot2::guide_axis(angle = angle))
-
       if (plot_type == "barplot") {
         facet_group_cols <- c("Taxa")
         if (is_secondary) {
@@ -1226,7 +1295,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       }
 
-      if (isTRUE(input$show_trend_line)) {
+      if (!is_preview && isTRUE(input$show_trend_line)) {
         trend_df <- test_df
         trend_group_type <- input$trend_group_type
         if (is.null(trend_group_type) || !trend_group_type %in% c("categorical", "continuous")) {
@@ -1272,8 +1341,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           )
 
           facet_vars <- if (is_secondary) c("PrimaryGroup", "Taxa") else c("Taxa")
-          facet_split <- interaction(trend_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
-          trend_facet_data <- split(trend_df, facet_split)
+          trend_test_df <- dplyr::filter(trend_df, Taxa %in% testable_taxa())
+          facet_split <- interaction(trend_test_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
+          trend_facet_data <- split(trend_test_df, facet_split)
           trend_p_rows <- vector("list", length(trend_facet_data))
           trend_results <- taxa_trend_tests(
             data = lapply(trend_facet_data, function(facet) list(x = facet$TrendX, y = facet[[y_plot_col]])),
@@ -1390,11 +1460,17 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       }
 
-      if (isTRUE(input$show_p_val) && num_groups >= 2) {
+      if (!is.null(y_transform)) {
+        # Transform positions after group summaries and regression fits are computed.
+        p <- p + ggplot2::coord_transform(y = y_transform)
+      }
+
+      if (isTRUE(input$show_p_val) && num_groups >= 2 && !(is_preview && use_continuous_x)) {
         all_comps <- utils::combn(group_levels, 2, simplify = FALSE)
         sig_only <- isTRUE(input$show_sig_only)
         sig_as_marks <- isTRUE(input$show_sig_as_marks)
         paired_mode <- has_subject
+        pairwise_method <- if (is_preview && identical(abundance_mode, "prevalence")) "fisher.test" else input$stat_method
         p_adjust_method <- input$p_adjust_method
         if (is.null(p_adjust_method) || !p_adjust_method %in% c("none", "holm", "BH", "bonferroni")) {
           p_adjust_method <- "none"
@@ -1415,8 +1491,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
 
         facet_vars <- if (is_secondary) c("PrimaryGroup", "Taxa") else c("Taxa")
-        facet_split <- interaction(test_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
-        facet_data <- split(test_df, facet_split)
+        pairwise_df <- dplyr::filter(test_df, Taxa %in% testable_taxa())
+        facet_split <- interaction(pairwise_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
+        facet_data <- split(pairwise_df, facet_split)
         test_columns <- c("Group", "AbundancePlot", if (paired_mode) "LongitudinalSubject")
         panel_comparisons <- lapply(facet_data, function(sub_data) {
           groups <- unique(as.character(sub_data$Group))
@@ -1431,7 +1508,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         })
         p_values <- vector("list", length(facet_data))
         p_values[testable] <- pairwise_taxa_tests(
-          test_inputs, settings = list(method = input$stat_method, paired = paired_mode)
+          test_inputs, settings = list(method = pairwise_method, paired = paired_mode)
         )
         annotation_rows <- vector("list", length(facet_data))
         row_idx <- 0L
@@ -1475,7 +1552,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         annotation_rows <- annotation_rows[seq_len(row_idx)]
         if (length(annotation_rows) > 0) {
           annotation_df <- do.call(rbind, annotation_rows)
-          # Measure the data layers before brackets expand the y-axis.
+          # Space brackets in display coordinates before they expand the y-axis.
           built <- ggplot2::ggplot_build(p)
           panels <- built$layout$layout
           annotation_df$y.position <- NA_real_
@@ -1495,8 +1572,13 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             y_range <- built$layout$panel_params[[i]]$y.range
             upper <- upper[is.finite(upper)]
             panel_top <- if (length(upper)) max(upper) else y_range[2L]
-            annotation_df$y.position[in_panel] <- panel_top +
+            if (length(upper) && !is.null(y_transform)) {
+              panel_top <- y_transform$transform(panel_top)
+            }
+            positions <- panel_top +
               diff(y_range) * (base_gap + step_gap * (seq_len(sum(in_panel)) - 1L))
+            # Bracket geometry takes data coordinates and is transformed with the plot.
+            annotation_df$y.position[in_panel] <- if (is.null(y_transform)) positions else y_transform$inverse(positions)
           }
           p <- p + ggpubr::stat_pvalue_manual(
             annotation_df,
@@ -1519,7 +1601,54 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         pairwise_taxa_tests()
       }
 
-      p
+      list(plot = p, labels = group_levels, label_size = plot_axis_label_size(base_size, 14),
+           continuous_x = use_continuous_x, secondary = is_secondary)
+    })
+
+    taxa_axis_metrics <- reactive({
+      base <- taxa_plot_base()
+      if (!length(base$labels)) return(NULL)
+      layout <- taxa_plot_layout()
+      labels <- base$labels
+      n_positions <- layout$n_x_positions
+      if (base$continuous_x) {
+        df <- base$plot$data
+        axis_values <- if (base$secondary) split(df$GroupContinuous, df$PrimaryGroup, drop = TRUE) else list(df$GroupContinuous)
+        axis_breaks <- lapply(axis_values, function(values) {
+          values <- values[is.finite(values)]
+          if (!length(values)) return(numeric())
+          scales::breaks_extended(n = 5)(range(values))
+        })
+        labels <- as.character(unlist(axis_breaks))
+        n_positions <- layout$n_facet_cols * max(0L, lengths(axis_breaks))
+      }
+      if (length(labels) < 2L || n_positions < 2L) return(NULL)
+      list(width = plot_label_width_px(labels, base$label_size, dpi = 72),
+           height = base$label_size, positions = n_positions,
+           inset = 80 + 8 * (layout$n_facet_cols - 1L))
+    })
+
+    taxa_plot_width <- reactive({
+      if (identical(input$plot_size_mode, "manual")) return(req(input$plot_width))
+      plot_dimensions()$width
+    })
+
+    taxa_label_angle <- if (is_preview) {
+      reactive({
+        taxa_plot_base()
+        isolate(plot_guide_angle(taxa_axis_metrics, taxa_plot_width))
+      })
+    } else {
+      plot_label_angle_control(input, session, taxa_plot_base, function() {
+        plot_guide_angle(taxa_axis_metrics, taxa_plot_width)
+      })
+    }
+
+    taxa_plot_reactive <- reactive({
+      base <- taxa_plot_base()
+      angle <- taxa_label_angle()
+      if (angle == 0) return(base$plot)
+      base$plot + ggplot2::guides(x = ggplot2::guide_axis(angle = angle))
     })
     
     comparison_plot_ready <- reactiveVal(FALSE)
@@ -1551,6 +1680,35 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         plot_dimensions()
       }, active = is_active_tab)
     }
+
+    output$taxa_detection_summary <- renderUI({
+      req(comparison_plot_ready())
+      totals <- taxa_detection_totals()
+      threshold <- min_prevalence()
+      rows <- lapply(seq_len(nrow(totals)), function(i) {
+        total <- totals[i, ]
+        tags$tr(
+          tags$th(scope = "row", as.character(total$Taxa)),
+          tags$td(sprintf("%d / %d (%s)", total$detected, total$samples,
+                          scales::label_percent(accuracy = 0.01)(total$prevalence / 100))),
+          tags$td(if (total$prevalence >= threshold) "Pass" else "Fail")
+        )
+      })
+      tags$div(
+        class = "app-result-card",
+        style = sprintf("width: %spx; max-width: 100%%; color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+                        plot_dimensions()$width),
+        tags$h5("Detection Summary", style = "font-size: inherit; line-height: inherit; font-weight: 600;"),
+        tags$div(class = "table-responsive", style = "max-height: 120px; overflow-y: auto;",
+          tabindex = "0", role = "region", `aria-label` = "Detection Summary table",
+          tags$table(class = "table table-sm mb-0", style = "font-size: inherit; line-height: inherit;",
+            tags$thead(tags$tr(lapply(c("Taxon", "Detected / Samples", "Prevalence Status"),
+                                     function(label) tags$th(scope = "col", label)))),
+            tags$tbody(rows)
+          )
+        )
+      )
+    })
 
     if (is_preview) return(invisible(NULL))
 
@@ -1624,7 +1782,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
               "Plot outlier exclusion: On",
               "For each taxon and group within a panel, values below Q1 - 1.5 x IQR",
               "or above Q3 + 1.5 x IQR are excluded from the plot. IQR = Q3 - Q1.",
-              "All values are plotted when the group has fewer than 5 samples or IQR = 0.",
+              "All values are plotted when the group has fewer than 5 samples.",
               "Statistical tests use the full data before plot outlier exclusion."
             )
           }
@@ -1746,7 +1904,10 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         scatter = "scatter plots show individual sample points by group",
         "box plots summarize group distributions with overlaid sample points"
       )
-      abundance_label <- if (identical(input$abundance_mode, "relative")) {
+      y_transform <- taxa_y_transform()
+      abundance_label <- if (!is.null(y_transform)) {
+        tolower(y_transform$name)
+      } else if (identical(input$abundance_mode, "relative")) {
         "relative abundance"
       } else if (identical(input$abundance_mode, "log_tss")) {
         "log-transformed relative abundance"
@@ -1778,6 +1939,19 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       } else {
         ""
       }
+      threshold <- min_prevalence()
+      prevalence_sentence <- if (threshold > 0) {
+        sprintf(
+          " Overall, pairwise, and trend tests require a positive raw read count in at least %g%% of the samples in the comparison.",
+          threshold
+        )
+      } else {
+        " The prevalence filter for statistical tests is off."
+      }
+      detection_sentence <- paste0(
+        " The Detection Summary reports overall detection counts and whether each taxon meets the prevalence threshold.",
+        if (isTRUE(input$exclude_plot_outliers)) " Detection counts and tests use samples before plot outlier exclusion."
+      )
       tags$div(
         tags$div(
           style = "font-weight: 600; margin-bottom: 4px;",
@@ -1802,7 +1976,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
               ""
             },
             longitudinal_sentence,
-            regression_sentence
+            regression_sentence,
+            prevalence_sentence,
+            detection_sentence
           )
         )
       )

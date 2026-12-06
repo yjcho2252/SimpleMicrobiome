@@ -43,7 +43,7 @@ mod_taxa_correlogram_ui <- function(id) {
       ),
       numericInput(ns("base_size"), "Base Font Size", 11, min = 6, max = 30),
       selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                  choices = plot_x_label_angle_choices, selected = "auto"),
+                  choices = plot_x_label_angle_choices, selected = "0"),
       selectInput(ns("color_palette"), "Color Palette", diverging_plot_palettes, selected = "blue_red"),
       checkboxInput(ns("cluster"), "Cluster Taxa", TRUE),
       checkboxInput(ns("show_significance_marks"), "Show Significance Marks (*)", FALSE),
@@ -217,17 +217,15 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
       list(matrix = matrix, cells = cells, labels = labels)
     })
 
-    correlogram <- reactive({
+    correlogram_font <- reactive(if (isTruthy(input$base_size)) input$base_size else 11)
+
+    correlogram_base <- reactive({
       view <- plot_data()
-      font <- if (isTruthy(input$base_size)) input$base_size else 11
+      font <- correlogram_font()
       circle_size <- if (isTruthy(input$max_circle_size)) input$max_circle_size else 8
       colors <- diverging_plot_colors(input$color_palette)
       x_labels <- levels(droplevels(view$cells$x))
       y_labels <- levels(droplevels(view$cells$y))
-      label_size <- plot_axis_label_size(font, 11)
-      angle <- plot_x_label_angle(input$x_label_angle, x_labels,
-                                  min(dimensions()[["width"]] - plot_label_width_px(y_labels, label_size) - 75,
-                                      dimensions()[["height"]] - 50), length(x_labels), label_size)
       visible <- if (isTRUE(input$mask) && length(view$labels) > 1L) {
         view$cells[view$cells$significant, , drop = FALSE]
       } else {
@@ -262,13 +260,35 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
         plot_axis_label_theme(font, 11) +
         plot_legend_theme() +
         ggplot2::theme(
-          axis.text.x = ggplot2::element_text(
-            angle = angle, hjust = if (angle == 0) 0.5 else 1,
-            vjust = if (angle == 90) 0.5 else 1
-          ),
           legend.spacing.y = grid::unit(2, "mm"),
           panel.grid = ggplot2::element_blank()
         )
+    })
+
+    correlogram_axis_metrics <- reactive({
+      cells <- plot_data()$cells
+      x_labels <- levels(droplevels(cells$x))
+      if (length(x_labels) < 2L) return(NULL)
+      y_labels <- levels(droplevels(cells$y))
+      size <- plot_axis_label_size(correlogram_font(), 11)
+      list(width = plot_label_width_px(x_labels, size), height = size * 96 / 72,
+           positions = length(x_labels), inset = plot_label_width_px(y_labels, size) + 75)
+    })
+
+    correlogram_label_angle <- plot_label_angle_control(input, session, correlogram_base, function() {
+      metrics <- correlogram_axis_metrics()
+      if (is.null(metrics)) return(0)
+      size <- dimensions()
+      available_width <- min(size[["width"]] - metrics$inset, size[["height"]] - 50)
+      resolve_x_label_angle(max(1, available_width) / metrics$positions, metrics$width, metrics$height)
+    })
+
+    correlogram <- reactive({
+      angle <- correlogram_label_angle()
+      correlogram_base() + ggplot2::theme(axis.text.x = ggplot2::element_text(
+        angle = angle, hjust = if (angle == 0) 0.5 else 1,
+        vjust = if (angle == 90) 0.5 else 1
+      ))
     })
 
     dimensions <- reactive({

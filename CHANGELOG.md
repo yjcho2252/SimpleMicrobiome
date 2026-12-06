@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-06] v1.3.3
+
+- Taxa Comparison filters statistical tests by detection prevalence and shows an overall detection summary.
+- Association Heatmap previews reuse the heatmap's samples and transformed values, with pairwise brackets in the preview and significance marks enabled by default in Group Summary.
+- Plot label angles stay fixed during resizing, and loading indicators are more consistent across analysis views. See the [release notes](docs/releases/2026-12-06-v1.3.3.md).
+
 ## [2026-12-06] v1.3.2
 
 - Added a Taxa Comparison preview when clicking a taxon cell in Association Heatmap's group and sample views.

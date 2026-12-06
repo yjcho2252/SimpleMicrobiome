@@ -1,10 +1,6 @@
 plot_x_label_angle_choices <- c(
-  "Auto" = "auto", "0\u00b0 Horizontal" = "0", "45\u00b0 Diagonal" = "45", "90\u00b0 Vertical" = "90"
+  "0\u00b0 Horizontal" = "0", "45\u00b0 Diagonal" = "45", "90\u00b0 Vertical" = "90"
 )
-
-plot_x_label_angle_is_auto <- function(setting) {
-  !isTRUE(setting %in% c("0", "45", "90"))
-}
 
 plot_label_width_px <- function(labels, font_size, dpi = 96) {
   if (!length(labels)) return(0)
@@ -14,8 +10,7 @@ plot_label_width_px <- function(labels, font_size, dpi = 96) {
   max(grid::convertWidth(grid::stringWidth(labels), "inches", valueOnly = TRUE)) * dpi
 }
 
-resolve_x_label_angle <- function(setting, spacing_px, label_width_px, label_height_px) {
-  if (!plot_x_label_angle_is_auto(setting)) return(as.numeric(setting))
+resolve_x_label_angle <- function(spacing_px, label_width_px, label_height_px) {
   gap_px <- 6
   if (label_width_px + gap_px <= spacing_px) return(0)
   # Rotated labels can pass alongside one another when their baselines are far enough apart.
@@ -23,11 +18,41 @@ resolve_x_label_angle <- function(setting, spacing_px, label_width_px, label_hei
   90
 }
 
-plot_x_label_angle <- function(setting, labels, available_width, n_positions, font_size, dpi = 96) {
-  if (!plot_x_label_angle_is_auto(setting)) return(as.numeric(setting))
-  if (length(labels) < 2L || n_positions < 2L) return(0)
-  resolve_x_label_angle(setting, max(1, available_width) / n_positions,
-                        plot_label_width_px(labels, font_size, dpi), font_size * dpi / 72)
+plot_guide_angle <- function(metrics, width) {
+  metrics <- metrics()
+  if (is.null(metrics)) return(0)
+  resolve_x_label_angle(max(1, width() - metrics$inset) / metrics$positions,
+                        metrics$width, metrics$height)
+}
+
+plot_label_angle_control <- function(input, session, plot_base, initial_angle) {
+  manual <- shiny::reactiveVal(NULL)
+  displayed <- NULL
+  initial <- shiny::reactive({
+    plot_base()
+    angle <- shiny::isolate(initial_angle())
+    shiny::updateSelectInput(session, "x_label_angle", selected = as.character(angle))
+    # Associate a manual choice with the plot for which it was made.
+    displayed <<- list(angle = angle, plot = new.env(parent = emptyenv()))
+    displayed
+  })
+
+  shiny::observeEvent(input$x_label_angle, {
+    choice <- input$x_label_angle
+    if (is.null(displayed) || !choice %in% plot_x_label_angle_choices) return()
+    angle <- as.numeric(choice)
+    if (angle != displayed$angle) {
+      manual(list(angle = angle, plot = displayed$plot))
+    } else if (identical(manual()$plot, displayed$plot)) {
+      manual(NULL)
+    }
+  }, ignoreInit = TRUE)
+
+  shiny::reactive({
+    default <- initial()
+    override <- manual()
+    if (identical(override$plot, default$plot)) override$angle else default$angle
+  })
 }
 
 plot_axis_label_size <- function(base_size, default_base_size) {

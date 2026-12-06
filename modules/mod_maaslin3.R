@@ -928,10 +928,10 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         div(
           style = "display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px;",
           div(style = "min-width: 0;", h5("Abundance"), p(association_fit_label(detail, "abundance")),
-              with_plot_loading_message(plotOutput(session$ns("detail_abundance"), height = "300px"),
+              analysis_plot_loading(plotOutput(session$ns("detail_abundance"), height = "300px"),
                                         "abundance detail plot")),
           div(style = "min-width: 0;", h5("Prevalence"), p(association_fit_label(detail, "prevalence")),
-              with_plot_loading_message(plotOutput(session$ns("detail_prevalence"), height = "300px"),
+              analysis_plot_loading(plotOutput(session$ns("detail_prevalence"), height = "300px"),
                                         "prevalence detail plot"))
         )
       )
