@@ -356,11 +356,6 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         p_adjust_method <- "none"
       }
 
-      format_p_value <- function(pv) {
-        if (!is.finite(pv)) return(NA_character_)
-        if (pv < 0.001) return("< 0.001")
-        sprintf("%.3f", pv)
-      }
       signif_mark <- function(pv) {
         if (!is.finite(pv)) return("ns")
         if (pv < 0.001) return("***")
@@ -403,7 +398,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
               stringsAsFactors = FALSE
             )
             ann_df$p.signif <- signif_mark(ann_df$p.adj)
-            ann_df$p.format <- paste0("p-value = ", format_p_value(ann_df$p.adj))
+            ann_df$p.format <- paste0("p-value = ", format_plot_p_value(ann_df$p.adj))
             for (fv in facet_vars) {
               ann_df[[fv]] <- sub_data[[fv]][1]
             }
@@ -472,7 +467,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
             stringsAsFactors = FALSE
           )
           ann_df$p.signif <- vapply(ann_df$p.adj, signif_mark, character(1))
-          ann_df$p.format <- vapply(ann_df$p.adj, format_p_value, character(1))
+          ann_df$p.format <- vapply(ann_df$p.adj, format_plot_p_value, character(1))
           for (fv in facet_vars) {
             ann_df[[fv]] <- sub_data[[fv]][1]
           }
@@ -875,10 +870,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
 
     output$alpha_legend_box <- renderUI({
       req_plot_legend_tab(session, "Alpha Diversity")
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 800 else input$plot_width
       tags$div(
-        style = sprintf("width: %spx;", box_width),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           alpha_figure_legend()
@@ -956,7 +948,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       plot_type_label <- if (identical(input$plot_type, "barplot")) {
         "bar plots summarize group means with standard error bars (SE)"
       } else if (identical(input$plot_type, "violin")) {
-        "violin plots show distribution shape with overlaid sample points"
+        "violin plots show distribution shape with an inset box plot and overlaid sample points"
       } else if (identical(input$plot_type, "jitter")) {
         "jitter plots show individual sample values with slight horizontal displacement"
       } else {
@@ -985,8 +977,10 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
             ".",
             if (isTRUE(input$show_p_val)) sig_sentence else "",
             if (isTRUE(input$show_p_val) && isTRUE(input$show_sig_as_marks) &&
-                  n_groups >= 2 && paired_stat_method() %in% c("t.test", "wilcox.test")) {
+                  n_groups >= 2 && !identical(input$stat_method, "kruskal.test")) {
               " When shown, *, **, and *** mark p-values below 0.05, 0.01, and 0.001, respectively. The label ns indicates that the comparison did not meet the 0.05 threshold."
+            } else if (isTRUE(input$show_p_val) && n_groups >= 2) {
+              " Numeric p-values use scientific notation with three significant digits for nonzero values."
             } else {
               ""
             }

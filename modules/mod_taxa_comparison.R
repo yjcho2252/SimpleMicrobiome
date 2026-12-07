@@ -1193,6 +1193,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
                       caption = if (!is.null(exclusion_note)) paste(exclusion_note, "Tests use all samples.", sep = "\n")) +
         ggplot2::scale_fill_manual(values = fill_values, drop = FALSE) +
         ggplot2::theme(
+          plot.title = ggplot2::element_text(margin = ggplot2::margin(b = 12, l = -4)),
           axis.title.x = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
           axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5),
@@ -1477,11 +1478,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
         pairwise_vjust <- if (sig_as_marks) 0.50 else -0.15
 
-        format_p_value <- function(pv) {
-          if (!is.finite(pv)) return(NA_character_)
-          if (pv < 0.001) return("< 0.001")
-          sprintf("%.3f", pv)
-        }
         signif_mark <- function(pv) {
           if (!is.finite(pv)) return("ns")
           if (pv < 0.001) return("***")
@@ -1540,7 +1536,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             stringsAsFactors = FALSE
           )
           ann_df$p.signif <- vapply(ann_df$p.adj, signif_mark, character(1))
-          ann_df$p.format <- vapply(ann_df$p.adj, format_p_value, character(1))
+          ann_df$p.format <- vapply(ann_df$p.adj, format_plot_p_value, character(1))
           for (fv in facet_vars) {
             ann_df[[fv]] <- sub_data[[fv]][1]
           }
@@ -1696,8 +1692,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       })
       tags$div(
         class = "app-result-card",
-        style = sprintf("width: %spx; max-width: 100%%; color: #1f2937; font-size: 12.5px; line-height: 1.55;",
-                        plot_dimensions()$width),
         tags$h5("Detection Summary", style = "font-size: inherit; line-height: inherit; font-weight: 600;"),
         tags$div(class = "table-responsive", style = "max-height: 120px; overflow-y: auto;",
           tabindex = "0", role = "region", `aria-label` = "Detection Summary table",
@@ -1792,10 +1786,8 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     output$comparison_status_box <- renderUI({
-      box_width <- plot_dimensions()$width
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste(sprintf("width: %spx;", box_width), "max-width: 100%; box-sizing: border-box;"),
         verbatimTextOutput(session$ns("comparison_status"))
       )
     })
@@ -1869,9 +1861,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
 
     output$taxa_legend_box <- renderUI({
       req_plot_legend_tab(session, "Taxa Comparison")
-      box_width <- plot_dimensions()$width
       tags$div(
-        style = sprintf("width: %spx;", box_width),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           taxa_figure_legend()
@@ -1881,15 +1871,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     outputOptions(output, "taxa_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$taxa_status_separator <- renderUI({
-      box_width <- plot_dimensions()$width
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator")
     })
 
     taxa_figure_legend <- function() {
@@ -1899,7 +1881,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       plot_type_label <- switch(
         current_plot_type(),
         barplot = "bar plots summarize group means with standard error bars",
-        violin = "violin plots show distribution shape with overlaid sample points",
+        violin = "violin plots show distribution shape with an inset box plot and overlaid sample points",
         jitter = "jitter plots show individual sample values with horizontal displacement",
         scatter = "scatter plots show individual sample points by group",
         "box plots summarize group distributions with overlaid sample points"
@@ -1933,25 +1915,54 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
         paste0(
           fit_sentence,
-          " The gray band shows the pointwise 95% confidence interval for the fitted mean.",
-          " Pairwise significance bars are hidden in regression line mode."
+          " The shaded band shows the pointwise 95% confidence interval for the fitted mean."
         )
       } else {
         ""
       }
+      correction <- switch(
+        req(input$p_adjust_method),
+        holm = "Holm",
+        BH = "BH (FDR)",
+        bonferroni = "Bonferroni",
+        NULL
+      )
+      pairwise_sentence <- if (isTRUE(input$show_p_val)) {
+        test_label <- if (identical(input$stat_method, "t.test")) "t-test" else "Wilcoxon test"
+        paste0(
+          " When shown, brackets summarize pairwise comparisons using the ", test_label, ".",
+          if (is.null(correction)) {
+            " Brackets use unadjusted p-values."
+          } else {
+            paste0(" Brackets use p-values adjusted with ", correction, " across comparisons within each panel.")
+          },
+          if (isTRUE(input$show_sig_only)) {
+            " Only comparisons with a p-value below 0.05 after any selected correction are shown."
+          },
+          if (isTRUE(input$show_sig_as_marks)) {
+            " The symbols *, **, and *** indicate p-values below 0.05, 0.01, and 0.001, respectively. The label ns indicates p-values of 0.05 or greater."
+          } else {
+            " Numeric labels use scientific notation with three significant digits for nonzero p-values."
+          }
+        )
+      }
+      taxa_filter_sentence <- if (isTRUE(input$show_p_lt_0_05_only)) {
+        if (is.null(correction)) {
+          " The Taxa to Compare list includes taxa with an unadjusted taxon-level p-value below 0.05."
+        } else {
+          paste0(
+            " The Taxa to Compare list includes taxa with a taxon-level p-value below 0.05 ",
+            "after applying ", correction, " across tested taxa."
+          )
+        }
+      }
       threshold <- min_prevalence()
       prevalence_sentence <- if (threshold > 0) {
         sprintf(
-          " Overall, pairwise, and trend tests require a positive raw read count in at least %g%% of the samples in the comparison.",
+          " Taxa must have a positive raw read count in at least %g%% of samples in the testing dataset.",
           threshold
         )
-      } else {
-        " The prevalence filter for statistical tests is off."
       }
-      detection_sentence <- paste0(
-        " The Detection Summary reports overall detection counts and whether each taxon meets the prevalence threshold.",
-        if (isTRUE(input$exclude_plot_outliers)) " Detection counts and tests use samples before plot outlier exclusion."
-      )
       tags$div(
         tags$div(
           style = "font-weight: 600; margin-bottom: 4px;",
@@ -1966,19 +1977,12 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             ". The y-axis represents ",
             abundance_label,
             ".",
-            if (isTRUE(input$show_p_val) && !isTRUE(input$show_trend_line)) {
-              if (isTRUE(input$show_sig_as_marks)) {
-                " When shown, *, **, and *** mark pairwise p-values below 0.05, 0.01, and 0.001, respectively. The label ns indicates that the comparison did not meet the 0.05 threshold. Labels use adjusted p-values when a correction applies."
-              } else {
-                " When shown, brackets label pairwise p-values, adjusted when a correction applies."
-              }
-            } else {
-              ""
-            },
+            pairwise_sentence,
+            taxa_filter_sentence,
             longitudinal_sentence,
             regression_sentence,
             prevalence_sentence,
-            detection_sentence
+            if (isTRUE(input$exclude_plot_outliers)) " Statistical tests use samples before plot outlier exclusion."
           )
         )
       )

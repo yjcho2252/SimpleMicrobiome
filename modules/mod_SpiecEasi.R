@@ -1646,10 +1646,7 @@ mod_spieceasi_server <- function(id, ps_obj) {
 
     output$spieceasi_legend_box <- renderUI({
       req_plot_legend_tab(session, "SPIEC-EASI")
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 800 else input$plot_width
       tags$div(
-        style = sprintf("width: %spx;", box_width),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           spieceasi_figure_legend()
@@ -1659,26 +1656,14 @@ mod_spieceasi_server <- function(id, ps_obj) {
     outputOptions(output, "spieceasi_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$spieceasi_status_box <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 800 else input$plot_width
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste0("width: ", box_width, "px; max-width: 100%;"),
         verbatimTextOutput(session$ns("comparison_status"))
       )
     })
 
     output$spieceasi_status_separator <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 800 else input$plot_width
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator")
     })
 
     spieceasi_figure_legend <- function() {
@@ -1691,7 +1676,7 @@ mod_spieceasi_server <- function(id, ps_obj) {
       } else if (identical(active_tab, "Network Plot (Connected)")) {
         "Only taxa with at least one retained edge are shown. Edge color indicates the sign of the association, and thicker edges indicate larger absolute weights."
       } else if (identical(active_tab, "Comparison Network")) {
-        "This panel visualizes differential edges between two selected groups. It is available only when analysis mode is set to Compare two groups."
+        "Edge color distinguishes shared edges from edges found in one group. Shared edge width reflects the absolute difference in SPIEC-EASI weights. Group-specific edges use the minimum width, and node size shows the number of connections."
       } else if (identical(active_tab, "Edge Table")) {
         "This table lists filtered edges and associated statistics for all estimated group networks."
       } else if (identical(active_tab, "Differential Edges")) {

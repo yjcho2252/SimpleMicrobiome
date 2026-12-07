@@ -69,8 +69,7 @@ For this example, set **Primary grouping variable** to `Timepoint`, leave **Seco
   - Enabled: concise significant-only report, but hides near-threshold trends.
   - Disabled: full transparency, easier to assess effect landscape.
 - **Calculation mode**:
-  - Filtering always uses taxa-level multiple-testing-adjusted q-values (`q < 0.05`) from group-comparison statistics.
-  - `Show Regression Line` does not change the taxa filtering rule.
+  - The list includes taxa with a taxon-level p-value below 0.05 after the selected correction across taxa. With `None`, the list uses unadjusted p-values.
   - When `Within-Subject Pairing` is enabled and group count is 3 or more, overall group comparison uses `Friedman test` (repeated measures) instead of Kruskal-Wallis.
 - **Important distinction**:
   - This option filters which taxa are included in the taxa-selection workflow.
@@ -124,7 +123,7 @@ The plot applies the selected scale after calculating group summaries and regres
 - **Show only p-value < 0.05**: hides non-significant brackets after applying the selected pairwise multiple-testing correction.
 - **Show as significant marks**: converts numeric labels to symbolic marks.
 - **Interpretation note**:
-  - Numeric p-values are better for technical reports.
+  - Numeric p-value labels use scientific notation with three significant digits for nonzero values.
   - Significance marks are better for compact slides.
   - If `Pairwise Multiple Testing Correction` is `None`, the displayed/filtering value is the raw pairwise p-value. Otherwise it is the adjusted pairwise p-value.
 

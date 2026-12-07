@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.3.3**. See the [release notes](docs/releases/2026-12-06-v1.3.3.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.3.4**. See the [release notes](docs/releases/2026-12-08-v1.3.4.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -59,11 +59,11 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.3.3 Highlights
+## v1.3.4 Highlights
 
-- Taxa Comparison adds a prevalence filter for statistical tests and a detection summary.
-- Association Heatmap previews share the heatmap's data and support pairwise comparison brackets.
-- Plot loading indicators are more consistent, and resizing preserves X-axis label angles.
+- Plot legends and result panels are more consistent across analysis modules.
+- Alpha Diversity and Taxa Comparison display numeric p-values in scientific notation.
+- Taxa Comparison and Association Heatmap previews explain the active significance criteria.
 
 ## How to Use
 

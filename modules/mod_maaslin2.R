@@ -1645,14 +1645,12 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     output$maaslin2_legend_box <- renderUI({
       req_plot_legend_tab(session, "MaAsLin2")
-      req(input$plot_width)
       active_tab <- if (is.null(input$maaslin2_active_tab) || !nzchar(input$maaslin2_active_tab)) "Summary Plot" else input$maaslin2_active_tab
       if (active_tab %in% c("Table", "Summary Plot")) {
         return(NULL)
       }
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 900 else input$plot_width
       tags$div(
-        style = paste(sprintf("width: %spx;", box_width), "clear: both; position: relative; z-index: 2;"),
+        style = "clear: both; position: relative; z-index: 2;",
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           maaslin2_figure_legend()
@@ -1662,28 +1660,15 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
     outputOptions(output, "maaslin2_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$maaslin2_status_box <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 900 else input$plot_width
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste0("width: ", box_width, "px; max-width: 100%; position: relative; z-index: 2;"),
+        style = "position: relative; z-index: 2;",
         verbatimTextOutput(session$ns("group_sample_counts"))
       )
     })
 
     output$maaslin2_status_separator <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 900 else input$plot_width
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "position: relative;",
-          "z-index: 2;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator", style = "position: relative; z-index: 2;")
     })
 
     maaslin2_figure_legend <- function() {
@@ -1709,8 +1694,15 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
           "Cell colors show model coefficients. Red is positive, blue is negative, and gray indicates an unavailable estimate. An asterisk (*) marks a coefficient with q ≤ %g.",
           association_cells()$q
         )
+      } else if (continuous_primary() && identical(active_tab, "Volcano plot")) {
+        paste0(
+          "The x-axis shows the model effect per one-unit increase in ", group_var_resolved(),
+          ", with other model terms held fixed. The y-axis shows -log10(", y_metric_label,
+          "). The vertical line marks zero effect, and the horizontal line marks 0.05 ",
+          "on the selected significance scale."
+        )
       } else if (continuous_primary()) {
-        paste0("Coefficients are estimated per one-unit increase in ", group_var_resolved(),
+        paste0("Effects are estimated per one-unit increase in ", group_var_resolved(),
                " on the fitted model scale, with other model terms held fixed.")
       } else if (identical(active_tab, "Bar plot")) {
         paste0(

@@ -392,21 +392,17 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         style = sprintf("width: %dpx; max-width: 100%%;", as.integer(indval_width())),
         hr(),
         h5(icon("circle-info"), "IndVal Analysis Status"),
-        div(class = "app-result-card app-status-card", style = "width: 100%;",
+        div(class = "app-result-card app-status-card",
             verbatimTextOutput(session$ns("indval_status")))
       )
     })
     output$indval_figure_legend <- renderUI({
       req_plot_legend_tab(session, "mod_upset")
-      shown <- nrow(indicator_groups())
-      total <- nrow(matching_patterns())
-      group <- selected_group()
       plot_legend_box(
-        indval_width(), "Indicator Taxa by Group Pattern",
+        "Indicator Taxa by Group Pattern",
         p("IndVal scores are based on relative abundance. Significance is assessed with 999 permutations and assumes independent samples."),
-        p("Each top bar counts significant indicator taxa assigned to that pattern. Filled dots show the groups in the pattern. Left bars show significant indicator taxa per group across all patterns at the current q-value cutoff. A taxon assigned to a multi-group pattern contributes to each member group. Use Groups in Pattern to require all selected groups. Click a plot column to filter the Results Table."),
-        sprintf("Showing %d of %d matching patterns with significant indicator taxa.", shown, total),
-        if (!is.null(group)) div(paste("Selected pattern:", group))
+        p("Each top bar counts significant indicator taxa assigned to that pattern. Filled dots show the groups in the pattern. Left bars count significant indicator taxa across all patterns for each group. A taxon assigned to a multi-group pattern contributes to each member group. Click a plot column to filter the Results Table."),
+        p(sprintf("Significant indicator taxa have a Benjamini-Hochberg (BH) adjusted p-value (q) at or below %g.", req(input$q_cutoff)))
       )
     })
     outputOptions(output, "indval_figure_legend", suspendWhenHidden = FALSE, priority = -10)
@@ -575,11 +571,8 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       req_plot_legend_tab(session, "mod_upset")
       req(identical(input$analysis_mode, "core"))
       config <- displayed_result()$config
-      shown <- nrow(plotted_core_patterns())
-      total <- nrow(core_patterns())
-      selected <- core_patterns()$Groups[match(selected_core(), core_patterns()$Code)]
       plot_legend_box(
-        dimensions()[["width"]], "Core Taxa UpSet",
+        "Core Taxa UpSet",
         paste(
           paste0("Each row is a level of ", config$group, ". A taxon at the ", config$rank,
                  " level belongs to a group if detected in at least one sample and its prevalence reaches ",
@@ -591,10 +584,8 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
             "At a 0% threshold, any positive read count counts as detection."
           },
           "Side bars show the number of included taxa per group. Each top bar counts taxa that belong to exactly the groups marked by filled dots among the selected groups.",
-          sprintf("Showing %d of %d matching patterns.", shown, total),
           "Click a plot column to see its taxa in the Results Table."
-        ),
-        if (length(selected)) div(paste("Selected pattern:", selected))
+        )
       )
     })
     outputOptions(output, "figure_legend", suspendWhenHidden = FALSE, priority = -10)
@@ -634,22 +625,24 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         style = sprintf("width: %dpx; max-width: 100%%;", as.integer(dimensions()[["width"]])),
         hr(),
         h5(icon("circle-info"), "Core Taxa UpSet Plot Status"),
-        tags$div(class = "app-result-card app-status-card", style = "width: 100%;",
+        tags$div(class = "app-result-card app-status-card",
                  verbatimTextOutput(session$ns("status")))
       )
     })
     output$status <- renderText({
       data <- displayed_result()
       sample_counts <- data$sample_counts
+      selected <- core_patterns()$Groups[match(selected_core(), core_patterns()$Code)]
       paste(
-        paste("Grouping variable:", data$config$group),
+        c(paste("Grouping variable:", data$config$group),
         paste("Taxonomic level:", data$config$rank),
         paste0("Minimum relative abundance: ", format(data$config$detection), "%"),
         paste0("Minimum group prevalence: ", format(data$config$cutoff), "%"),
         paste("Taxa included:", nrow(data$membership)),
         paste("Samples per group:", paste(paste0(names(sample_counts), " (", as.integer(sample_counts), ")"), collapse = ", ")),
         paste("Matching patterns plotted:", nrow(plotted_core_patterns()), "of", nrow(core_patterns())),
-        sep = "\n"
+        if (length(selected)) paste("Selected pattern:", selected)),
+        collapse = "\n"
       )
     })
 

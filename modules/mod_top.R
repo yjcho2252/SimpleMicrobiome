@@ -5,6 +5,7 @@ mod_top_ui <- function(id) {
 
   recent_count <- 5L
   version_history <- c(
+    "261208: v1.3.4 - Standardized plot legends, added scientific notation for p-values, and clarified significance in Taxa Comparison and heatmap previews.",
     "261206: v1.3.3 - Added prevalence filtering to Taxa Comparison, aligned heatmap previews, and refined plot loading and resizing.",
     "261206: v1.3.2 - Added Taxa Comparison previews to Association Heatmap and refined plot labels and loading messages.",
     "261205: v1.3.1 - Clarified analysis queue status and improved plot loading and Taxa Comparison responsiveness.",

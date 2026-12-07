@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.4 Highlights
+
+- Plot legends explain the active display and significance settings.
+- Alpha Diversity and Taxa Comparison use scientific notation for numeric p-value labels.
+- Association Heatmap previews explain significance for the selected cell and pairwise brackets.
+
 ## v1.3.3 Highlights
 
 - Taxa Comparison uses a 10% minimum detection prevalence by default for statistical tests and shows overall detection counts.

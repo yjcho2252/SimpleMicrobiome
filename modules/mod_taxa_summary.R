@@ -209,8 +209,6 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       req_plot_legend_tab(session, "Taxa Bubble Plot")
       info <- req(bubble_legend_data())
       summary <- info$summary
-      dimensions <- info$dimensions
-      width <- if (is.numeric(dimensions$width)) dimensions$width else dimensions$max_width
       grouping <- if (summary$faceted) {
         paste0("Panels show ", info$primary, " groups. Columns show ", summary$x_label, " levels.")
       } else if (isTruthy(summary$x_label)) {
@@ -227,15 +225,20 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
         size_text, color_text,
         "Only group combinations with samples are shown. No bubble is drawn when a taxon was not detected."
       )
+      displayed_metrics <- c(metrics$size, metrics$color)
       tags$div(
-        style = sprintf("width: %dpx;", as.integer(width)),
         tags$div(style = "font-weight: 600; margin-bottom: 4px;",
                  "Taxa Bubble Plot"),
         tags$div(paste0(summary$n_taxa, " taxa at the ", info$rank, " level. ",
                         grouping, " ", interpretation)),
         tags$div(
           style = "margin-top: 4px;",
-          "Prevalence is the percentage of samples in which a taxon was detected. Mean relative abundance includes zeros from samples where the taxon was not detected."
+          if ("prevalence" %in% displayed_metrics) {
+            "Prevalence is the percentage of samples in which a taxon was detected."
+          },
+          if ("abundance" %in% displayed_metrics) {
+            "Mean relative abundance includes zeros from samples where the taxon was not detected."
+          }
         )
       )
     })
@@ -514,7 +517,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       bubble_legend_data(list(
         summary = list(faceted = summary$faceted, x_label = summary$x_label,
                        n_taxa = nlevels(summary$cells$taxon)),
-        dimensions = dimensions, primary = input$primary, rank = input$rank,
+        primary = input$primary, rank = input$rank,
         metrics = bubble_metrics()
       ))
       htmlwidgets::onRender(widget, "function(el) {

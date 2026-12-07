@@ -1473,6 +1473,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
           importance = imp_tbl,
           tax_level = config$tax_level,
           score_col = "PermutationImportance",
+          permutation_metric = perm_col,
           roc = roc_payload,
           shap_values = shap_values_long,
           shap_summary = shap_summary_tbl,
@@ -1590,21 +1591,16 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     })
 
     output$rf_metrics_box <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 1160 else input$plot_width
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste0("width: ", box_width, "px; max-width: 100%;"),
         verbatimTextOutput(session$ns("rf_sample_status"))
       )
     })
 
     output$rf_result_box <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 1160 else input$plot_width
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste0("width: ", box_width, "px; max-width: 100%; height: 420px;"),
+        style = "height: 420px;",
         verbatimTextOutput(session$ns("rf_result_text"))
       )
     })
@@ -2337,10 +2333,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
 
     output$rf_legend_box <- renderUI({
       req_plot_legend_tab(session, "Random Forest")
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 1160 else input$plot_width
       tags$div(
-        style = sprintf("width: %spx;", box_width),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           rf_figure_legend()
@@ -2350,20 +2343,11 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     outputOptions(output, "rf_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$rf_results_separator <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 1160 else input$plot_width
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator")
     })
 
     rf_figure_legend <- function() {
-      req(display_model_result())
+      result <- req(display_model_result())
       req(input$outcome_var, input$tax_level, input$transform_method)
       active_tab <- if (is.null(input$rf_active_tab) || !nzchar(input$rf_active_tab)) "RF Bar plot" else input$rf_active_tab
       model_mode <- if (identical(input$outcome_type, "Auto")) "Auto-detected" else input$outcome_type
@@ -2397,6 +2381,12 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
         "Random Forest permutation importance plot"
       }
 
+      permutation_description <- switch(
+        if (is.null(result$permutation_metric)) "" else result$permutation_metric,
+        MeanDecreaseAccuracy = "Permutation importance measures the decrease in classification accuracy after permuting a feature.",
+        "%IncMSE" = "Permutation importance measures the increase in mean squared prediction error after permuting a feature.",
+        "Higher permutation importance indicates a larger loss in predictive performance when the feature is permuted."
+      )
       legend_body <- if (identical(active_tab, "ROC / AUC")) {
         "Each ROC curve shows the trade-off between the true-positive and false-positive rates for one class versus the remaining classes. The legend gives the area under each curve (AUC), and macro AUC averages those values across classes."
       } else if (identical(active_tab, "SHAP Bar plot")) {
@@ -2404,9 +2394,9 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       } else if (identical(active_tab, "SHAP Table")) {
         "This table summarizes SHAP statistics per feature, including class-specific contributions when available."
       } else if (identical(active_tab, "RF Table")) {
-        "This table reports feature-level permutation importance and associated abundance summaries used to interpret model drivers."
+        paste("This table reports feature-level importance and abundance summaries.", permutation_description)
       } else {
-        "The RF bar plot ranks taxa by permutation importance. Higher values indicate larger performance drop when that feature is permuted, implying stronger predictive contribution."
+        paste("Bars rank taxa by permutation importance.", permutation_description)
       }
 
       tags$div(

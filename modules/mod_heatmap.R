@@ -1981,10 +1981,22 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
       cell <- payload$heat_df[payload$heat_df$AxisX == taxon & payload$heat_df$AxisY == column, ]
       req(nrow(cell) == 1L)
+      cell_comparison <- if (settings$samples) {
+        column
+      } else if (!is.null(data$continuous_x)) {
+        paste("Association with", settings$group_var)
+      } else if (!is.null(payload$column_panels)) {
+        panel <- payload$column_panels[column, , drop = FALSE]
+        sprintf("%s vs all other groups within %s", panel$secondary, panel$primary)
+      } else {
+        paste(column, "vs all other groups")
+      }
       list(taxon = taxon, column = column, rank = settings$tax_level,
            primary_group = settings$group_var, secondary_group = settings$secondary_var,
            data = points[keep, , drop = FALSE], mode = mode, scale = settings$value_scale,
            cell_value = cell$Association, cell_q = cell$QValue,
+           cell_comparison = cell_comparison, q_cutoff = payload$q_cutoff,
+           cell_mark = payload$show_marks && identical(cell$SigMark, "*"),
            cell_label = gsub("\n", " ", heatmap_legend_title(payload)),
            percent = cell_values_are_percent(payload), sig_tested = payload$sig_tested)
     }
@@ -2036,8 +2048,36 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       } else {
         format_value(value)
       }
+      bracket_legend <- NULL
+      if (isTRUE(comparison_input$show_p_val) && is.null(comparison$data$PreviewX)) {
+        method <- comparison_input$p_adjust_method
+        p_label <- switch(if (is.null(method)) "none" else method,
+                          holm = "Holm-adjusted p", BH = "BH-adjusted p",
+                          bonferroni = "Bonferroni-adjusted p", "Unadjusted p")
+        bracket_legend <- tags$div(
+          tags$strong("Preview brackets"), " · Pairwise tests · ",
+          if (isTRUE(comparison_input$show_sig_as_marks)) {
+            paste0(p_label, " · * < 0.05 · ** < 0.01 · *** < 0.001",
+                   if (!isTRUE(comparison_input$show_sig_only)) " · ns ≥ 0.05")
+          } else {
+            paste("Numeric labels ·", p_label)
+          },
+          if (isTRUE(comparison_input$show_sig_only)) paste0(" · Only ", p_label, " < 0.05 is shown")
+        )
+      }
+      cell_significance <- if (!comparison$sig_tested) {
+        "Significance was not calculated."
+      } else if (!is.finite(comparison$cell_q)) {
+        paste(comparison$cell_comparison, "· BH-adjusted q unavailable")
+      } else {
+        meets_cutoff <- comparison$cell_q <= comparison$q_cutoff
+        paste(comparison$cell_comparison, "· BH-adjusted q =", format_value(comparison$cell_q),
+              "·", if (comparison$cell_mark) "* at FDR cutoff" else
+                if (meets_cutoff) "Meets FDR cutoff" else "Above FDR cutoff",
+              format_value(comparison$q_cutoff))
+      }
       tags$div(
-        class = "app-result-card",
+        class = "app-result-card heatmap-comparison-card",
         style = sprintf("width: %spx; max-width: 100%%; overflow-x: auto;", display_plot_width()),
         tags$div(
           class = "d-flex align-items-start justify-content-between gap-2",
@@ -2049,18 +2089,14 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           uiOutput(NS(session$ns("taxon_comparison"), "taxa_comparison_container"), class = "taxa-plot-container"),
           taxa_plot_loading("taxa comparison plot")
         ),
-        uiOutput(NS(session$ns("taxon_comparison"), "taxa_detection_summary")),
-        tags$p(class = "small text-muted mt-2 mb-0",
-          sprintf("Heatmap cell (%s): %s = %s.", comparison$column, comparison$cell_label, cell_value),
-          if (comparison$sig_tested) {
-            paste("Heatmap q-value:", format_value(comparison$cell_q))
-          } else {
-            "Heatmap significance was not calculated."
-          },
-          if (isTRUE(comparison_input$show_p_val) && is.null(comparison$data$PreviewX)) {
-            " Plot brackets use the Taxa Comparison pairwise settings."
-          }
-        )
+        tags$div(
+          class = "app-result-card",
+          tags$h5("Significance legend", style = "font-size: inherit; line-height: inherit; font-weight: 600;"),
+          bracket_legend,
+          tags$div(tags$strong("Selected heatmap cell"), " · ", cell_significance),
+          tags$div(sprintf("%s · %s = %s", comparison$column, comparison$cell_label, cell_value))
+        ),
+        uiOutput(NS(session$ns("taxon_comparison"), "taxa_detection_summary"))
       )
     })
 
@@ -2107,7 +2143,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         tags$p("Correlation coefficient: ", format_stat(test$effect))
       }
       tags$div(class = "app-result-card",
-        style = sprintf("width: %dpx; max-width: 100%%; overflow-x: auto;", display_plot_width()),
+        style = "overflow-x: auto;",
         tags$div(
           class = "d-flex align-items-start justify-content-between gap-2",
           tags$h5(paste(cell$taxon, "\u00d7", cell$variable)),
@@ -2253,13 +2289,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     })
 
     output$heatmap_status_box <- renderUI({
-      box_width <- display_plot_width()
-      if (is.null(box_width) || !is.finite(box_width)) {
-        box_width <- 600
-      }
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste0("width: ", box_width, "px; max-width: 100%;"),
         verbatimTextOutput(session$ns("heatmap_status"))
       )
     })
@@ -2267,12 +2298,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     output$heatmap_legend_box <- renderUI({
       req_plot_legend_tab(session, "Association Heatmap")
       payload <- display_corr_payload()
-      box_width <- display_plot_width()
-      if (is.null(box_width) || !is.finite(box_width)) {
-        box_width <- 600
-      }
       tags$div(
-        style = paste(sprintf("width: %spx;", box_width), "max-width: 100%; min-width: 0; height: auto;"),
+        style = "min-width: 0; height: auto;",
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55; white-space: normal; overflow-wrap: anywhere;",
           heatmap_figure_legend(payload)
@@ -2282,31 +2309,19 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     outputOptions(output, "heatmap_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$heatmap_status_separator <- renderUI({
-      box_width <- display_plot_width()
-      if (is.null(box_width) || !is.finite(box_width)) {
-        box_width <- 600
-      }
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator")
     })
 
     heatmap_figure_legend <- function(payload) {
       settings <- payload$run_settings
       by_sample <- isTRUE(settings$samples)
       assoc_type_label <- if (!is.null(payload) && "assoc_type" %in% names(payload)) payload$assoc_type else "N/A"
-      significance_text <- if (by_sample) NULL else
-        "Significance tests are calculated when significance marks or FDR masking is enabled."
+      significance_text <- NULL
       if (payload$sig_tested) {
         significance_text <- payload$sig_note
         if (payload$show_marks) {
           significance_text <- paste0(
-            "An asterisk (*) marks a cell with a Benjamini-Hochberg-adjusted p-value (q) at or below ",
+            "An asterisk (*) marks a cell with a Benjamini-Hochberg (BH) adjusted p-value (q) at or below ",
             format(payload$q_cutoff), ". ", significance_text
           )
         }
@@ -2444,7 +2459,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           style = "white-space: normal; overflow-wrap: anywhere;",
           tags$div(body_text),
           if (log_color) {
-            tags$div("Positive relative abundances use a logarithmic color scale labeled in percentages. A separate swatch marks 0%. Gray marks unavailable or masked cells.")
+            tags$div("Positive relative abundances use a logarithmic color scale labeled in percentages. A separate swatch marks 0%.")
           },
           if (length(input$selected_taxa) == 0L) {
             tags$div(

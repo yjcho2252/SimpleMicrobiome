@@ -1289,9 +1289,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     output$barplot_legend_box <- renderUI({
       req_plot_legend_tab(session, "Taxa Bar Plot")
       req_barplot_ready()
-      box_width <- effective_plot_width()
       tags$div(
-        style = sprintf("width: %spx;", box_width),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           barplot_figure_legend()
@@ -1352,7 +1350,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
             if (identical(input$taxa_display_mode, "top_n")) {
               if (identical(input$top_n_basis, "each_group")) {
                 paste0("The top ", input$top_n_taxa,
-                       " taxa by mean abundance in each group share a common legend. Remaining taxa are grouped as Others")
+                       " taxa by mean abundance are selected separately for each group. The combined list uses a common color key, and remaining taxa are grouped as Others")
               } else {
                 paste0("Taxa outside the top ", input$top_n_taxa,
                        " most abundant taxa across selected samples are grouped as Others")

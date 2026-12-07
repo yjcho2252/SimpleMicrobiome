@@ -1496,14 +1496,12 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
     output$ancom_legend_box <- renderUI({
       req_plot_legend_tab(session, "ANCOM-BC2")
-      req(input$plot_width)
       active_tab <- if (is.null(input$ancom_active_tab) || !nzchar(input$ancom_active_tab)) "Summary Plot" else input$ancom_active_tab
       if (!active_tab %in% c("Volcano plot", "Bar plot")) {
         return(NULL)
       }
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 900 else input$plot_width
       tags$div(
-        style = paste(sprintf("width: %spx;", box_width), "clear: both; position: relative; z-index: 2;"),
+        style = "clear: both; position: relative; z-index: 2;",
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           ancom_figure_legend()
@@ -1513,28 +1511,15 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
     outputOptions(output, "ancom_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$ancom_status_box <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 900 else input$plot_width
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste0("width: ", box_width, "px; max-width: 100%; position: relative; z-index: 2;"),
+        style = "position: relative; z-index: 2;",
         verbatimTextOutput(session$ns("group_sample_counts"))
       )
     })
 
     output$ancom_status_separator <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 900 else input$plot_width
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "position: relative;",
-          "z-index: 2;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator", style = "position: relative; z-index: 2;")
     })
 
     ancom_figure_legend <- function() {
@@ -1590,10 +1575,9 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
           input$reference_level,
           ", and the y-axis is -log10(",
           y_metric_label,
-          "). Dashed lines indicate |log2FC| = 0.5 and p/q = 0.05 thresholds. ",
-          "After model terms are set, taxa are filtered by prevalence > ",
-          input$prevalence_filter_pct,
-          "%, zero-variance taxa are removed, and structural zeros are modeled by ANCOM-BC2."
+          "). Dashed lines mark log2FC of -0.5 and 0.5 and a significance cutoff of 0.05 on the selected p-value scale. ",
+          "Red marks positive effects and teal marks negative effects with |log2FC| at least 0.5 ",
+          "and a selected p-value below 0.05. Gray marks other points."
         )
       }
       tags$div(

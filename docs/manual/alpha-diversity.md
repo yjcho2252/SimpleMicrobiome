@@ -107,7 +107,7 @@ All four indices are selected by default. Expand **Index Selection** to change t
 - Active when p-value bars are enabled.
 - **Effect of setting**:
   - Enabled: symbolic marks (compact display).
-  - Disabled: numeric p-values (more explicit reporting).
+  - Disabled: numeric p-values in scientific notation with three significant digits for nonzero values.
 
 ### 2.11 Statistical Method
 - **Options**: `Wilcoxon`, `T-test`, `Kruskal-Wallis`

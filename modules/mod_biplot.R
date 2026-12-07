@@ -1243,11 +1243,9 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
     })
 
     output$biplot_status_box <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 700 else input$plot_width
       tags$div(
         class = "app-result-card app-status-card",
-        style = paste0("width: ", box_width, "px; max-width: 100%; height: 280px;"),
+        style = "height: 280px;",
         verbatimTextOutput(session$ns("biplot_status"))
       )
     })
@@ -1280,10 +1278,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
 
     output$biplot_legend_box <- renderUI({
       req_plot_legend_tab(session, "Constrained Ordination")
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 700 else input$plot_width
       tags$div(
-        style = sprintf("width: %spx;", box_width),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           biplot_figure_legend()
@@ -1293,16 +1288,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
     outputOptions(output, "biplot_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$biplot_status_separator <- renderUI({
-      req(input$plot_width)
-      box_width <- if (is.null(input$plot_width) || !is.finite(input$plot_width)) 700 else input$plot_width
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator")
     })
 
     biplot_figure_legend <- function() {
@@ -1338,38 +1324,13 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       } else {
         ""
       }
-      body_text <- if (identical(input$analysis_method, "cca")) {
-        paste0(
-          "CCA constrained ordination projects sample relationships on CCA1 and CCA2 at ",
-          tolower(input$tax_level),
-          " level. Distance metric is not used in CCA. Input abundances are transformed using ",
-          payload$transformation_label,
-          ". Points are samples colored by ",
-          input$group_var,
-          ". ",
-          if (taxa_scores_shown) {
-            paste0(
-              "Purple arrows represent taxa scores from the fitted constrained ordination; ",
-              "their directions and relative lengths describe associations with the displayed axes, ",
-              "and individual taxa p-values are not calculated. "
-            )
-          } else {
-            ""
-          },
-          if (isTRUE(input$show_environment_vectors)) "Green dashed arrows show fitted continuous environmental variables. " else "",
-          if (isTRUE(input$show_ellipses) && isTRUE(payload$primary_is_categorical)) "Ellipses show the fitted 80% contours for each group. " else "",
-          if (group_hulls_shown) "Shaded polygons show convex hulls for primary-group samples. " else "",
-          if (isTRUE(input$show_centroid_lines) && isTRUE(payload$primary_is_categorical)) "Lines connect samples to their primary-group centroids. " else "",
-          if (isTRUE(input$connect_subject_samples) && isTruthy(input$subject_id_var)) "Thin gray lines connect pairs of samples from the same subject. " else "",
-          if (isTRUE(input$show_group_centroid) && isTRUE(payload$primary_is_categorical)) "Boxed labels indicate primary-group centroids. " else "",
-          if (isTRUE(input$show_sample_names)) "Sample labels are displayed near points." else ""
-        )
+      ordination_text <- if (identical(input$analysis_method, "cca")) {
+        "CCA shows sample relationships on constrained axes CCA1 and CCA2"
       } else {
-        paste0(
-          "dbRDA constrained ordination projects sample relationships on CAP1 and CAP2 using ",
-          distance_label,
-          " distance at ",
-          tolower(input$tax_level),
+        paste0("dbRDA shows sample relationships on constrained axes CAP1 and CAP2 using ", distance_label, " distance")
+      }
+      body_text <- paste0(
+          ordination_text, " at ", tolower(input$tax_level),
           " level. Input abundances are transformed using ",
           payload$transformation_label,
           ". Points are samples colored by ",
@@ -1377,9 +1338,8 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
           ". ",
           if (taxa_scores_shown) {
             paste0(
-              "Purple arrows represent taxa scores from the fitted constrained ordination; ",
-              "their directions and relative lengths describe associations with the displayed axes, ",
-              "and individual taxa p-values are not calculated. "
+              "Purple arrows show fitted taxa scores. Their directions and relative lengths ",
+              "describe associations with the displayed axes. "
             )
           } else {
             ""
@@ -1391,10 +1351,16 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
           if (isTRUE(input$connect_subject_samples) && isTruthy(input$subject_id_var)) "Thin gray lines connect pairs of samples from the same subject. " else "",
           if (isTRUE(input$show_group_centroid) && isTRUE(payload$primary_is_categorical)) "Boxed labels indicate primary-group centroids. " else "",
           if (isTRUE(input$show_sample_names)) "Sample labels are displayed near points." else ""
-        )
+      )
+      environment_filter <- if (isTRUE(input$show_environment_vectors) &&
+                                isTRUE(input$environment_only_significant)) {
+        cutoff <- suppressWarnings(as.numeric(input$environment_p_cutoff))
+        if (length(cutoff) != 1L || !is.finite(cutoff)) cutoff <- 0.05
+        sprintf(" Displayed environmental vectors have p-values at or below %g.", cutoff)
       }
       body_text <- paste0(
         body_text,
+        environment_filter,
         standardization_sentence,
         " Permutation-based tests use ",
         payload$permutation_count,

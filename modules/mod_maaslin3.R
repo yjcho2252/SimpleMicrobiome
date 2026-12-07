@@ -138,7 +138,6 @@ mod_maaslin3_ui <- function(id) {
             h5(icon("circle-info"), "MaAsLin3 Status"),
             div(
               class = "app-result-card app-status-card",
-              style = "width: 100%;",
               verbatimTextOutput(ns("status"))
             )
           )
@@ -589,22 +588,24 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     output$figure_legend <- renderUI({
       req_plot_legend_tab(session, "MaAsLin3")
       run <- current()
-      width <- input$summary_width
-      req(length(width) == 1L, is.finite(width), width >= 400, width <= 4000)
       tab <- if (is.null(input$result_tab)) "Summary Plot" else input$result_tab
       if (identical(tab, "Summary Plot")) {
         req(!is.null(run$summary_plot))
         plot_legend_box(
-          width, "MaAsLin3 summary plot",
+          "MaAsLin3 summary plot",
           paste(
             "The summary shows associations from the abundance and prevalence models.",
             "Coefficient panels show estimated effects. Where a heatmap is shown,",
-            "color represents model coefficients and stars mark small individual q-values."
+            "color represents model coefficients.",
+            sprintf(
+              "One star marks an individual q-value below %g, and two stars mark a value below %g.",
+              run$settings$q, run$settings$q / 10
+            )
           )
         )
       } else if (identical(tab, "Volcano Plot")) {
         plot_legend_box(
-          width, "MaAsLin3 volcano plot",
+          "MaAsLin3 volcano plot",
           sprintf(
             paste(
               "The panels separate abundance and prevalence models.",
@@ -631,7 +632,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
           )
         }
         plot_legend_box(
-          width, "MaAsLin3 association detail",
+          "MaAsLin3 association detail",
           paste(observations, "Effect sizes and individual q-values come from the adjusted model.")
         )
       }

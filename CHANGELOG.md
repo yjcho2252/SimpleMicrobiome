@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-08] v1.3.4
+
+- Standardized plot legends and result panels across analysis modules.
+- Added scientific notation for p-value labels in Alpha Diversity and Taxa Comparison.
+- Clarified Taxa Comparison filtering and significance in Association Heatmap previews. See the [release notes](docs/releases/2026-12-08-v1.3.4.md).
+
 ## [2026-12-06] v1.3.3
 
 - Taxa Comparison filters statistical tests by detection prevalence and shows an overall detection summary.

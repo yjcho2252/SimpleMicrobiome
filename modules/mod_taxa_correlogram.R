@@ -316,14 +316,14 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
         paste0("samples with ", config$group_var, " = ", config$group_level)
       cutoff <- format(req(input$q_cutoff))
       plot_legend_box(
-        dimensions()[["width"]], "Taxa Correlogram",
+        "Taxa Correlogram",
         paste(
           paste0("Each cell shows ", method, " for a taxon pair across ", scope, "."),
           paste("Circle area shows the absolute correlation.",
                 "The color scale shows negative to positive correlations, with near-white at zero."),
           if (isTRUE(input$cluster)) "Taxa are ordered by hierarchical clustering.",
           if (isTRUE(input$show_significance_marks)) {
-            paste0("An asterisk (*) marks a pair with a Benjamini-Hochberg-adjusted p-value (q) at or below ", cutoff, ".")
+            paste0("An asterisk (*) marks a pair with a Benjamini-Hochberg (BH) adjusted p-value (q) at or below ", cutoff, ".")
           },
           if (isTRUE(input$mask)) {
             paste0("Pairs above q = ", cutoff, " or without a valid q-value are shown as empty cells.")
@@ -339,7 +339,7 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
         style = sprintf("width: %dpx; max-width: 100%%;", as.integer(dimensions()[["width"]])),
         hr(),
         h5(icon("circle-info"), "Taxa Correlogram Status"),
-        tags$div(class = "app-result-card app-status-card", style = "width: 100%;",
+        tags$div(class = "app-result-card app-status-card",
                  verbatimTextOutput(session$ns("status")))
       )
     })

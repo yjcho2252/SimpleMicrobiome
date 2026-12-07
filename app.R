@@ -79,7 +79,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.3", class = "navbar-app-version")
+      tags$span("v1.3.4", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -100,7 +100,22 @@ ui <- page_navbar(
     tags$script(src = "profile-group-selectors.js", defer = NA),
     tags$style(HTML("
       body { font-size: 14px; }
+      :root { --app-legend-width: 600px; }
       .app-plot-legend:not([data-legend-ready]) { display: none; }
+      .app-plot-legend > div,
+      .app-result-card,
+      .app-result-separator,
+      pre.shiny-text-output:not(.app-result-card *) {
+        width: var(--app-legend-width);
+        max-width: 100%;
+        box-sizing: border-box;
+      }
+      .app-result-separator {
+        margin: 14px 0 12px 0;
+        border-top: 1px solid #d1d5db;
+      }
+      /* Leave room for the preview card's horizontal padding and borders. */
+      .heatmap-comparison-card { min-width: min(100%, calc(var(--app-legend-width) + 33px)); }
       .app-card-close {
         flex: 0 0 auto;
         padding: 0.1rem 0.35rem;
@@ -130,7 +145,6 @@ ui <- page_navbar(
         overflow-wrap: anywhere;
       }
       .app-status-card {
-        width: 600px;
         height: 130px;
         overflow: auto;
         margin-bottom: 10px;

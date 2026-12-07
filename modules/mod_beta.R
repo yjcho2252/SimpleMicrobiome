@@ -3097,14 +3097,12 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
 
     output$beta_legend_box <- renderUI({
       req_plot_legend_tab(session, "Beta Diversity")
-      req(input$plot_width_px, input$analysis_method)
+      req(input$analysis_method)
       legend <- tryCatch({
         if (identical(input$analysis_method, "NMDS")) nmds_plot_reactive() else pcoa_plot_reactive()
         beta_figure_legend()
       }, `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE))
-      box_width <- if (is.null(input$plot_width_px) || !is.finite(input$plot_width_px)) 500 else input$plot_width_px
       tags$div(
-        style = sprintf("width: %spx;", box_width),
         tags$div(
           style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
           legend
@@ -3114,16 +3112,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     outputOptions(output, "beta_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     output$beta_results_separator <- renderUI({
-      req(input$plot_width_px)
-      box_width <- if (is.null(input$plot_width_px) || !is.finite(input$plot_width_px)) 500 else input$plot_width_px
-      tags$hr(
-        style = paste(
-          sprintf("width: %spx;", box_width),
-          "max-width: 100%;",
-          "margin: 14px 0 12px 0;",
-          "border-top: 1px solid #d1d5db;"
-        )
-      )
+      tags$hr(class = "app-result-separator")
     })
 
     beta_figure_legend <- function() {
@@ -3152,24 +3141,15 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         info <- nmds_legend_info()
         if (!is.null(info)) {
           stress_text <- if (is.finite(info$stress)) format(round(info$stress, 3), nsmall = 3) else "not available"
-          tries_text <- if (length(info$tries) > 0 && !is.na(info$tries)) {
-            paste0(info$tries, " start(s)")
-          } else {
-            paste0("up to ", info$trymax, " starts")
-          }
-          nmds_sentence <- paste0(
-            " NMDS run details: dimensions = ", info$dimensions,
-            ", stress = ", stress_text,
-            ", starts = ", tries_text,
-            ", trymax = ", info$trymax,
-            ", convergence = ", info$convergence,
-            "."
-          )
+          nmds_sentence <- paste0(" NMDS stress is ", stress_text, ".")
         }
       }
       primary <- primary_group_var()
       secondary <- plot_shape_var()
       overlay <- sample_color_data()
+      cluster_colors_shown <- sample_color_mode() == "none" &&
+        isTRUE(input$overlay_cluster_colors) &&
+        !is.null(cluster_result_val()$result) && !cluster_results_stale()
       density_sentence <- NULL
       if (isTRUE(input$show_marginal_density)) {
         secondary_requested <- identical(input$density_group, "secondary")
@@ -3201,15 +3181,15 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             metric_phrase,
             " at ",
             tax_level_label,
-            " level. Each point represents a sample. Primary group colors represent ", primary, ". ",
-            if (!is.null(secondary)) paste0("Point shapes represent ", secondary, ". ") else "",
-            if (!is.null(overlay)) paste0("The sample color overlay shows ", overlay$label, ". ") else "",
-            if (sample_color_mode() == "none" && isTRUE(input$overlay_cluster_colors) &&
-                  !is.null(cluster_result_val()$result) && !cluster_results_stale()) {
-              "Filled circles indicate PAM cluster membership. "
+            " level. Each point represents a sample. ",
+            if (!is.null(overlay)) {
+              paste0("Sample colors show ", overlay$label, ". ")
+            } else if (cluster_colors_shown) {
+              "Filled circles show PAM cluster membership. "
             } else {
-              ""
+              paste0("Sample colors represent ", primary, ". ")
             },
+            if (!is.null(secondary)) paste0("Point shapes represent ", secondary, ". ") else "",
             if (isTRUE(input$show_sample_names)) "Sample labels show sample IDs. " else "",
             if (isTRUE(input$show_cluster_labels) && !is.null(cluster_result_val()$result) &&
                   !cluster_results_stale()) "C labels identify PAM clusters. " else "",
@@ -3263,15 +3243,12 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     })
 
     output$beta_results_boxes <- renderUI({
-      req(input$plot_width_px)
-      box_width <- if (is.null(input$plot_width_px) || !is.finite(input$plot_width_px)) 500 else input$plot_width_px
       tags$div(
         if (identical(input$analysis_method, "NMDS") && !is.null(nmds_legend_info())) {
           tagList(
             tags$h5(icon("project-diagram"), "NMDS Run Details"),
             tags$div(
               class = "app-result-card app-status-card",
-              style = paste0("width: ", box_width, "px; max-width: 100%;"),
               htmlOutput(session$ns("nmds_results_out"))
             )
           )
@@ -3279,10 +3256,9 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         tags$h5(icon("flask"), "Statistical Test: PERMANOVA Results"),
         tags$div(
           class = "app-result-card app-status-card",
-          style = paste0("width: ", box_width, "px; max-width: 100%;",
-                         if (isTRUE(input$run_pairwise_permanova) ||
+          style = if (isTRUE(input$run_pairwise_permanova) ||
                                (isTRUE(input$permanova_adjust) &&
-                                  !isTRUE(input$enable_within_subject_pairing))) "height: auto;"),
+                                  !isTRUE(input$enable_within_subject_pairing))) "height: auto;",
           htmlOutput(session$ns("permanova_results_out")),
           uiOutput(session$ns("pairwise_permanova_results"))
         ),
@@ -3291,7 +3267,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             tags$h5(icon("flask"), "PERMDISP Results"),
             tags$div(
               class = "app-result-card app-status-card",
-              style = paste0("width: ", box_width, "px; height: auto; margin-bottom: 8px;"),
+              style = "height: auto; margin-bottom: 8px;",
               uiOutput(session$ns("permdisp_results_out"))
             )
           )
@@ -3301,7 +3277,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             tags$h5(icon("object-group"), "Clustering Results"),
             tags$div(
               class = "app-result-card app-status-card",
-              style = paste0("width: ", box_width, "px; max-width: 100%;"),
               verbatimTextOutput(session$ns("clustering_results_out"))
             )
           )
@@ -3311,7 +3286,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             tags$h5(icon("arrows-to-dot"), "EnvFit Results"),
             tags$div(
               class = "app-result-card app-status-card",
-              style = paste0("width: ", box_width, "px; max-width: 100%;"),
               verbatimTextOutput(session$ns("envfit_results_out"))
             )
           )
