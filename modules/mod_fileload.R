@@ -3,6 +3,7 @@ mod_fileload_ui <- function(id) {
   ns <- NS(id)
   converter_url <- Sys.getenv("CONVERTER_APP_URL", "https://simplemicrobiome.mglab.org/convert/ui")
   tagList(
+    tags$script(src = "fileload-session.js", defer = NA),
     tags$style(HTML("
       .file-input-row {
         display: flex;
@@ -58,6 +59,20 @@ mod_fileload_ui <- function(id) {
         align-items: center;
         gap: 8px;
       }
+      .fileload-input-heading,
+      .fileload-session-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .fileload-input-heading {
+        gap: 8px 16px;
+        margin: 10px 0;
+      }
+      .fileload-input-heading h4 {
+        margin: 0;
+      }
       .fileload-spinner {
         display: inline-flex;
         align-items: center;
@@ -79,7 +94,22 @@ mod_fileload_ui <- function(id) {
         }
       }
     ")),
-    h4(icon("upload"), "Data Input"),
+    div(
+      class = "fileload-input-heading",
+      h4(icon("upload"), "Data Input"),
+      div(
+        class = "fileload-session-actions",
+        tags$button(type = "button", class = "btn btn-default btn-sm fileload-session-load",
+                    icon("folder-open"), "Load Session"),
+        uiOutput(ns("save_session_button"), inline = TRUE),
+        tags$span(class = "fileload-session-status", role = "status"),
+        tags$div(
+          hidden = NA,
+          downloadLink(ns("save_session"), "Session data", class = "fileload-session-data"),
+          fileInput(ns("session_file"), "Session data", accept = ".json")
+        )
+      )
+    ),
     div(
       class = "file-input-row",
       tags$p("1. ASV/OTU Abundance Matrix", class = "file-input-label"),
@@ -373,6 +403,154 @@ mod_fileload_server <- function(id) {
       return(data)
     }
     
+    build_phyloseq <- function(otu_df, tax_df, meta_df) {
+      colnames(meta_df)[1] <- "SampleID"
+      if (ncol(meta_df) == 1) {
+        meta_df$Group <- "All"
+        showNotification(
+          "Metadata contains only SampleID. A default 'Group' column with value 'All' was added.",
+          type = "warning",
+          duration = 8
+        )
+      }
+      rownames(meta_df) <- meta_df$SampleID
+
+      otu <- otu_table(as.matrix(otu_df), taxa_are_rows = TRUE)
+      tax <- tax_table(as.matrix(tax_df))
+      meta <- sample_data(meta_df)
+
+      ps <- phyloseq(otu, tax, meta)
+
+      sample_keep <- sample_names(otu) %in% sample_names(meta)
+      if (length(sample_keep) != nsamples(ps)) {
+        stop(sprintf(
+          paste0(
+            "Length mismatch before prune_samples: ",
+            "length(sample_names(otu) %%in%% sample_names(meta)) = %d, ",
+            "nsamples(ps) = %d, ",
+            "length(sample_names(otu)) = %d, ",
+            "length(sample_names(meta)) = %d"
+          ),
+          length(sample_keep),
+          nsamples(ps),
+          length(sample_names(otu)),
+          length(sample_names(meta))
+        ))
+      }
+      ps <- prune_samples(sample_keep, ps)
+
+      taxa_keep <- taxa_names(otu) %in% taxa_names(tax)
+      if (length(taxa_keep) != ntaxa(ps)) {
+        stop(sprintf(
+          paste0(
+            "Length mismatch before prune_taxa: ",
+            "length(taxa_names(otu) %%in%% taxa_names(tax)) = %d, ",
+            "ntaxa(ps) = %d, ",
+            "length(taxa_names(otu)) = %d, ",
+            "length(taxa_names(tax)) = %d"
+          ),
+          length(taxa_keep),
+          ntaxa(ps),
+          length(taxa_names(otu)),
+          length(taxa_names(tax))
+        ))
+      }
+      ps <- prune_taxa(taxa_keep, ps)
+      ps <- prune_taxa(taxa_sums(ps) > 0, ps)
+      ps <- prune_samples(sample_sums(ps) > 0, ps)
+
+      if (ntaxa(ps) == 0) {
+        stop("No valid taxa found. Check ASV/Taxonomy ID matching. (0 taxa)")
+      }
+      if (nsamples(ps) == 0) {
+        stop("No valid samples found. Check Sample ID matching. (0 samples)")
+      }
+
+      ps
+    }
+
+    session_table <- function(data) {
+      list(
+        rows = rownames(data), names = names(data),
+        types = unname(vapply(data, typeof, character(1))),
+        columns = unname(as.list(data))
+      )
+    }
+
+    restore_table <- function(table, name) {
+      valid <- is.list(table) &&
+        is.character(table$rows) && length(table$rows) > 0L &&
+        !anyNA(table$rows) && !anyDuplicated(table$rows) &&
+        is.character(table$names) && length(table$names) > 0L &&
+        !anyNA(table$names) &&
+        length(table$types) == length(table$names) &&
+        all(table$types %in% c("logical", "integer", "double", "character")) &&
+        is.list(table$columns) && length(table$columns) == length(table$names) &&
+        all(vapply(table$columns, function(column) {
+          is.atomic(column) && !is.null(column) && length(column) == length(table$rows)
+        }, logical(1)))
+      if (!valid) stop("Invalid ", name, " table in the session file.", call. = FALSE)
+
+      columns <- Map(function(column, type) as.vector(column, mode = type),
+                     table$columns, table$types)
+      structure(columns, names = table$names, row.names = table$rows, class = "data.frame")
+    }
+
+    output$save_session_button <- renderUI({
+      tags$button(class = "btn btn-default btn-sm fileload-session-save", type = "button",
+                  disabled = if (!load_completed()) NA,
+                  icon("save"), "Save Session")
+    })
+
+    output$save_session <- downloadHandler(
+      filename = function() paste0("SimpleMicrobiome-session-", Sys.Date(), ".json"),
+      contentType = "application/json",
+      content = function(file) {
+        ps <- req(ps_initial_val())
+        jsonlite::write_json(
+          list(
+            format = "SimpleMicrobiome", version = 1L,
+            otu = session_table(as.data.frame(as(otu_table(ps), "matrix"))),
+            taxonomy = session_table(as.data.frame(as(tax_table(ps), "matrix"))),
+            metadata = session_table(as(sample_data(ps), "data.frame"))
+          ),
+          path = file, digits = NA, na = "null"
+        )
+      }
+    )
+
+    outputOptions(output, "save_session", suspendWhenHidden = FALSE)
+
+    observeEvent(input$session_file, {
+      upload <- input$session_file
+      ps <- tryCatch({
+        saved <- jsonlite::read_json(upload$datapath, simplifyVector = TRUE,
+                                     simplifyDataFrame = FALSE, simplifyMatrix = FALSE)
+        if (!is.list(saved) || !identical(saved$format, "SimpleMicrobiome") ||
+            !identical(saved$version, 1L)) {
+          stop("Unsupported SimpleMicrobiome session file.", call. = FALSE)
+        }
+        otu <- restore_table(saved$otu, "feature")
+        taxonomy <- restore_table(saved$taxonomy, "taxonomy")
+        metadata <- restore_table(saved$metadata, "metadata")
+        if (!all(vapply(otu, is.numeric, logical(1))) || !identical(names(metadata)[1L], "SampleID")) {
+          stop("The session contains invalid abundances or sample identifiers.", call. = FALSE)
+        }
+        build_phyloseq(otu, taxonomy, metadata)
+      }, error = function(e) {
+        showNotification(paste("Session load failed.", conditionMessage(e)),
+                         type = "error", duration = 10)
+        NULL
+      })
+      if (is.null(ps)) return()
+
+      ps_initial_val(ps)
+      load_completed(TRUE)
+      load_error(NULL)
+      load_in_progress(FALSE)
+      showNotification("Session loaded.", type = "message")
+    })
+
     observeEvent(list(
       input$otu_file,
       input$tax_file,
@@ -398,6 +576,7 @@ mod_fileload_server <- function(id) {
 
       load_in_progress(TRUE)
       session$onFlushed(function() {
+        if (!isolate(load_in_progress())) return()
         on.exit(load_in_progress(FALSE), add = TRUE)
 
         otu_df <- read_microbiome_file(otu_input, is_otu = TRUE)
@@ -433,69 +612,7 @@ mod_fileload_server <- function(id) {
         }
 
         ps <- tryCatch({
-          colnames(meta_df)[1] <- "SampleID"
-          if (ncol(meta_df) == 1) {
-            meta_df$Group <- "All"
-            showNotification(
-              "Metadata contains only SampleID. A default 'Group' column with value 'All' was added.",
-              type = "warning",
-              duration = 8
-            )
-          }
-          rownames(meta_df) <- meta_df$SampleID
-
-          otu <- otu_table(as.matrix(otu_df), taxa_are_rows = TRUE)
-          tax <- tax_table(as.matrix(tax_df))
-          meta <- sample_data(meta_df)
-
-          ps <- phyloseq(otu, tax, meta)
-
-          sample_keep <- sample_names(otu) %in% sample_names(meta)
-          if (length(sample_keep) != nsamples(ps)) {
-            stop(sprintf(
-              paste0(
-                "Length mismatch before prune_samples: ",
-                "length(sample_names(otu) %%in%% sample_names(meta)) = %d, ",
-                "nsamples(ps) = %d, ",
-                "length(sample_names(otu)) = %d, ",
-                "length(sample_names(meta)) = %d"
-              ),
-              length(sample_keep),
-              nsamples(ps),
-              length(sample_names(otu)),
-              length(sample_names(meta))
-            ))
-          }
-          ps <- prune_samples(sample_keep, ps)
-
-          taxa_keep <- taxa_names(otu) %in% taxa_names(tax)
-          if (length(taxa_keep) != ntaxa(ps)) {
-            stop(sprintf(
-              paste0(
-                "Length mismatch before prune_taxa: ",
-                "length(taxa_names(otu) %%in%% taxa_names(tax)) = %d, ",
-                "ntaxa(ps) = %d, ",
-                "length(taxa_names(otu)) = %d, ",
-                "length(taxa_names(tax)) = %d"
-              ),
-              length(taxa_keep),
-              ntaxa(ps),
-              length(taxa_names(otu)),
-              length(taxa_names(tax))
-            ))
-          }
-          ps <- prune_taxa(taxa_keep, ps)
-          ps <- prune_taxa(taxa_sums(ps) > 0, ps)
-          ps <- prune_samples(sample_sums(ps) > 0, ps)
-
-          if (ntaxa(ps) == 0) {
-            stop("No valid taxa found. Check ASV/Taxonomy ID matching. (0 taxa)")
-          }
-          if (nsamples(ps) == 0) {
-            stop("No valid samples found. Check Sample ID matching. (0 samples)")
-          }
-
-          ps
+          build_phyloseq(otu_df, tax_df, meta_df)
         }, error = function(e) {
           error_message <- paste0(
             "Data construction error while building the phyloseq object: ",

@@ -3,7 +3,7 @@ mod_taxa_summary_ui <- function(id) {
   plot_scroll_layout(
     sidebarPanel(
       width = 2,
-      h4(icon("chart-line"), "Taxa Bubble Plot"),
+      h4(icon("circle"), "Taxa Bubble Plot"),
       hr(),
       profile_group_selectors(ns, "primary", "Primary Group (Facet)",
                               "secondary", "Secondary Group (Optional)"),
@@ -13,37 +13,44 @@ mod_taxa_summary_ui <- function(id) {
       numericInput(ns("top_n"), "Top Taxa by Mean Relative Abundance", 20, min = 1, max = 100, step = 1),
       hr(),
       h4(icon("sliders"), "Display Options"),
-      selectInput(ns("plot_size_mode"), "Plot Size", choices = c("Auto" = "auto", "Manual" = "manual")),
-      conditionalPanel(
-        "input.plot_size_mode === 'manual'", ns = ns,
+      automatic_plot_size_inputs(
+        ns,
         numericInput(ns("plot_width"), "Plot Width (px)", 500, min = 300, max = 4000, step = 50),
         numericInput(ns("plot_height"), "Plot Height (px)", 700, min = 300, max = 4000, step = 50)
       ),
-      numericInput(ns("base_size"), "Base Font Size", 12, min = 6, max = 30, step = 1),
-      selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                  choices = plot_x_label_angle_choices, selected = "0"),
+      display_options_grid(
+        selectInput(ns("bubble_size"), "Bubble Size", choices = c(
+          "Prevalence" = "prevalence", "Mean Relative Abundance" = "abundance",
+          "Fixed" = "fixed"
+        )),
+        conditionalPanel(
+          "input.color_palette !== 'fixed'", ns = ns,
+          selectInput(ns("bubble_color"), "Bubble Color", choices = c(
+            "Auto" = "auto", "Mean Relative Abundance" = "abundance", "Prevalence" = "prevalence"
+          ))
+        )
+      ),
+      display_options_grid(
+        numericInput(ns("base_size"), "Base Font Size", 12, min = 6, max = 30, step = 1),
+        selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+                    choices = plot_x_label_angle_choices, selected = "0")
+      ),
       selectInput(ns("color_palette"), "Color Palette", bubble_plot_palettes, selected = "blues"),
-      selectInput(ns("bubble_size"), "Bubble Size", choices = c(
-        "Prevalence" = "prevalence", "Mean Relative Abundance" = "abundance",
-        "Fixed" = "fixed"
-      )),
-      conditionalPanel(
-        "input.color_palette !== 'fixed'", ns = ns,
-        selectInput(ns("bubble_color"), "Bubble Color", choices = c(
-          "Auto" = "auto", "Mean Relative Abundance" = "abundance", "Prevalence" = "prevalence"
-        ))
+      display_options_grid(
+        checkboxInput(ns("show_bubble_outline"), "Show Bubble Outline", value = FALSE),
+        checkboxInput(ns("hide_bubble_grid"), "Hide Vertical Grid Lines", value = FALSE)
       ),
-      checkboxInput(ns("show_bubble_outline"), "Show Bubble Outline", value = FALSE),
-      checkboxInput(ns("hide_bubble_grid"), "Hide Vertical Grid Lines", value = FALSE),
-      conditionalPanel(
-        "input.bubble_size === 'fixed'", ns = ns,
-        numericInput(ns("fixed_bubble_size"), "Fixed Bubble Size", 7, min = 1, max = 20, step = 0.5)
+      display_options_end(
+        keep_input_spacing = TRUE,
+        conditionalPanel(
+          "input.bubble_size === 'fixed'", ns = ns,
+          numericInput(ns("fixed_bubble_size"), "Fixed Bubble Size", 7, min = 1, max = 20, step = 0.5)
+        ),
+        conditionalPanel(
+          "input.bubble_size !== 'fixed'", ns = ns,
+          numericInput(ns("max_bubble_size"), "Maximum Bubble Size", 7, min = 1, max = 20, step = 0.5)
+        )
       ),
-      conditionalPanel(
-        "input.bubble_size !== 'fixed'", ns = ns,
-        numericInput(ns("max_bubble_size"), "Maximum Bubble Size", 7, min = 1, max = 20, step = 0.5)
-      ),
-      hr(),
       h5(icon("download"), "Download"),
       div(
         style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
@@ -72,7 +79,7 @@ mod_taxa_summary_ui <- function(id) {
   )
 }
 
-mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
+mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, active = function() TRUE) {
   moduleServer(id, function(input, output, session) {
     metadata <- reactive({
       ps <- ps_obj()
@@ -380,19 +387,29 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL) {
       ceiling(min(2200, max(500, 350 + n_columns * per_column)))
     })
 
+    size_overrides <- plot_size_overrides(
+      input, session,
+      reactive(list(ps_obj(), input$rank, input$primary, input$secondary, input$top_n)),
+      function() {
+        req(active())
+        dims <- plot_dimensions()
+        list(width = dims$max_width %||% dims$width, height = dims$height)
+      },
+      maximum = c(width = 4000, height = 4000)
+    )
     bubble_display_width <- reactive({
-      if (identical(input$plot_size_mode, "manual")) return(req(input$plot_width))
+      override <- size_overrides()$width
+      if (!is.null(override)) return(override)
       width <- session$clientData[[paste0("output_", session$ns("bubble"), "_width")]]
       if (length(width) == 1L && is.finite(width) && width > 0) min(width, bubble_auto_width()) else bubble_auto_width()
     })
 
     plot_dimensions <- reactive({
-      if (identical(input$plot_size_mode, "manual")) {
-        return(list(width = req(input$plot_width), height = req(input$plot_height)))
-      }
+      overrides <- size_overrides()
       n_taxa <- nlevels(taxa_summary()$cells$taxon)
-      list(width = "100%", max_width = bubble_auto_width(),
-           height = max(380, 700 + 18 * (n_taxa - 20)) + rotated_title_offset())
+      list(width = overrides$width %||% "100%",
+           max_width = if (is.null(overrides$width)) bubble_auto_width(),
+           height = overrides$height %||% (max(380, 700 + 18 * (n_taxa - 20)) + rotated_title_offset()))
     })
 
     plot_container <- function(id) {

@@ -35,20 +35,22 @@ mod_taxa_correlogram_ui <- function(id) {
       ),
       hr(),
       h4(icon("sliders"), "Display Options"),
-      selectInput(ns("plot_size_mode"), "Plot Size", choices = c("Auto" = "auto", "Manual" = "manual")),
-      conditionalPanel(
-        "input.plot_size_mode === 'manual'", ns = ns,
+      automatic_plot_size_inputs(
+        ns,
         numericInput(ns("plot_width"), "Plot Width (px)", 850, min = 400, max = 3000, step = 50),
         numericInput(ns("plot_height"), "Plot Height (px)", 750, min = 400, max = 3000, step = 50)
       ),
-      numericInput(ns("base_size"), "Base Font Size", 11, min = 6, max = 30),
-      selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                  choices = plot_x_label_angle_choices, selected = "0"),
+      display_options_grid(
+        numericInput(ns("base_size"), "Base Font Size", 11, min = 6, max = 30),
+        selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+                    choices = plot_x_label_angle_choices, selected = "0")
+      ),
       selectInput(ns("color_palette"), "Color Palette", diverging_plot_palettes, selected = "blue_red"),
       checkboxInput(ns("cluster"), "Cluster Taxa", TRUE),
       checkboxInput(ns("show_significance_marks"), "Show Significance Marks (*)", FALSE),
-      numericInput(ns("max_circle_size"), "Maximum Circle Size", 8, min = 1, max = 20, step = 0.5),
-      hr(),
+      display_options_end(
+        numericInput(ns("max_circle_size"), "Maximum Circle Size", 8, min = 1, max = 20, step = 0.5)
+      ),
       h5(icon("download"), "Download"),
       div(
         style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
@@ -291,12 +293,20 @@ mod_taxa_correlogram_server <- function(id, ps_obj, active = function() TRUE) {
       ))
     })
 
+    size_overrides <- plot_size_overrides(
+      input, session,
+      reactive(list(ps_obj(), settings(), input$selected_taxa)),
+      function() {
+        req(active())
+        dimensions()
+      },
+      maximum = c(width = 3000, height = 3000)
+    )
     dimensions <- reactive({
-      if (identical(input$plot_size_mode, "manual")) {
-        return(c(width = req(input$plot_width), height = req(input$plot_height)))
-      }
       n <- nrow(selected_correlation())
-      c(width = max(620, 310 + 21 * n), height = max(480, 180 + 21 * n))
+      overrides <- size_overrides()
+      c(width = overrides$width %||% max(620, 310 + 21 * n),
+        height = overrides$height %||% max(480, 180 + 21 * n))
     })
 
     output$plot_container <- renderUI({

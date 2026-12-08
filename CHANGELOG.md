@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-09] v1.3.5
+
+- Added browser-based saving and restoring of loaded data.
+- Improved plot sizing, display controls, and heatmap readability.
+- Added taxonomic rank selection to Alpha Diversity and full-matrix downloads to Taxa Bar Plot and Taxa Comparison. See the [release notes](docs/releases/2026-12-09-v1.3.5.md).
+
 ## [2026-12-08] v1.3.4
 
 - Standardized plot legends and result panels across analysis modules.

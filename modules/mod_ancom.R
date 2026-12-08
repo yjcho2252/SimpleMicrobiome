@@ -101,8 +101,10 @@ mod_ancom_ui <- function(id) {
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
-        numericInput(ns("plot_width"), "Plot Width (px)", value = 700, min = 400, max = 2000, step = 50),
-        numericInput(ns("plot_height"), "Plot Height (px)", value = 400, min = 300, max = 2000, step = 50),
+        plot_size_controls(
+          numericInput(ns("plot_width"), "Plot Width (px)", value = 700, min = 400, max = 2000, step = 50),
+          numericInput(ns("plot_height"), "Plot Height (px)", value = 400, min = 300, max = 2000, step = 50)
+        ),
         numericInput(ns("base_size"), "Base Font Size", value = 11, min = 6, max = 30, step = 1),
         tags$button(
           id = ns("run_ancom_btn"),

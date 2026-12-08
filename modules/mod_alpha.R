@@ -52,6 +52,7 @@ mod_alpha_ui <- function(id) {
           ),
           selected = "violin"
         ),
+        selectInput(ns("tax_level"), "Taxonomic Level", choices = "ASV"),
         checkboxInput(ns("enable_within_subject_pairing"), "Within-Subject Pairing", value = FALSE),
         uiOutput(ns("subject_id_selector")),
         
@@ -93,15 +94,18 @@ mod_alpha_ui <- function(id) {
         
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
-        numericInput(ns("plot_width"), "Plot Width (px)", value = 500, min = 300, step = 50),
-        numericInput(ns("plot_height"), "Plot Height (px)", value = 700, min = 300, step = 50),
-        numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-        numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
-        selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                    choices = plot_x_label_angle_choices, selected = "0"),
-        selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
-        checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
-        hr(),
+        display_options_grid(
+          numericInput(ns("plot_width"), "Plot Width (px)", value = 500, min = 300, step = 50),
+          numericInput(ns("plot_height"), "Plot Height (px)", value = 700, min = 300, step = 50),
+          numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
+          numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
+          selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+                      choices = plot_x_label_angle_choices, selected = "0"),
+          selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2")
+        ),
+        display_options_end(
+          checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE)
+        ),
         h5(icon("download"), "Download"),
         tags$div(
           style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
@@ -132,6 +136,21 @@ mod_alpha_ui <- function(id) {
 mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_order = function() NULL) {
   moduleServer(id, function(input, output, session) {
     register_plot_data_wait(output, ps_obj, "alpha diversity plot")
+
+    tax_level_choices <- reactive({
+      ps <- ps_obj()
+      taxonomy <- if (!is.null(ps)) phyloseq::tax_table(ps, errorIfNULL = FALSE)
+      unique(c("ASV", colnames(taxonomy)))
+    })
+
+    tax_level <- reactive({
+      selected <- input$tax_level
+      if (is.null(selected) || !selected %in% tax_level_choices()) "ASV" else selected
+    })
+
+    observeEvent(tax_level_choices(), {
+      updateSelectInput(session, "tax_level", choices = tax_level_choices(), selected = tax_level())
+    })
 
     resolve_meta_colname <- function(requested, available) {
       if (is.null(requested) || is.null(available) || length(available) == 0) {
@@ -302,6 +321,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
           secondary_group_var = input$secondary_group_var,
           subject_id_var = input$subject_id_var,
           enable_within_subject_pairing = input$enable_within_subject_pairing,
+          tax_level = tax_level(),
           alpha_methods = all_alpha_methods
         )
       )
@@ -326,6 +346,18 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       valid_samples <- complete.cases(meta_data[, valid_cols, drop = FALSE])
       physeq_filtered <- phyloseq::prune_samples(valid_samples, physeq_rarefied)
       meta_filtered <- meta_data[valid_samples, , drop = FALSE]
+      if (!identical(request$settings$tax_level, "ASV")) {
+        taxonomy <- as(phyloseq::tax_table(physeq_filtered), "matrix")
+        if (ncol(taxonomy) == 1L) {
+          # phyloseq's merge drops dimensions on a single-column taxonomy table.
+          phyloseq::tax_table(physeq_filtered) <- phyloseq::tax_table(
+            cbind(taxonomy, .alpha_merge_placeholder = NA_character_)
+          )
+        }
+        physeq_filtered <- phyloseq::tax_glom(
+          physeq_filtered, taxrank = request$settings$tax_level, NArm = FALSE
+        )
+      }
       alpha_df <- phyloseq::estimate_richness(physeq_filtered, measures = request$settings$alpha_methods)
       alpha_df[[primary_col]] <- factor(meta_filtered[[primary_col]])
       if (is_secondary) alpha_df[[secondary_col]] <- factor(meta_filtered[[secondary_col]])
@@ -398,7 +430,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
               stringsAsFactors = FALSE
             )
             ann_df$p.signif <- signif_mark(ann_df$p.adj)
-            ann_df$p.format <- paste0("p-value = ", format_plot_p_value(ann_df$p.adj))
+            ann_df$p.format <- paste0('"p-value" == ', format_plot_p_value(ann_df$p.adj))
             for (fv in facet_vars) {
               ann_df[[fv]] <- sub_data[[fv]][1]
             }
@@ -531,7 +563,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         plot_title_theme(base_size) +
         ggplot2::scale_fill_manual(values = fill_values, drop = FALSE) +
         ggplot2::labs(
-          title = "Alpha Diversity Comparison",
+          title = paste0("Alpha Diversity Comparison (", tax_level(), " Level)"),
           y = "Alpha Diversity"
         ) +
         ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.08))) +
@@ -782,24 +814,25 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
                 label = p.format
               ),
               inherit.aes = FALSE,
+              parse = TRUE,
               size = max(2, base_size / 3.2),
               hjust = 0,
               vjust = 0,
               fontface = "plain"
             )
           } else {
-            p <- p + ggpubr::stat_pvalue_manual(
-              annotation_df,
-              label = if (sig_as_marks) "p.signif" else "p.format",
-              xmin = "group1",
-              xmax = "group2",
-              y.position = "y.position",
+            p <- p + ggpubr::geom_bracket(
+              data = annotation_df,
+              label = if (sig_as_marks) annotation_df$p.signif else annotation_df$p.format,
+              type = if (sig_as_marks) "text" else "expression",
+              xmin = annotation_df$group1,
+              xmax = annotation_df$group2,
+              y.position = annotation_df$y.position,
               tip.length = 0.01,
-              size = max(2, base_size / 3.2) * (if (sig_as_marks) 1.25 else 1),
+              label.size = max(2, base_size / 3.2) * (if (sig_as_marks) 1.25 else 1),
               fontface = if (sig_as_marks) "bold" else "plain",
-              bracket.size = 0.3,
+              size = 0.3,
               vjust = if (sig_as_marks) 0.50 else -0.15,
-              hide.ns = FALSE,
               inherit.aes = FALSE
             )
           }
@@ -860,7 +893,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
     
     output$download_alpha_data <- downloadHandler(
       filename = function() { 
-        paste0("alpha_data_", Sys.Date(), ".tsv") 
+        paste0("alpha_data_", tolower(tax_level()), "_", Sys.Date(), ".tsv")
       },
       content = function(file) {
         utils::write.table(select_alpha_indices(alpha_long_reactive()), file,

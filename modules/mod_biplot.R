@@ -143,17 +143,25 @@ mod_biplot_ui <- function(id) {
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
-        numericInput(ns("plot_width"), "Plot Width (px)", value = 700, min = 400, max = 2400, step = 50),
-        numericInput(ns("plot_height"), "Plot Height (px)", value = 500, min = 300, max = 2400, step = 50),
-        numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-        numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5),
+        display_options_grid(
+          numericInput(ns("plot_width"), "Plot Width (px)", value = 700, min = 400, max = 2400, step = 50),
+          numericInput(ns("plot_height"), "Plot Height (px)", value = 500, min = 300, max = 2400, step = 50)
+        ),
+        display_options_grid(
+          numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
+          numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5)
+        ),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Plot Overlays & Annotations")),
           br(),
-          checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
-          checkboxInput(ns("show_marginal_density"), "Show Marginal Density", value = FALSE),
-          checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
-          checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE),
+          display_options_grid(
+            checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
+            checkboxInput(ns("show_marginal_density"), "Show Marginal Density", value = FALSE)
+          ),
+          display_options_grid(
+            checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
+            checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE)
+          ),
           checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
           checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
           uiOutput(ns("subject_id_selector")),
@@ -161,16 +169,17 @@ mod_biplot_ui <- function(id) {
           checkboxInput(ns("show_additional_centroids"), "Show Centroids for Additional Categorical Variables", value = FALSE),
           checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE)
         ),
-        tags$button(
-          id = ns("run_biplot"),
-          type = "button",
-          class = "action-button btn btn-danger biplot-run-btn",
-          `data-val` = 0,
-          style = "font-size: 12px;",
-          tags$span(class = "biplot-run-icon", icon("spinner", class = "fa-spin")),
-          tags$span(class = "biplot-run-label", "Run Ordination")
+        display_options_end(
+          tags$button(
+            id = ns("run_biplot"),
+            type = "button",
+            class = "action-button btn btn-danger biplot-run-btn",
+            `data-val` = 0,
+            style = "font-size: 12px;",
+            tags$span(class = "biplot-run-icon", icon("spinner", class = "fa-spin")),
+            tags$span(class = "biplot-run-label", "Run Ordination")
+          )
         ),
-        hr(),
         h5(icon("download"), "Download"),
         tags$div(
           style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",

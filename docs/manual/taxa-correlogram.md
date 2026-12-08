@@ -9,4 +9,4 @@ Use Taxa Correlogram to visualize pairwise correlations between taxa across samp
 
 Use **Plot (PNG)** to save the figure and **Matrix (TSV)** to export the pairwise results. Correlation describes an association across samples and does not establish a direct interaction.
 
-The default prevalence filter is 10%, and **Max Taxa** is 20. FDR masking and significance marks are off by default, and the q cutoff is 0.05. **Cluster Taxa** is on, the default palette is blue–red, and the maximum circle size is 8. Plot sizing defaults to **Auto**. Manual dimensions start at 850 × 750 px, and the base font size is 11.
+The default prevalence filter is 10%, and **Max Taxa** is 20. FDR masking and significance marks are off by default, and the q cutoff is 0.05. **Cluster Taxa** is on, the default palette is blue–red, and the maximum circle size is 8. The base font size is 11. The app calculates the plot dimensions from the number of taxa. Edit **Plot Width (px)** and **Plot Height (px)** directly under **Display Options**. Changing the analysis settings or taxa selection restores the calculated dimensions.

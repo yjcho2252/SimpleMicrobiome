@@ -57,6 +57,10 @@ The module supports:
 ### 2.10 Seed
 - Sets the random seed used before network estimation for reproducibility.
 
+### 2.11 Display Options
+
+Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
+
 ## 3. Result Tabs
 
 ### 3.1 All

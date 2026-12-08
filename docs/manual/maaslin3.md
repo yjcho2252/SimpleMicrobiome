@@ -28,7 +28,7 @@ The preview lists any primary-variable subgroup filter, the explanatory variable
 
 ### Display Options
 
-Set the width and height for Summary Plot and Volcano Plot. Plot width also sets the maximum width of the Results Table and Association Detail. The base font defaults to 10 pt.
+Expand **Plot Size** under **Display Options** to set the width and height for Summary Plot and Volcano Plot. Plot width also sets the maximum width of the Results Table and Association Detail. The base font defaults to 10 pt.
 
 ## 3. Results
 

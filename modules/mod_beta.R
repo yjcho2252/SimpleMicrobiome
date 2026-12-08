@@ -155,10 +155,14 @@ mod_beta_ui <- function(id) {
         hr(),
 
         h4(icon("sliders"), "Display Options"),
-        numericInput(ns("plot_width_px"), "Plot Width (px)", value = 700, min = 300, max = 1500, step = 50),
-        numericInput(ns("plot_height_px"), "Plot Height (px)", value = 500, min = 300, max = 1500, step = 50),
-        numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-        numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5),
+        display_options_grid(
+          numericInput(ns("plot_width_px"), "Plot Width (px)", value = 700, min = 300, max = 1500, step = 50),
+          numericInput(ns("plot_height_px"), "Plot Height (px)", value = 500, min = 300, max = 1500, step = 50)
+        ),
+        display_options_grid(
+          numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
+          numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5)
+        ),
         selectInput(ns("primary_color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Plot Overlays & Annotations")),
@@ -170,12 +174,16 @@ mod_beta_ui <- function(id) {
             selectInput(ns("density_group"), "Density Group",
                         choices = c("Primary" = "primary", "Secondary" = "secondary"))
           ),
-          checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
-          checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE),
+          display_options_grid(
+            checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
+            checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE)
+          ),
           checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
           checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
-          checkboxInput(ns("show_centroids"), "Show Centroids", value = FALSE),
-          checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE)
+          display_options_grid(
+            checkboxInput(ns("show_centroids"), "Show Centroids", value = FALSE),
+            checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE)
+          )
         ),
         tags$details(
           tags$summary(strong("Sample Color Overlay")),
@@ -202,15 +210,20 @@ mod_beta_ui <- function(id) {
           )
         ),
         uiOutput(ns("primary_color_controls")),
-        tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
-          tags$summary(strong("Axis Limits")),
-          br(),
-          numericInput(ns("x_min"), "X-Axis Minimum", value = NA),
-          numericInput(ns("x_max"), "X-Axis Maximum", value = NA),
-          numericInput(ns("y_min"), "Y-Axis Minimum", value = NA),
-          numericInput(ns("y_max"), "Y-Axis Maximum", value = NA)
+        display_options_end(
+          tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
+            tags$summary(strong("Axis Limits")),
+            br(),
+            display_options_grid(
+              numericInput(ns("x_min"), "X-Axis Minimum", value = NA),
+              numericInput(ns("x_max"), "X-Axis Maximum", value = NA)
+            ),
+            display_options_grid(
+              numericInput(ns("y_min"), "Y-Axis Minimum", value = NA),
+              numericInput(ns("y_max"), "Y-Axis Maximum", value = NA)
+            )
+          )
         ),
-        hr(),
         h5(icon("download"), "Download"),
         tags$div(
           style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",

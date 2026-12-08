@@ -124,18 +124,21 @@ mod_barplot_ui <- function(id) {
                     selected = "current"),
         hr(),
         h4(icon("sliders"), "Display Options"),
-        selectInput(ns("plot_size_mode"), "Plot Size", choices = c("Auto" = "auto", "Manual" = "manual"), selected = "auto"),
-        conditionalPanel(
-          "input.plot_size_mode === 'manual'", ns = ns,
+        automatic_plot_size_inputs(
+          ns,
           numericInput(ns("plot_width"), "Plot Width (px)",
                        value = 1000, min = 200, step = 50),
           numericInput(ns("plot_height"), "Plot Height (px)",
                        value = 400, min = 300, step = 50)
         ),
-        numericInput(ns("base_size"), "Base Font Size",
-                     value = 10, min = 6, max = 30, step = 1),
-        selectInput(ns("color_palette"), "Color Palette", palette_choices, selected = "Paired"),
-        hr(),
+        display_options_end(
+          keep_input_spacing = TRUE,
+          display_options_grid(
+            numericInput(ns("base_size"), "Base Font Size",
+                         value = 10, min = 6, max = 30, step = 1),
+            selectInput(ns("color_palette"), "Color Palette", palette_choices, selected = "Paired")
+          )
+        ),
         h5(icon("download"), "Download"),
         tags$div(
           style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
@@ -149,7 +152,8 @@ mod_barplot_ui <- function(id) {
             "Matrix (TSV)",
             style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
           )
-        )
+        ),
+        taxa_full_matrix_ui(ns)
       ),
       mainPanel(
         width = 9,
@@ -175,7 +179,8 @@ mod_barplot_ui <- function(id) {
 }
 
 ## Server
-mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL) {
+mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
+                               active = function() TRUE, ps_full_matrix = ps_obj) {
   moduleServer(id, function(input, output, session) {
     supported_taxonomic_ranks <- c("Phylum", "Class", "Order", "Family", "Genus", "Species", "Strain")
     output$shared_sort_notice <- renderUI({
@@ -704,13 +709,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       }
     })
 
-    manual_plot_size <- reactive(identical(input$plot_size_mode, "manual"))
-    effective_plot_height <- reactive({
-      if (manual_plot_size()) req(input$plot_height) else 400
-    })
-
-    effective_plot_width <- reactive({
-      if (manual_plot_size()) return(req(input$plot_width))
+    automatic_plot_width <- reactive({
       data <- barplot_data()
       req(data)
       df_plot <- data$df_plot
@@ -718,6 +717,19 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       n_bars <- length(unique(as.character(df_plot[[x_var]])))
       auto_plot_width(n_bars)
     })
+
+    size_overrides <- plot_size_overrides(
+      input, session,
+      reactive(list(ps_obj(), input$tax_level, input$plot_mode, group_var(), secondary_var(),
+                    input$taxa_display_mode, input$top_n_taxa, input$top_n_basis,
+                    input$min_taxa_abundance_pct, input$abundance_threshold_basis)),
+      function() {
+        req(active())
+        list(width = effective_plot_width(), height = effective_plot_height())
+      }
+    )
+    effective_plot_width <- reactive(size_overrides()$width %||% automatic_plot_width())
+    effective_plot_height <- reactive(size_overrides()$height %||% 400)
     
     build_barplot <- function(interactive = FALSE) {
       data <- barplot_data()
@@ -1117,7 +1129,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           trace
         })
       }
-      if (!manual_plot_size()) {
+      if (is.null(size_overrides()$width)) {
         panel_width <- max(1, plot_width - layout$margin$l - layout$margin$r)
         widget$x$data <- lapply(widget$x$data, function(trace) {
           if (!identical(trace$type, "bar")) return(trace)
@@ -1234,7 +1246,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         scheduleFit();
       }", data = list(id = session$ns("barplot_taxa_legend"), title = plot$labels$fill,
                       legendTitleSize = legend_fonts[["title"]], legendTextSize = legend_fonts[["labels"]],
-                      fontFamily = font_family, autoWidth = !manual_plot_size()))
+                      fontFamily = font_family, autoWidth = is.null(size_overrides()$width)))
     }
 
     output$barplot_out <- plotly::renderPlotly({
@@ -1285,6 +1297,8 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         readr::write_tsv(barplot_matrix_reactive(), file)
       }
     )
+
+    register_taxa_full_matrix_downloads(output, ps_full_matrix, function() input$tax_level)
 
     output$barplot_legend_box <- renderUI({
       req_plot_legend_tab(session, "Taxa Bar Plot")
@@ -1346,7 +1360,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
             first_sentence,
             " at ",
             tax_level_label,
-            " level. Each colored segment represents a taxon, and its height shows that taxon's share of the bar. ",
+            " level. To visualize the relative abundance of major taxa, samples with more than 2,000 reads ",
+            "were rarefied to 2,000 reads before relative abundance was calculated. ",
+            "This caps the number of reads used per sample in the bar plot calculation. ",
+            "Each colored segment represents a taxon, and its height shows that taxon's share of the bar. ",
             if (identical(input$taxa_display_mode, "top_n")) {
               if (identical(input$top_n_basis, "each_group")) {
                 paste0("The top ", input$top_n_taxa,

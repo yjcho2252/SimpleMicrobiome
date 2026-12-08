@@ -112,11 +112,15 @@ Taxa Bar Plot subsamples samples above 2,000 reads to that depth. Samples at or 
 
 ### Plot Width / Height / Base Font Size
 - **What it controls**: Figure readability.
-- `Plot Size` defaults to `Auto`, which fits the width to the available space. Choose `Manual` to set the width and height. The base font defaults to 12 pt.
+- The plot starts with an automatically calculated width and a height of 400 px. Under **Display Options**, edit **Plot Width (px)** or **Plot Height (px)** directly. Changes to the plot data or layout settings restore the default dimensions. The base font defaults to 10 pt.
 - Hover over a bar segment to see its taxon and relative abundance. Click a legend item to highlight it across panels.
 - **Guideline**:
   - Many taxa or facets -> increase width/height.
   - Long taxon names -> increase width and/or reduce displayed taxa.
+
+### Download Full Matrix
+
+Use **Raw Counts (TSV)** or **Relative Abundance (TSV)** to export the full matrix at the selected taxonomic level. Each row represents a sample and each taxon has its own column. Relative abundance is expressed as a percentage of each sample's total. The export uses the data applied in **Preprocessing**, including any read cap set there. It includes taxa beyond the plot's display limit and uses counts before the bar plot's 2,000-read subsampling.
 
 ## Practical Presets
 

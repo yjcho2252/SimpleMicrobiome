@@ -137,6 +137,10 @@ All four indices are selected by default. Expand **Index Selection** to change t
   - Many selected indices -> increase height.
   - Presentation figure -> increase base font.
 
+### 2.14 Taxonomic Level
+
+The default **ASV** setting calculates diversity from individual input features. Choose a rank from the uploaded taxonomy table to aggregate counts at that rank after rarefaction and before diversity indices are calculated. The plot title and **Data (TSV)** filename identify the selected level.
+
 ## 3. Pairing and Test Behavior
 - When `Within-Subject Pairing` is enabled:
   - Pairing lines are drawn only for subjects with repeated measurements across the selected x-axis groups.

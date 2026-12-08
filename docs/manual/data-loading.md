@@ -6,7 +6,7 @@ Loads all base inputs required by downstream modules.
 ## 2. Left Panel Parameters
 
 ### 2.1 Feature table upload
-- Expected role: sample-by-feature abundance/count matrix.
+- Use an abundance or count matrix with features (ASVs or OTUs) in rows and samples in columns. Put feature IDs in the first column and sample IDs in the header row.
 - If orientation/header is wrong, most downstream modules fail silently or show empty selectors.
 
 ### 2.2 Taxonomy table upload
@@ -52,6 +52,16 @@ The bundled example datasets are compact, app-ready subsets. They are intended f
 ### 2.6 QIIME 2 artifacts
 - Upload `table.qza` in the feature-table field and `taxonomy.qza` in the taxonomy field. You can mix QZA and TSV files.
 - The app sends QZA files to the configured Converter service and validates the returned TSV tables. You can also use the standalone QZA Converter and upload its TSV outputs.
+
+### 2.7 Browser session storage
+
+**Load Session** and **Save Session** sit side by side to the right of the **Data Input** heading.
+
+1. Upload the three input tables or use **Load Example**. **Save Session** becomes available after the data load successfully.
+2. Click **Save Session** to store the loaded ASV/OTU abundance matrix, taxonomy table, and metadata in this browser.
+3. On a later visit to the same app address in the same browser profile, click **Load Session** to restore the tables directly from browser storage and continue in **Preprocessing**.
+
+Each save replaces the previous saved session for that app address. Clearing the site's browser data removes the saved session. A saved session starts you at the data-loading stage. Apply your preprocessing filters and analysis settings again after restoring it.
 
 ## 3. Validation Checklist
 - Sample IDs overlap across feature table and metadata.

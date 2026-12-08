@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.5 Highlights
+
+- Save loaded data in your browser and restore it on a later visit.
+- Adjust plot dimensions through updated **Display Options**.
+- Choose a taxonomic rank in **Alpha Diversity** or export full matrices from **Taxa Bar Plot** and **Taxa Comparison**.
+
 ## v1.3.4 Highlights
 
 - Plot legends explain the active display and significance settings.

@@ -30,8 +30,10 @@ mod_maaslin3_ui <- function(id) {
       ),
       hr(),
       h4(icon("up-right-and-down-left-from-center"), "Display Options"),
-      numericInput(ns("summary_width"), "Plot Width (px)", 700, min = 400, max = 4000, step = 50),
-      numericInput(ns("summary_height"), "Plot Height (px)", 1000, min = 400, max = 4000, step = 50),
+      plot_size_controls(
+        numericInput(ns("summary_width"), "Plot Width (px)", 700, min = 400, max = 4000, step = 50),
+        numericInput(ns("summary_height"), "Plot Height (px)", 1000, min = 400, max = 4000, step = 50)
+      ),
       numericInput(ns("summary_font"), "Base Font Size (pt)", 10, min = 6, max = 30, step = 1),
       actionButton(ns("run"), "Run MaAsLin3", class = "btn-danger maaslin3-run-btn",
                    style = "font-size: 12px;"),

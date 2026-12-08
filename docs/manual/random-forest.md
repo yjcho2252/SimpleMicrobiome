@@ -106,6 +106,7 @@ Current result tabs:
 - Keep fixed for fair parameter comparisons.
 
 ### 2.18 Plot Width / Height / Base Font Size
+- Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
 - Defaults: 1160 × 500 px and a base font size of 11.
 - Controls readability of SHAP/importance figures and labels.
 

@@ -196,10 +196,6 @@ mod_heatmap_ui <- function(id) {
       .well .form-control { font-size: 12px; }
       .well .btn { font-size: 11px; }
       .heatmap-plot-stage { position: relative; max-width: 100%; min-width: 0; overflow-x: auto; }
-      .heatmap-plot-stage[data-fit-width=true] > .shiny-plot-output img {
-        max-width: 100%;
-        height: auto;
-      }
       .heatmap-plot-stage[data-heatmap-loading=true] > .shiny-plot-output:empty {
         min-height: var(--plot-area-height, 700px);
       }
@@ -351,20 +347,21 @@ mod_heatmap_ui <- function(id) {
         ),
         hr(),
         h4(icon("sliders"), "Display Options"),
-        selectInput(ns("plot_size_mode"), "Plot Size", choices = c("Auto" = "auto", "Manual" = "manual")),
-        conditionalPanel(
-          "input.plot_size_mode === 'manual'", ns = ns,
+        automatic_plot_size_inputs(
+          ns,
           numericInput(ns("plot_width"), "Plot Width (px)", value = 900, min = 400, max = 2400, step = 50),
           numericInput(ns("plot_height"), "Plot Height (px)", value = 700, min = 300, max = 2400, step = 50)
         ),
-        numericInput(ns("base_size"), "Base Font Size", value = 10, min = 6, max = 30, step = 1),
+        display_options_grid(
+          numericInput(ns("base_size"), "Base Font Size", value = 10, min = 6, max = 30, step = 1),
+          selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+                      choices = plot_x_label_angle_choices, selected = "0")
+        ),
         conditionalPanel("input.group_var === output.all_group_value", ns = ns,
           selectInput(ns("metadata_cell_color"), "Cell Color", choices = c(
             "Effect direction and size" = "effect", "FDR-adjusted significance" = "fdr"
           ))
         ),
-        selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                    choices = plot_x_label_angle_choices, selected = "0"),
         conditionalPanel(
           "output.palette_mode === 'diverging'", ns = ns,
           selectInput(ns("color_palette"), "Color Palette", diverging_plot_palettes, selected = "blue_red")
@@ -373,9 +370,12 @@ mod_heatmap_ui <- function(id) {
           "output.palette_mode === 'sequential'", ns = ns,
           selectInput(ns("sequential_color_palette"), "Color Palette", sequential_plot_palettes, selected = "blues")
         ),
-        checkboxInput(ns("show_cell_values"), "Show Cell Values", value = FALSE),
-        checkboxInput(ns("taxa_on_x_axis"), "Swap X and Y Axes", value = FALSE),
-        hr(),
+        display_options_end(
+          display_options_grid(
+            checkboxInput(ns("show_cell_values"), "Show Cell Values", value = FALSE),
+            checkboxInput(ns("taxa_on_x_axis"), "Swap X and Y Axes", value = FALSE)
+          )
+        ),
         h5(icon("download"), "Download"),
         tags$div(
           style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
@@ -412,19 +412,8 @@ mod_heatmap_ui <- function(id) {
             id = ns("corr_heatmap_stage"),
             class = "heatmap-plot-stage",
             `data-plot-area` = NA,
-            `data-fit-width` = "false",
+            `data-heatmap-viewport` = ns("heatmap_viewport"),
             `data-heatmap-loading` = "true",
-            tags$script(HTML(sprintf(
-              "$(document).on('shiny:inputchanged', function(event) {
-                 if (event.name !== '%1$s' && event.name !== '%2$s') return;
-                 const view = document.getElementById('%1$s');
-                 const swap = document.getElementById('%2$s');
-                 const plot = document.getElementById('%3$s');
-                if (!plot) return;
-                 plot.parentElement.dataset.fitWidth = view.value === 'samples' && !swap.checked;
-              });",
-              ns("column_view"), ns("taxa_on_x_axis"), ns("corr_heatmap_plot")
-            ))),
             with_plot_loading_message(
               plotOutput(ns("corr_heatmap_plot"), height = "auto",
                          click = clickOpts(ns("heatmap_cell"), clip = FALSE)),
@@ -1139,7 +1128,15 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
     heatmap_display_dpi <- 110
     heatmap_max_auto_width <- 2400L
-    heatmap_max_sample_height <- 2400L
+    sample_plot_bounds <- reactive({
+      viewport <- input$heatmap_viewport
+      pixel_limit <- function(value, fallback, minimum) {
+        if (!is.numeric(value) || length(value) != 1L || !is.finite(value)) return(fallback)
+        as.integer(max(minimum, min(heatmap_max_auto_width, floor(value))))
+      }
+      list(width = pixel_limit(viewport$width, 900L, 400L),
+           height = pixel_limit(viewport$height, 600L, 300L))
+    })
     heatmap_base_size <- reactive({
       size <- as.numeric(input$base_size)
       if (!isTruthy(size) || !is.finite(size)) size <- 10
@@ -1564,7 +1561,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       }
       row_gap <- grid::unit(1, "mm")
       if (transpose && by_sample && !is.null(panels)) {
-        row_gap <- min(row_gap, grid::unit((heatmap_max_sample_height * 0.05 / heatmap_display_dpi) /
+        row_gap <- min(row_gap, grid::unit((sample_plot_bounds()$height * 0.05 / heatmap_display_dpi) /
                                              max(1L, nlevels(panel_split) - 1L), "inches"))
       }
       row_label_fraction <- if (transpose && !is.null(panels)) 0.25 else 0.35
@@ -1652,11 +1649,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       plot_legend_font_sizes(heatmap_base_size() * 96 / heatmap_display_dpi)
     })
 
-    fit_heatmap_width <- function(width, transpose) {
-      if (identical(input$plot_size_mode, "manual")) return(width)
-      # Sample columns are scaled down in the browser (data-fit-width), so only the cap applies.
-      if (samples_view() && !isTRUE(transpose) && !all_metadata_view()) {
-        return(min(width, heatmap_max_auto_width))
+    fit_heatmap_width <- function(width) {
+      if (samples_view()) {
+        return(min(width, sample_plot_bounds()$width))
       }
       panel_width <- session$clientData[[paste0("output_", session$ns("corr_heatmap_plot"), "_width")]]
       if (length(panel_width) == 1L && is.finite(panel_width) && panel_width > 0) {
@@ -1724,7 +1719,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           if (!is.null(payload$column_group)) {
             strip_width <- strip_width + panel_label_width(base_size * 0.72)
           }
-          panel_gap_px <- min(panel_gap_px, heatmap_max_sample_height * 0.05)
+          panel_gap_px <- min(panel_gap_px, sample_plot_bounds()$height * 0.05)
         }
         horizontal_space <- horizontal_space + grid::convertWidth(strip_width, "inches", valueOnly = TRUE) * heatmap_display_dpi
         row_gap_px <- panel_gap_px
@@ -1739,25 +1734,29 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
            by_sample = by_sample, has_subgroups = !is.null(payload$column_group))
     })
 
+    size_overrides <- plot_size_overrides(
+      input, session,
+      reactive(list(ps_obj(), current_analysis_settings(), input$selected_taxa, taxa_on_x_axis(),
+                    input$cluster_sample_columns, input$show_row_dendrogram, input$show_col_dendrogram,
+                    if (isTRUE(input$apply_sig_filter)) input$q_cutoff)),
+      function() {
+        req(active(), heatmap_axis_metrics())
+        dims <- plot_dims_px()
+        list(width = dims$preferred_width_px, height = dims$height_px)
+      },
+      maximum = c(width = 2400, height = 2400)
+    )
     heatmap_layout <- function(angle = NULL) {
       transpose <- taxa_on_x_axis()
       top_tree_px <- if (transpose) 0L else heatmap_tree_space_px()
-      manual <- identical(input$plot_size_mode, "manual")
-      dimensions <- if (manual) {
-        clamp_dimension <- function(value, fallback, minimum) {
-          if (is.null(value) || !is.finite(value)) value <- fallback
-          as.integer(max(minimum, min(2400, value)))
-        }
-        list(
-          width_px = clamp_dimension(input$plot_width, 900L, 400L),
-          height_px = clamp_dimension(input$plot_height, 700L, 300L) + top_tree_px
-        )
-      } else {
-        list(width_px = 900L, height_px = 700L)
-      }
-      if (manual && !is.null(angle)) return(c(dimensions, list(x_label_angle = angle)))
+      overrides <- size_overrides()
       metrics <- heatmap_axis_metrics()
-      if (is.null(metrics)) return(c(dimensions, list(x_label_angle = if (is.null(angle)) 0 else angle)))
+      if (is.null(metrics)) {
+        width <- overrides$width %||% 900L
+        return(list(width_px = overrides$width %||% fit_heatmap_width(width),
+                    preferred_width_px = width, height_px = overrides$height %||% 700L,
+                    taxa_on_x_axis = transpose, x_label_angle = angle %||% 0))
+      }
       n_cols <- metrics$n_cols
       n_rows <- metrics$n_rows
       label_height <- metrics$label_height
@@ -1766,12 +1765,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       min_cell_width <- metrics$min_cell_width
       choose_angle <- is.null(angle)
       if (choose_angle) {
-        nominal_width <- if (manual) dimensions$width_px else max(500, n_cols * min_cell_width + fixed_width)
-        spacing_px <- if (n_cols > 1L) max(1, fit_heatmap_width(nominal_width, transpose) - fixed_width) / n_cols else Inf
+        nominal_width <- overrides$width %||% fit_heatmap_width(max(500, n_cols * min_cell_width + fixed_width))
+        spacing_px <- if (n_cols > 1L) max(1, nominal_width - fixed_width) / n_cols else Inf
         angle <- resolve_x_label_angle(spacing_px, column_label_width, label_height)
       }
-      if (manual) return(c(dimensions, list(x_label_angle = angle)))
-
       radians <- angle * pi / 180
       label_span_px <- column_label_width * cos(radians) + label_height * sin(radians)
       target_cell_width <- if (transpose) {
@@ -1781,7 +1778,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       } else {
         max(min_cell_width, min(120, label_span_px + 8))
       }
-      width_px <- as.integer(fit_heatmap_width(ceiling(max(500, n_cols * target_cell_width + fixed_width)), transpose))
+      preferred_width_px <- overrides$width %||% min(heatmap_max_auto_width,
+                                                   ceiling(max(500, n_cols * target_cell_width + fixed_width)))
+      width_px <- overrides$width %||% as.integer(fit_heatmap_width(preferred_width_px))
+      if (metrics$by_sample) preferred_width_px <- width_px
       # The drawing may be narrower than the label-based width (panel or 2400 px cap).
       # Choose the label angle from the cell spacing that is actually drawn.
       if (choose_angle && n_cols > 1L) {
@@ -1796,12 +1796,20 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       }
       height_px <- as.integer(ceiling(max(700, n_rows * auto_cell_size(n_rows) + vertical_space))) + top_tree_px
       sample_label_stride <- 1L
-      if (transpose && metrics$by_sample && height_px > heatmap_max_sample_height) {
-        height_px <- heatmap_max_sample_height
-        sample_label_stride <- ceiling(n_rows * label_height / (height_px - vertical_space))
+      if (metrics$by_sample) {
+        height_px <- min(height_px, sample_plot_bounds()$height)
+        if (transpose && is.null(overrides$height)) {
+          available <- max(label_height, height_px - vertical_space)
+          sample_label_stride <- ceiling(n_rows * label_height / available)
+        } else if (!transpose && is.null(overrides$width)) {
+          label_span_px <- column_label_width * cos(radians) + label_height * sin(radians)
+          available <- max(1, label_span_px, width_px - fixed_width)
+          sample_label_stride <- ceiling(n_cols * label_span_px / available)
+        }
       }
 
-      list(width_px = width_px, height_px = height_px, taxa_on_x_axis = transpose, x_label_angle = angle,
+      list(width_px = width_px, preferred_width_px = preferred_width_px, height_px = overrides$height %||% height_px,
+           taxa_on_x_axis = transpose, x_label_angle = angle,
            sample_label_stride = sample_label_stride)
     }
 
@@ -1814,10 +1822,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       heatmap_layout(heatmap_label_angle())
     })
 
-    display_plot_width <- reactive({
-      dims <- plot_dims_px()
-      fit_heatmap_width(dims$width_px, dims$taxa_on_x_axis)
-    })
+    display_plot_width <- reactive(plot_dims_px()$width_px)
 
     heatmap_cell_bounds <- reactiveVal(NULL)
     selected_metadata_cell <- reactiveVal(NULL)
@@ -1842,17 +1847,16 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       args$column_names_rot <- dims$x_label_angle
       args$column_names_centered <- dims$x_label_angle == 0
       args$row_names_max_width <- grid::unit(min(60, canvas_width * spec$row_label_fraction), "mm")
-      if (!identical(input$plot_size_mode, "manual")) {
-        capped_sample_height <- spec$taxa_on_x_axis && spec$by_sample && dims$height_px >= heatmap_max_sample_height
-        if (!capped_sample_height) {
-          n_rows <- length(spec$cells[[1L]])
-          args$height <- grid::unit(n_rows * auto_cell_size(n_rows) / heatmap_display_dpi, "inches")
-        }
-        stride <- dims$sample_label_stride
-        if (spec$taxa_on_x_axis && spec$by_sample && isTRUE(stride > 1L) && length(args$row_labels)) {
-          keep <- seq.int(1L, length(args$row_labels), by = stride)
-          args$row_labels[-keep] <- ""
-        }
+      if (!spec$by_sample && is.null(size_overrides()$height)) {
+        n_rows <- length(spec$cells[[1L]])
+        args$height <- grid::unit(n_rows * auto_cell_size(n_rows) / heatmap_display_dpi, "inches")
+      }
+      if (spec$by_sample && isTRUE(dims$sample_label_stride > 1L)) {
+        label_axis <- if (spec$taxa_on_x_axis) "row_labels" else "column_labels"
+        labels <- args[[label_axis]]
+        keep <- seq.int(1L, length(labels), by = dims$sample_label_stride)
+        labels[-keep] <- ""
+        args[[label_axis]] <- labels
       }
       heatmap <- do.call(ComplexHeatmap::Heatmap, args)
       title_lines <- strsplit(spec$legend$title, "\n", fixed = TRUE)[[1L]]
@@ -2261,9 +2265,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           } else {
             "Color scale: symmetric around zero (automatic)"
           },
-          paste0("Plot size mode: ", if (identical(input$plot_size_mode, "manual")) "Manual" else "Auto"),
-          if (identical(input$plot_size_mode, "manual")) paste0("Plot width (px): ", plot_dims_px()$width_px) else NULL,
-          if (identical(input$plot_size_mode, "manual")) paste0("Plot height (px): ", plot_dims_px()$height_px) else NULL,
+          paste0("Plot width (px): ", plot_dims_px()$preferred_width_px),
+          paste0("Plot height (px): ", plot_dims_px()$height_px),
           if (!by_sample) paste0("Significance marks: ", if (isTRUE(input$show_significance_marks)) "Shown" else "Hidden") else NULL,
           paste0("Cell values: ", if (isTRUE(input$show_cell_values)) "Shown" else "Hidden"),
           if (!by_sample) paste0("Significance filter: ", if (isTRUE(input$apply_sig_filter)) "On" else "Off") else NULL,
@@ -2381,8 +2384,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         }
         paste(
           paste("Each", if (taxa_on_x_axis()) "row" else "column", "is one sample."),
-          if (taxa_on_x_axis() && isTRUE(plot_dims_px()$sample_label_stride > 1L)) {
-            "Sample IDs are shown at intervals to fit the figure height."
+          if (isTRUE(plot_dims_px()$sample_label_stride > 1L)) {
+            "Sample IDs are shown at intervals to fit the available space."
           } else {
             "Samples are labeled by SampleID."
           },

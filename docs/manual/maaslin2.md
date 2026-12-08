@@ -57,6 +57,10 @@ The module supports group contrasts and continuous primary predictors, with opti
 - `Random effects`: metadata grouping variables passed to MaAsLin2 as random effects.
 - The model formula preview shows the applied fixed effects, selected interactions, and random effects.
 
+### 2.10 Display Options
+
+Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
+
 ## 3. Result Tabs
 
 ### 3.1 Summary Plot

@@ -76,6 +76,8 @@ It is used to interpret how variables align with major ordination axes.
 - Increase dimensions for dense labels and multi-group overlays.
 - **Connect Samples Within Subjects** draws a line for subjects with exactly two plotted samples. Choose the metadata column under **Subject ID Variable**.
 
+Click **Run Ordination** at the bottom of **Display Options** to calculate the results. After changing analysis settings such as the method, distance, or explanatory variables, click **Run Ordination** again to update the result tabs.
+
 ## 3. How to Interpret Biplot Elements
 
 ### 3.1 Sample points

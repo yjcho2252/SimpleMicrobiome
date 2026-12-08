@@ -57,6 +57,10 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 - `Enable ordered trend test`: runs ANCOM-BC2 trend testing only when enabled and at least three levels are selected.
 - The formula preview shows the fixed and random model terms that will be used.
 
+### 2.11 Display Options
+
+Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
+
 ## 3. Result Tabs
 
 ### 3.1 Summary Plot

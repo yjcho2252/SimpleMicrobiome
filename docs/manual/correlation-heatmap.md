@@ -53,10 +53,10 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 For signed color scales that use a data-dependent range, the range is symmetric around zero and typically uses the 98th percentile of the absolute values of the displayed cells.
 
 ### 2.8 Display Options
-- `Plot Size` defaults to `Auto`. Choose `Manual` to set the width and height, and use `Base Font Size` to adjust text.
+- **Plot Width (px)** and **Plot Height (px)** show the calculated dimensions. Edit either value directly under **Display Options**. Changes to the analysis settings, taxa selection, or axis orientation restore the calculated dimensions. Use **Base Font Size** to adjust text.
 - The heatmap chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current heatmap. Resizing keeps the current angle.
 - `Swap X and Y Axes` puts taxa in columns and row names on the right. Group labels and sample dendrograms move to the side. The plot and PNG follow the selected orientation. The matrix TSV lists taxa as rows.
-- In dense sample views with swapped axes, `Auto` may space out sample IDs while displaying every sample row.
+- In dense sample views with swapped axes, the app may show labels for only some sample IDs while displaying every sample row.
 
 ## 3. Result Interpretation
 

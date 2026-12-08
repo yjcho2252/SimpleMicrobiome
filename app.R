@@ -79,7 +79,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.4", class = "navbar-app-version")
+      tags$span("v1.3.5", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -95,11 +95,23 @@ ui <- page_navbar(
     tags$link(rel = "icon", type = "image/png", sizes = "64x64", href = "260617_SimpleMicrobiome_icon_64.png"),
     tags$link(rel = "shortcut icon", type = "image/png", href = "260617_SimpleMicrobiome_icon_64.png"),
     tags$script(src = "plot-scroll-layout.js", defer = NA),
+    tags$script(src = "plot-size-controls.js", defer = NA),
     tags$script(src = "analysis-queue-display.js", defer = NA),
     tags$script(src = "plot-legend-readiness.js", defer = NA),
     tags$script(src = "profile-group-selectors.js", defer = NA),
     tags$style(HTML("
       body { font-size: 14px; }
+      .display-options-columns { container-type: inline-size; }
+      .display-options-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 8px; }
+      .display-options-grid > .shiny-input-container:has(> label) { align-self: end; }
+      @container (min-width: 160px) {
+        .display-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      .plot-size-controls { position: relative; margin-bottom: 0.75rem; }
+      .plot-size-controls[open] { margin-bottom: 0; }
+      .plot-size-controls > summary { cursor: pointer; }
+      .plot-size-controls[open] > summary { margin-bottom: 0.5rem; }
+      .plot-size-controls[open] > summary .plot-size-status { display: none; }
       :root { --app-legend-width: 600px; }
       .app-plot-legend:not([data-legend-ready]) { display: none; }
       .app-plot-legend > div,
@@ -406,12 +418,23 @@ ui <- page_navbar(
       }
       .sidebar details {
         margin-top: 2px !important;
+      }
+      .sidebar details:not(.plot-size-controls[open]) {
         margin-bottom: 2px !important;
       }
       .sidebar .help-block {
         margin-top: 1px;
         margin-bottom: 2px;
       }
+      .display-options-end { display: flow-root; }
+      .display-options-end > .btn { display: block; width: fit-content; }
+      .display-options-end > .shiny-input-container,
+      .display-options-end > [data-display-if] > .shiny-input-container,
+      .display-options-end .display-options-columns:last-child > .display-options-grid > .shiny-input-container,
+      .display-options-end .selectize-control { margin-bottom: 0; }
+      .display-options-end > details { margin-bottom: 0 !important; }
+      hr.display-options-divider { margin-top: 6px; }
+      hr.display-options-divider.with-input-spacing { margin-top: 11px; }
     "))
   ), lapply(c("waiting", "loading", "error"), function(state) {
     tags$template(id = paste0("plot-status-template-", state), plot_status_ui("", state))
@@ -510,8 +533,11 @@ server <- function(input, output, session) {
   ps_obj_filtered_raw <- preprocessing_data$ps_filtered_raw
   
   plot_order <- preprocessing_data$plot_order
-  mod_barplot_server("mod_barplot", preprocessing_data$ps_selected_raw, meta_vars, plot_order)
-  mod_taxa_summary_server("mod_taxa_summary", preprocessing_data$ps_selected_raw, plot_order)
+  mod_barplot_server("mod_barplot", preprocessing_data$ps_selected_raw, meta_vars, plot_order,
+                     active = reactive(identical(active_tab(), "Taxa Bar Plot")),
+                     ps_full_matrix = ps_obj_filtered_raw)
+  mod_taxa_summary_server("mod_taxa_summary", preprocessing_data$ps_selected_raw, plot_order,
+                          active = reactive(identical(active_tab(), "Taxa Bubble Plot")))
   taxa_comparison_input <- mod_taxa_comparison_server(
     "mod_taxa_comparison", ps_obj_filtered_raw, meta_vars, active_tab, plot_order
   )

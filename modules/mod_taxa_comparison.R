@@ -92,6 +92,8 @@ mod_taxa_comparison_ui <- function(id) {
       .well .checkbox label { font-size: 12px; }
       .well .form-control { font-size: 12px; }
       .well .btn { font-size: 11px; }
+      .taxa-comparison-display-inputs .shiny-input-container { margin-bottom: 5px; }
+      .taxa-comparison-display-inputs .selectize-control { margin-bottom: 0; }
       /* Loading and wait messages follow the computed plot size (see register_plot_area_size()). */
       .taxa-comparison-stage {
         --taxa-plot-loading-width: var(--plot-area-width, 900px);
@@ -235,25 +237,31 @@ mod_taxa_comparison_ui <- function(id) {
         checkboxInput(ns("manual_facet_layout"), "Manual Facet Rows/Cols", value = FALSE),
         conditionalPanel(
           condition = sprintf("input['%s'] == true", ns("manual_facet_layout")),
-          numericInput(ns("facet_ncol"), "Facet Columns (ncol)", value = 0, min = 0, step = 1),
-          numericInput(ns("facet_nrow"), "Facet Rows (nrow)", value = 0, min = 0, step = 1),
+          display_options_grid(
+            numericInput(ns("facet_ncol"), "Facet Columns (ncol)", value = 0, min = 0, step = 1),
+            numericInput(ns("facet_nrow"), "Facet Rows (nrow)", value = 0, min = 0, step = 1)
+          ),
           tags$small("Use 0 to keep automatic value for each field.")
         ),
-        selectInput(ns("plot_size_mode"), "Plot Size",
-                    choices = c("Auto" = "auto", "Manual" = "manual"), selected = "auto"),
-        conditionalPanel(
-          "input.plot_size_mode === 'manual'", ns = ns,
+        automatic_plot_size_inputs(
+          ns,
           numericInput(ns("plot_width"), "Plot Width (px)", value = 400, min = 300, step = 50),
           numericInput(ns("plot_height"), "Plot Height (px)", value = 500, min = 300, step = 50)
         ),
-        numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-        numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
-        selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                    choices = plot_x_label_angle_choices, selected = "0"),
-        selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
+        tags$div(
+          class = "taxa-comparison-display-inputs",
+          display_options_grid(
+            numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
+            numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
+            selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+                        choices = plot_x_label_angle_choices, selected = "0"),
+            selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2")
+          )
+        ),
         checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
-        checkboxInput(ns("exclude_plot_outliers"), "Exclude Outliers from Plot", value = FALSE),
-        hr(),
+        display_options_end(
+          checkboxInput(ns("exclude_plot_outliers"), "Exclude Outliers from Plot", value = FALSE)
+        ),
         h5(icon("download"), "Download Plot"),
         div(
           style = "display: flex; gap: 4px; flex-wrap: nowrap;",
@@ -268,21 +276,7 @@ mod_taxa_comparison_ui <- function(id) {
             style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
           )
         ),
-        hr(),
-        h5(icon("table"), "Download Full Matrix"),
-        div(
-          style = "display: flex; gap: 4px; flex-wrap: nowrap;",
-          downloadButton(
-            ns("download_raw_matrix"),
-            "Raw Counts (TSV)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
-          ),
-          downloadButton(
-            ns("download_rel_matrix"),
-            "Relative Abundance (TSV)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
-          )
-        )
+        taxa_full_matrix_ui(ns)
       ),
       mainPanel(
         width = 9,
@@ -369,55 +363,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         n_facet_cols = max(1L, as.integer(max(layout_df$COL, na.rm = TRUE))),
         n_facet_rows = max(1L, as.integer(max(layout_df$ROW, na.rm = TRUE)))
       )
-    }
-
-    apply_disambiguated_taxrank <- function(ps, tax_level) {
-      if (is.null(ps) || tax_level == "ASV") {
-        return(ps)
-      }
-      tt_obj <- phyloseq::tax_table(ps, errorIfNULL = FALSE)
-      if (is.null(tt_obj)) {
-        return(ps)
-      }
-      tt <- as.data.frame(tt_obj, stringsAsFactors = FALSE)
-      tax_cols <- colnames(tt)
-      if (!tax_level %in% tax_cols) {
-        return(ps)
-      }
-
-      # If target rank is "uncultured" / "Unassigned", prepend parent-rank label
-      # so these entries are not merged across different higher taxa.
-      target_raw <- as.character(tt[[tax_level]])
-      target_norm <- tolower(trimws(target_raw))
-      # Handle variants such as "g__uncultured", "uncultured bacterium", "k__Unassigned", etc.
-      target_norm <- gsub("^[a-z]__", "", target_norm)
-      idx_placeholder <- !is.na(target_norm) & grepl("(uncultured|unassigned)", target_norm)
-      if (!any(idx_placeholder)) {
-        return(ps)
-      }
-
-      tax_ranks <- phyloseq::rank_names(ps)
-      rank_pos <- match(tax_level, tax_ranks)
-      parent_candidates <- character(0)
-      if (!is.na(rank_pos) && rank_pos > 1) {
-        parent_candidates <- rev(tax_ranks[seq_len(rank_pos - 1)])
-        parent_candidates <- parent_candidates[parent_candidates %in% tax_cols]
-      }
-      parent_val <- rep("UnclassifiedParent", nrow(tt))
-      if (length(parent_candidates) > 0) {
-        for (parent_rank in parent_candidates) {
-          candidate_val <- as.character(tt[[parent_rank]])
-          candidate_norm <- tolower(trimws(candidate_val))
-          candidate_norm <- gsub("^[a-z]__", "", candidate_norm)
-          candidate_is_placeholder <- is.na(candidate_norm) | !nzchar(candidate_norm) | grepl("(uncultured|unassigned)", candidate_norm)
-          use_idx <- idx_placeholder & parent_val == "UnclassifiedParent" & !candidate_is_placeholder
-          parent_val[use_idx] <- candidate_val[use_idx]
-        }
-      }
-
-      tt[[tax_level]][idx_placeholder] <- parent_val[idx_placeholder]
-      phyloseq::tax_table(ps) <- phyloseq::tax_table(as.matrix(tt))
-      ps
     }
 
     is_active_tab <- reactive({
@@ -592,6 +537,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
              subject_id_var = input$subject_id_var,
              enable_longitudinal = input$enable_longitudinal,
              stat_method = input$stat_method,
+             abundance_mode = input$abundance_mode,
              p_adjust_method = input$p_adjust_method,
              min_prevalence = min_prevalence()
            ))
@@ -605,6 +551,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       trend_group_type <- request$settings$trend_group_type
       trend_method <- request$settings$trend_line_method
       show_regression_line <- isTRUE(request$settings$show_trend_line)
+      is_clr <- identical(request$settings$abundance_mode, "clr")
       subject_col <- resolve_meta_colname(request$settings$subject_id_var, names(df))
       has_subject <- isTRUE(request$settings$enable_longitudinal) &&
         !is.null(subject_col) &&
@@ -637,7 +584,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
               }
             } else if (n_groups == 2) {
               if (!has_subject) {
-                if (identical(request$settings$stat_method, "t.test")) {
+                if (is_clr && !any(Detected & is.finite(AbundancePlot))) {
+                  NA_real_
+                } else if (identical(request$settings$stat_method, "t.test")) {
                   stats::t.test(AbundancePlot ~ Group)$p.value
                 } else {
                   stats::wilcox.test(AbundancePlot ~ Group)$p.value
@@ -669,8 +618,10 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
                 if (nrow(paired_df) <= 1) {
                   return(NA_real_)
                 }
-
-                if (identical(request$settings$stat_method, "t.test")) {
+                if (is_clr && !any(sub_df$Detected & is.finite(sub_df$AbundancePlot) &
+                                   sub_df[[subject_col]] %in% paired_df$Subject)) {
+                  NA_real_
+                } else if (identical(request$settings$stat_method, "t.test")) {
                   stats::t.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
                 } else {
                   stats::wilcox.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
@@ -728,65 +679,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     tax_level_ps_raw <- queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
       req(opened())
       list(ps = req(ps_obj()), settings = list(tax_level = req(tax_level())))
-    }, function(request) {
-      ps <- request$ps
-      tax_level <- request$settings$tax_level
-      
-      if (tax_level != "ASV") {
-        validate(
-          need(!is.null(phyloseq::tax_table(ps)), "Taxonomy table is missing.")
-        )
-        tax_ranks <- phyloseq::rank_names(ps)
-        validate(
-          need(tax_level %in% tax_ranks, paste0("Taxonomic level '", tax_level, "' is not available in this dataset."))
-        )
-        ps <- apply_disambiguated_taxrank(ps, tax_level)
-        ps <- phyloseq::tax_glom(ps, taxrank = tax_level, NArm = FALSE)
-      }
-      ps
-    },
-    helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
-    
-    tax_matrices <- queued_analysis("Taxa Comparison / Abundance tables", function() {
-      req(opened())
-      list(ps = req(tax_level_ps_raw()), settings = list(tax_level = input$tax_level))
-    }, function(request) {
-      ps <- request$ps
-      tax_level <- request$settings$tax_level
-      
-      otu_mat <- as(phyloseq::otu_table(ps), "matrix")
-      if (!phyloseq::taxa_are_rows(ps)) {
-        otu_mat <- t(otu_mat)
-      }
-      
-      if (tax_level == "ASV") {
-        taxa_labels <- rownames(otu_mat)
-      } else {
-        tax_tab <- as.data.frame(phyloseq::tax_table(ps), stringsAsFactors = FALSE)
-        taxa_labels <- as.character(tax_tab[[tax_level]])
-        missing_idx <- is.na(taxa_labels) | taxa_labels == ""
-        taxa_labels[missing_idx] <- rownames(otu_mat)[missing_idx]
-      }
-      taxa_labels <- make.unique(as.character(taxa_labels))
-      rownames(otu_mat) <- taxa_labels
-      
-      raw_df <- as.data.frame(t(otu_mat), stringsAsFactors = FALSE, check.names = FALSE)
-      raw_df <- tibble::rownames_to_column(raw_df, var = "SampleID")
-      
-      rel_mat <- apply(otu_mat, 2, function(x) {
-        s <- sum(x, na.rm = TRUE)
-        if (s == 0) rep(0, length(x)) else (x / s) * 100
-      })
-      rel_mat <- as.matrix(rel_mat)
-      rownames(rel_mat) <- rownames(otu_mat)
-      colnames(rel_mat) <- colnames(otu_mat)
-      
-      rel_df <- as.data.frame(t(rel_mat), stringsAsFactors = FALSE, check.names = FALSE)
-      rel_df <- tibble::rownames_to_column(rel_df, var = "SampleID")
-      
-      list(raw = raw_df, rel = rel_df)
-    })
-    
+    }, aggregate_full_matrix_rank,
+    helpers = list(disambiguate_full_matrix_rank = disambiguate_full_matrix_rank))
+
     last_taxa_choices <- reactiveVal(NULL)
     taxa_choice_summary <- reactive({
       req(!is_preview)
@@ -902,13 +797,25 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       c(measured_layout, list(n_x_positions = n_x_positions))
     })
 
+    size_overrides <- if (is_preview) {
+      function() list()
+    } else {
+      plot_size_overrides(
+        input, session,
+        reactive(list(ps_obj(), tax_level(), primary_group(), secondary_group(), input$taxa_selected,
+                      input$abundance_mode, current_plot_type(), input$manual_facet_layout,
+                      input$facet_ncol, input$facet_nrow)),
+        function() {
+          req(is_active_tab(), taxa_plot_layout())
+          plot_dimensions()
+        }
+      )
+    }
     plot_dimensions <- reactive({
-      if (identical(input$plot_size_mode, "manual")) {
-        return(list(width = req(input$plot_width), height = req(input$plot_height)))
-      }
       layout <- taxa_plot_layout()
       if (is.null(layout)) return(list(width = 400, height = 500))
-      compute_taxa_comparison_auto_dims(layout$n_x_positions, layout$n_facet_rows)
+      dims <- compute_taxa_comparison_auto_dims(layout$n_x_positions, layout$n_facet_rows)
+      utils::modifyList(dims, size_overrides())
     })
 
     taxa_panel_tests <- function(label, compute, can_run_inline) {
@@ -986,6 +893,10 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     pairwise_taxa_tests <- taxa_panel_tests("Taxa Comparison / Pairwise tests", function(request) {
       compute_pairwise_p <- function(sub_data, comp_levels) {
         if (!request$paired) {
+          if (request$is_clr && !any(sub_data$Detected & is.finite(sub_data$AbundancePlot) &
+                                     sub_data$Group %in% comp_levels)) {
+            return(NA_real_)
+          }
           d1 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[1]]
           d2 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[2]]
           if (length(d1) <= 1 || length(d2) <= 1) {
@@ -1027,6 +938,11 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         paired_df <- dplyr::inner_join(g1, g2, by = "LongitudinalSubject")
         paired_df <- paired_df[is.finite(paired_df$v1) & is.finite(paired_df$v2), , drop = FALSE]
         if (nrow(paired_df) <= 1) {
+          return(NA_real_)
+        }
+        if (request$is_clr && !any(sub_data$Detected & is.finite(sub_data$AbundancePlot) &
+                                   sub_data$Group %in% comp_levels &
+                                   sub_data$LongitudinalSubject %in% paired_df$LongitudinalSubject)) {
           return(NA_real_)
         }
 
@@ -1490,7 +1406,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         pairwise_df <- dplyr::filter(test_df, Taxa %in% testable_taxa())
         facet_split <- interaction(pairwise_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
         facet_data <- split(pairwise_df, facet_split)
-        test_columns <- c("Group", "AbundancePlot", if (paired_mode) "LongitudinalSubject")
+        is_clr <- identical(abundance_mode, "clr")
+        test_columns <- c("Group", "AbundancePlot", if (is_clr) "Detected",
+                          if (paired_mode) "LongitudinalSubject")
         panel_comparisons <- lapply(facet_data, function(sub_data) {
           groups <- unique(as.character(sub_data$Group))
           which(vapply(all_comps, function(pair) all(pair %in% groups), logical(1)))
@@ -1504,7 +1422,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         })
         p_values <- vector("list", length(facet_data))
         p_values[testable] <- pairwise_taxa_tests(
-          test_inputs, settings = list(method = pairwise_method, paired = paired_mode)
+          test_inputs, settings = list(method = pairwise_method, paired = paired_mode, is_clr = is_clr)
         )
         annotation_rows <- vector("list", length(facet_data))
         row_idx <- 0L
@@ -1576,18 +1494,18 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             # Bracket geometry takes data coordinates and is transformed with the plot.
             annotation_df$y.position[in_panel] <- if (is.null(y_transform)) positions else y_transform$inverse(positions)
           }
-          p <- p + ggpubr::stat_pvalue_manual(
-            annotation_df,
-            label = if (sig_as_marks) "p.signif" else "p.format",
-            xmin = "group1",
-            xmax = "group2",
-            y.position = "y.position",
+          p <- p + ggpubr::geom_bracket(
+            data = annotation_df,
+            label = if (sig_as_marks) annotation_df$p.signif else annotation_df$p.format,
+            type = if (sig_as_marks) "text" else "expression",
+            xmin = annotation_df$group1,
+            xmax = annotation_df$group2,
+            y.position = annotation_df$y.position,
             tip.length = 0.01,
-            size = max(2, base_size / 3.2) * (if (sig_as_marks) 1.25 else 1),
+            label.size = max(2, base_size / 3.2) * (if (sig_as_marks) 1.25 else 1),
             fontface = if (sig_as_marks) "bold" else "plain",
-            bracket.size = 0.3,
+            size = 0.3,
             vjust = pairwise_vjust,
-            hide.ns = FALSE,
             inherit.aes = FALSE
           )
         }
@@ -1624,10 +1542,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
            inset = 80 + 8 * (layout$n_facet_cols - 1L))
     })
 
-    taxa_plot_width <- reactive({
-      if (identical(input$plot_size_mode, "manual")) return(req(input$plot_width))
-      plot_dimensions()$width
-    })
+    taxa_plot_width <- reactive(plot_dimensions()$width)
 
     taxa_label_angle <- if (is_preview) {
       reactive({
@@ -1672,7 +1587,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     if (!is_preview) {
       # Until the auto layout is known, keep the last size instead of the 400x500 placeholder.
       register_plot_area_size("taxa_comparison_stage", function() {
-        if (!identical(input$plot_size_mode, "manual") && is.null(taxa_plot_layout())) return(NULL)
+        if (is.null(taxa_plot_layout())) return(NULL)
         plot_dimensions()
       }, active = is_active_tab)
     }
@@ -1839,25 +1754,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
     )
     
-    output$download_raw_matrix <- downloadHandler(
-      filename = function() {
-        paste0("taxa_raw_matrix_", input$tax_level, "_", Sys.Date(), ".tsv")
-      },
-      content = function(file) {
-        req(tax_matrices())
-        readr::write_tsv(tax_matrices()$raw, file)
-      }
-    )
-    
-    output$download_rel_matrix <- downloadHandler(
-      filename = function() {
-        paste0("taxa_relative_abundance_matrix_", input$tax_level, "_", Sys.Date(), ".tsv")
-      },
-      content = function(file) {
-        req(tax_matrices())
-        readr::write_tsv(tax_matrices()$rel, file)
-      }
-    )
+    register_taxa_full_matrix_downloads(output, ps_obj, tax_level)
 
     output$taxa_legend_box <- renderUI({
       req_plot_legend_tab(session, "Taxa Comparison")

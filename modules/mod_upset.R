@@ -33,19 +33,21 @@ mod_upset_ui <- function(id) {
       ),
       hr(),
       h4(icon("sliders"), "Display Options"),
-      selectInput(ns("plot_size_mode"), "Plot Size", choices = c("Auto" = "auto", "Manual" = "manual")),
-      conditionalPanel(
-        "input.plot_size_mode === 'manual'", ns = ns,
+      automatic_plot_size_inputs(
+        ns,
         numericInput(ns("plot_width"), "Plot Width (px)", 900, min = 400, max = 3000, step = 50),
         numericInput(ns("plot_height"), "Plot Height (px)", 550, min = 300, max = 2400, step = 50)
       ),
-      numericInput(ns("base_size"), "Base Font Size", 11, min = 6, max = 30),
-      selectInput(ns("pattern_size"), "Groups per Pattern", choices = c("All" = "all")),
+      display_options_grid(
+        numericInput(ns("base_size"), "Base Font Size", 11, min = 6, max = 30),
+        selectInput(ns("pattern_size"), "Groups per Pattern", choices = c("All" = "all"))
+      ),
       selectizeInput(ns("pattern_members"), "Groups in Pattern", choices = NULL,
                      multiple = TRUE, options = list(placeholder = "Any group")),
-      selectInput(ns("pattern_limit"), "Patterns to Show",
-                  choices = c("Top 15" = "15", "Top 25" = "25", "All" = "all"), selected = "25"),
-      hr(),
+      display_options_end(
+        selectInput(ns("pattern_limit"), "Patterns to Show",
+                    choices = c("Top 15" = "15", "Top 25" = "25", "All" = "all"), selected = "25")
+      ),
       h5(icon("download"), "Download"),
       conditionalPanel("input.analysis_mode === 'core'", ns = ns,
         download_row("download_plot", "download_core_taxa", "Core")
@@ -372,14 +374,25 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       code <- clicked_pattern(core_hit_map, input$core_click$coords_img, plotted_core_patterns()$Code)
       selected_core(if (identical(code, selected_core())) NULL else code)
     })
-    indval_width <- reactive({
-      if (identical(input$plot_size_mode, "manual")) return(req(input$plot_width))
-      max(650L, 320L + 22L * nrow(indicator_groups()))
-    })
-    indval_height <- reactive({
-      if (identical(input$plot_size_mode, "manual")) return(req(input$plot_height))
-      max(430L, 270L + 24L * length(indicator_group_order()))
-    })
+    size_overrides <- plot_size_overrides(
+      input, session,
+      reactive({
+        mode <- req(input$analysis_mode)
+        list(ps_obj(), settings(mode), input$pattern_size, input$pattern_members,
+             input$pattern_limit, if (identical(mode, "indval")) input$q_cutoff)
+      }),
+      function() {
+        req(active())
+        if (identical(input$analysis_mode, "indval")) {
+          c(width = indval_width(), height = indval_height())
+        } else {
+          dimensions()
+        }
+      },
+      maximum = c(width = 3000, height = 2400)
+    )
+    indval_width <- reactive(size_overrides()$width %||% max(650L, 320L + 22L * nrow(indicator_groups())))
+    indval_height <- reactive(size_overrides()$height %||% max(430L, 270L + 24L * length(indicator_group_order())))
     output$indval_plot_container <- renderUI({
       req(identical(input$analysis_mode, "indval"))
       plotOutput(session$ns("indval_plot"), width = indval_width(), height = "auto",
@@ -492,11 +505,9 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
     )
 
     dimensions <- reactive({
-      if (identical(input$plot_size_mode, "manual")) {
-        return(c(width = req(input$plot_width), height = req(input$plot_height)))
-      }
-      c(width = max(650, 320 + 22 * nrow(plotted_core_patterns())),
-        height = max(430, 270 + 24 * length(ComplexHeatmap::set_size(combinations()))))
+      overrides <- size_overrides()
+      c(width = overrides$width %||% max(650, 320 + 22 * nrow(plotted_core_patterns())),
+        height = overrides$height %||% max(430, 270 + 24 * length(ComplexHeatmap::set_size(combinations()))))
     })
 
     pattern_hit_map <- function(name, labels) {

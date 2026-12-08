@@ -94,8 +94,10 @@ mod_spieceasi_ui <- function(id) {
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
-        numericInput(ns("plot_width"), "Plot Width (px)", value = 800, min = 400, max = 2400, step = 50),
-        numericInput(ns("plot_height"), "Plot Height (px)", value = 550, min = 300, max = 2400, step = 50),
+        plot_size_controls(
+          numericInput(ns("plot_width"), "Plot Width (px)", value = 800, min = 400, max = 2400, step = 50),
+          numericInput(ns("plot_height"), "Plot Height (px)", value = 550, min = 300, max = 2400, step = 50)
+        ),
         tags$div(
           style = "display: flex; align-items: center; gap: 8px; flex-wrap: wrap;",
           tags$button(
