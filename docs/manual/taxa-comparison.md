@@ -1,16 +1,28 @@
 # Taxa Comparison Manual
 
+## Overview
+
 Use Taxa Comparison to compare selected taxa across groups or explore trends along a continuous metadata variable.
 
-## Left Panel Parameters
+## Quick Start
+
+1. Choose the primary grouping variable and taxonomic level.
+2. Select taxa and choose an appropriate transformation and statistical method.
+3. Review the plot, detection summary, and statistical annotations.
+
+The results update automatically when the analysis settings change.
+
+## Inputs and Settings
 
 ### Primary grouping variable
+
 - **What it controls**: Main comparison axis for statistical tests.
 - **Interpretation impact**:
   - Defines all p-value contexts.
   - Wrong grouping variable = invalid biological interpretation.
 
 ### Secondary grouping variable
+
 - **What it controls**: Additional subgroup context.
 - **Interpretation impact**:
   - Helps stratified interpretation.
@@ -38,6 +50,7 @@ Use a separate metadata column such as `SubjectID`. Give every sample a unique `
 For this example, set **Primary grouping variable** to `Timepoint`, leave **Secondary grouping variable** unset, enable **Within-Subject Pairing**, and select `SubjectID` under **Subject Identifier**.
 
 ### Show Regression Line / Group variable type / Regression method
+
 - **Show Regression Line**:
   - When enabled, the plot automatically switches to `Scatter plot`.
   - Pairwise p-value bars are turned off while trend-line mode is active.
@@ -54,28 +67,19 @@ For this example, set **Primary grouping variable** to `Timepoint`, leave **Seco
   - When pairing is enabled, the repeated-measures logic follows the same x-axis grouping used by the plot, and the overall test switches to `Friedman test` when there are 3 or more x-axis groups.
 
 ### Taxonomic Level
+
 - Same interpretation principles as Bar plot.
 - Lower ranks increase sparsity and multiple-testing burden.
 
 ### Taxa to Compare
+
 - **What it controls**: Explicit taxon subset for testing/plotting.
 - **Interpretation impact**:
   - Broad selection increases discovery chance but also testing burden.
   - Focused selection improves interpretability.
 
-### Show only q-value < 0.05
-- **Options**: Enabled/Disabled.
-- **Interpretation impact**:
-  - Enabled: concise significant-only report, but hides near-threshold trends.
-  - Disabled: full transparency, easier to assess effect landscape.
-- **Calculation mode**:
-  - The list includes taxa with a taxon-level p-value below 0.05 after the selected correction across taxa. With `None`, the list uses unadjusted p-values.
-  - When `Within-Subject Pairing` is enabled and group count is 3 or more, overall group comparison uses `Friedman test` (repeated measures) instead of Kruskal-Wallis.
-- **Important distinction**:
-  - This option filters which taxa are included in the taxa-selection workflow.
-  - It is separate from the p-value bar option below.
-
 ### Transformation
+
 - **Options**:
   - `Centered log-ratio (CLR)`
   - `Relative abundance (TSS)`
@@ -88,6 +92,40 @@ For this example, set **Primary grouping variable** to `Timepoint`, leave **Seco
   - Primary inference: `CLR`
   - Communication figure: `Relative abundance (TSS)` with the `Y-axis Scale` that best shows the distribution.
 
+### Minimum Prevalence for Testing
+
+**Minimum Prevalence for Testing (%)** defaults to 10. It uses the percentage of samples in the comparison with a positive raw count at the selected taxonomic level. Set it to 0 to disable the filter. Taxa below the threshold can still appear in the plot. Overall, pairwise, and trend tests skip them before multiple testing correction. The Detection Summary below the plot reports overall counts before plot outlier exclusion and shows whether each taxon meets the prevalence threshold.
+
+### Statistical Method
+
+- **Options**: `Wilcoxon`, `T-test`.
+- **Selection logic**:
+  - `Wilcoxon`: robust for non-normal/heavy-tailed data.
+  - `T-test`: suitable when approximate normality assumptions are acceptable.
+
+### Pairwise Multiple Testing Correction
+
+- **Options**: `None`, `Holm`, `BH (FDR)`, `Bonferroni`.
+- **Interpretation impact**:
+  - `None`: highest sensitivity, highest false-positive risk.
+  - `BH`: balanced default for microbiome screening.
+  - `Bonferroni`: strict, low false positives, high false negatives.
+
+## Display Options
+
+### Show only q-value < 0.05
+
+- **Options**: Enabled/Disabled.
+- **Interpretation impact**:
+  - Enabled: concise significant-only report, but hides near-threshold trends.
+  - Disabled: full transparency, easier to assess effect landscape.
+- **Calculation mode**:
+  - The list includes taxa with a taxon-level p-value below 0.05 after the selected correction across taxa. With `None`, the list uses unadjusted p-values.
+  - When `Within-Subject Pairing` is enabled and group count is 3 or more, overall group comparison uses `Friedman test` (repeated measures) instead of Kruskal-Wallis.
+- **Important distinction**:
+  - This option filters which taxa are included in the taxa-selection workflow.
+  - It is separate from the p-value bar option below.
+
 ### Y-axis Scale
 
 Available with `Relative abundance (TSS)`. Tick labels show the units of the selected scale.
@@ -96,11 +134,10 @@ Available with `Relative abundance (TSS)`. Tick labels show the units of the sel
 - `Square Root (Hellinger)` shows the square root of the relative abundance proportion.
 - `Log TSS (Log10(% + 1))` shows `log10(relative abundance % + 1)`.
 
-**Minimum Prevalence for Testing (%)** defaults to 10. It uses the percentage of samples in the comparison with a positive raw count at the selected taxonomic level. Set it to 0 to disable the filter. Taxa below the threshold can still appear in the plot. Overall, pairwise, and trend tests skip them before multiple testing correction. The Detection Summary below the plot reports overall counts before plot outlier exclusion and shows whether each taxon meets the prevalence threshold.
-
 The plot applies the selected scale after calculating group summaries and regression fits. Statistical tests use values from the selected **Transformation**. The full-matrix downloads use counts or relative abundance percentages.
 
 ### Plot Type
+
 - **Options**: `Violin plot` (default), `Box plot`, `Jitter plot`, `Bar plot`, and `Scatter plot`.
 - Dot Size defaults to 4 and Base Font Size defaults to 14. The plot chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current plot. Resizing keeps the current angle.
 - **Interpretation impact**:
@@ -112,12 +149,14 @@ The plot applies the selected scale after calculating group summaries and regres
   - Use bar plot for summary presentation.
 
 ### Color Palette / Use ggpattern
+
 - **Color Palette**: group visual distinction.
 - **Use ggpattern (bar plot)**:
   - Adds pattern cues for accessibility/print contexts.
   - Slightly heavier rendering.
 
 ### Show p-value bars / significance display
+
 - **Show p-value bars**: toggles bracket annotations.
 - **Show only p-value < 0.05**: hides non-significant brackets after applying the selected pairwise multiple-testing correction.
 - **Show as significant marks**: converts numeric labels to symbolic marks.
@@ -126,36 +165,29 @@ The plot applies the selected scale after calculating group summaries and regres
   - Significance marks are better for compact slides.
   - If `Pairwise Multiple Testing Correction` is `None`, the displayed/filtering value is the raw pairwise p-value. Otherwise it is the adjusted pairwise p-value.
 
-### Statistical Method
-- **Options**: `Wilcoxon`, `T-test`.
-- **Selection logic**:
-  - `Wilcoxon`: robust for non-normal/heavy-tailed data.
-  - `T-test`: suitable when approximate normality assumptions are acceptable.
-
-### Pairwise Multiple Testing Correction
-- **Options**: `None`, `Holm`, `BH (FDR)`, `Bonferroni`.
-- **Interpretation impact**:
-  - `None`: highest sensitivity, highest false-positive risk.
-  - `BH`: balanced default for microbiome screening.
-  - `Bonferroni`: strict, low false positives, high false negatives.
-
 ### Manual facet rows/cols (ncol/nrow)
+
 - **What it controls**: explicit panel grid.
 - **Use case**:
   - Standardize layout across figures for publication consistency.
 
 ### Plot Width / Height / Base Font Size
+
 - Edit **Plot Width (px)** and **Plot Height (px)** directly under **Display Options**. Changes to the dataset, taxa selection, or facet layout restore the calculated dimensions.
 - **Exclude outliers from plot** applies the 1.5 × IQR rule within each group and panel. The plot is recalculated from retained observations, and statistical tests for eligible taxa use observations before plot outlier exclusion. The Comparison Status box describes the rule when it is active.
 - **Recommendation**:
   - Multi-taxa comparisons typically need larger width.
   - Increase base font for presentation exports.
 
+## Results and Exports
+
+Use the plot to compare groups and the Detection Summary to check which taxa meet the prevalence threshold for testing. Read significance annotations using the selected test and correction.
+
 ### Download Full Matrix
 
 Use **Raw Counts (TSV)** or **Relative Abundance (TSV)** to export the full matrix at the selected taxonomic level. Each row represents a sample and each taxon has its own column. Relative abundance is expressed as a percentage of each sample's total. The export uses the data applied in **Preprocessing** and includes taxa outside the plot selection.
 
-## Practical Presets
+## Presets
 
 - **Exploratory scan**. Use CLR, a box plot, Wilcoxon tests, and BH correction where appropriate.
 - **Report summary**. Keep p-value bars visible, use BH or Holm correction, and increase plot size for readable labels.

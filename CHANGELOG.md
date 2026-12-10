@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-10] v1.3.6
+
+- Added optional contaminant screening with decontam, the MicrobIEM ratio filter, and microDecon, with preview, apply, and undo.
+- Added interactive sample read-count plots and sample-level removal details in Preprocessing.
+- Added a mock community example with negative controls and standardized the module guides. See the [release notes](docs/releases/2026-12-10-v1.3.6.md).
+
 ## [2026-12-09] v1.3.5
 
 - Added browser-based saving and restoring of loaded data.

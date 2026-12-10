@@ -144,7 +144,8 @@ mod_fileload_ui <- function(id) {
           NULL,
           choices = c(
             "HMP V3-V5 body-site cohort" = "HMPV3V5",
-            "SprockettTH multi-age fecal cohort" = "SprockettTH_subset"
+            "SprockettTH multi-age fecal cohort" = "SprockettTH_subset",
+            "Mock Community with Negative Controls" = "mock"
           ),
           selected = "HMPV3V5",
           width = "100%"
@@ -222,6 +223,11 @@ mod_fileload_server <- function(id) {
         label = "SprockettTH multi-age fecal cohort",
         dir = file.path(getwd(), "sample", "SprockettTH_subset"),
         files = c("1_ASV_table.txt", "2_taxonomy_table.txt", "3_metadata.txt")
+      ),
+      mock = list(
+        label = "Mock Community with Negative Controls",
+        dir = file.path(getwd(), "sample", "mock"),
+        files = c("1_ASV_table_mock.tsv", "2_taxonomy_table_mock.tsv", "3_metadata_mock.tsv")
       )
     )
 

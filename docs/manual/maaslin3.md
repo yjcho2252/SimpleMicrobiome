@@ -1,36 +1,42 @@
 # MaAsLin3 Manual
 
-## 1. What This Module Does
+## Overview
 
 MaAsLin3 tests microbial abundance and prevalence associations with metadata. Abundance describes how much of a feature is observed among samples where it is detected. Prevalence describes the likelihood of detection. Both models are fitted when you click **Run MaAsLin3**.
 
-## 2. Left Panel
+## Quick Start
 
-1. **Primary explanatory variable**. Choose the metadata variable of interest. For a numeric variable, **Treat as** defaults to **Continuous**. Choose **Categorical** for numeric group codes such as 0 and 5.
+1. Choose the primary explanatory variable and how it should be treated.
+2. Choose the taxonomic level and set the comparison levels and reference when applicable.
+3. Click **Run MaAsLin3** and inspect the abundance and prevalence results.
+
+## Inputs and Settings
+
+- **Primary explanatory variable**. Choose the metadata variable of interest. For a numeric variable, **Treat as** defaults to **Continuous**. Choose **Categorical** for numeric group codes such as 0 and 5.
    - Enable **Select subgroup of primary explanatory variable** to restrict the analysis to one primary-variable level. Then choose the **Primary explanatory level to include** and a categorical **Secondary grouping variable**. The primary variable is used only as a sample filter, and the secondary variable becomes the variable tested by MaAsLin3.
-2. **Explanatory variable levels to compare**. For categorical predictors, all observed levels start selected. Keep at least two. A warning appears above 10 observed levels, and you can still select and analyze the variable.
-3. **Reference level**. Choose a baseline from the included levels for ordinary categorical contrasts. Group tests and ordered contrasts use their own comparison rules.
-4. **Taxonomic level**. Choose a taxonomic rank or **Feature level** to analyze individual input features.
-5. **Significance threshold (q)**. Sets the significance threshold for the summary plot and the table's significance filter. The default is 0.1.
-6. **Prevalence filter (%)**. Sets the minimum detection frequency for features entering the models. The default is 5%.
+- **Explanatory variable levels to compare**. For categorical predictors, all observed levels start selected. Keep at least two. A warning appears above 10 observed levels, and you can still select and analyze the variable.
+- **Reference level**. Choose a baseline from the included levels for ordinary categorical contrasts. Group tests and ordered contrasts use their own comparison rules.
+- **Taxonomic level**. Choose a taxonomic rank or **Feature level** to analyze individual input features.
+- **Significance threshold (q)**. Sets the significance threshold for the summary plot and the table's significance filter. The default is 0.1.
+- **Prevalence filter (%)**. Sets the minimum detection frequency for features entering the models. The default is 5%.
 
 ### Advanced Options
 
-7. **Additional covariates**. Add metadata variables to adjust for.
-8. **Interaction terms**. Select pairs of included fixed effects. Variables used in group tests or ordered contrasts cannot also enter an interaction.
-9. **Random intercepts**. Select one or more grouping variables with repeated observations.
-10. **Adjust for input read depth**. Adds sample total reads as a covariate when depths differ. This is enabled by default. The covariate is skipped when depth is constant, including after fixed-depth subsampling.
-11. **Group tests**. Test a categorical fixed effect as a whole. An overall test has no single directional effect size.
-12. **Ordered contrasts**. Select a categorical fixed effect and supply its levels from lowest to highest. The model compares adjacent levels.
-13. **Matched strata**. Select one matching variable. The primary predictor must vary within at least one retained stratum. This setting cannot be combined with random intercepts.
+- **Additional covariates**. Add metadata variables to adjust for.
+- **Interaction terms**. Select pairs of included fixed effects. Variables used in group tests or ordered contrasts cannot also enter an interaction.
+- **Random intercepts**. Select one or more grouping variables with repeated observations.
+- **Adjust for input read depth**. Adds sample total reads as a covariate when depths differ. This is enabled by default. The covariate is skipped when depth is constant, including after fixed-depth subsampling.
+- **Group tests**. Test a categorical fixed effect as a whole. An overall test has no single directional effect size.
+- **Ordered contrasts**. Select a categorical fixed effect and supply its levels from lowest to highest. The model compares adjacent levels.
+- **Matched strata**. Select one matching variable. The primary predictor must vary within at least one retained stratum. This setting cannot be combined with random intercepts.
 
 The preview lists any primary-variable subgroup filter, the explanatory variable being tested, selected terms, read depth adjustment, and the sample count used for analysis. The module uses TSS normalization, log transformation, and standardized numeric covariates. Abundance tests use a median coefficient comparison, and prevalence tests use zero as the null.
 
-### Display Options
+## Display Options
 
 Expand **Plot Size** under **Display Options** to set the width and height for Summary Plot and Volcano Plot. Plot width also sets the maximum width of the Results Table and Association Detail. The base font defaults to 10 pt.
 
-## 3. Results
+## Results and Exports
 
 ### Summary Plot
 

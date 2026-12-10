@@ -1,37 +1,52 @@
-﻿# Beta Diversity Manual
+# 1. What This Module Does
 
-## 1. What This Module Does
+## Overview
+
 Beta Diversity evaluates **between-sample dissimilarity** and visualizes sample structure in reduced dimensions (ordination).
 It is used to assess whether groups differ in community composition.
 
-## 2. Left Panel Parameters (Detailed)
+## Quick Start
 
-### 2.1 Distance Method
+1. Choose an ordination method, distance, and taxonomic level in **Analysis Settings**.
+2. Choose grouping variables for the plot.
+3. Inspect the ordination and open the relevant statistical or exploratory analysis section.
+
+The ordination updates automatically. Clustering, EnvFit, and BIOENV have their own run controls.
+
+## Inputs and Settings
+
+### Distance Method
+
 The distance choice is the most important modeling decision in this module.
 
 #### Bray-Curtis
+
 - **What it captures**: abundance-based compositional difference.
 - **Sensitive to**: medium/high abundance taxa.
 - **Less sensitive to**: shared absences.
 - **Use when**: abundance shifts are biologically central.
 
 #### Jaccard
+
 - **What it captures**: presence/absence turnover.
 - Samples are automatically rarefied to the lowest selected read count before conversion to presence/absence. The applied depth appears below the plot.
 - **Ignores**: abundance magnitude.
 - **Use when**: detection pattern matters more than abundance scale.
 
 #### Jensen-Shannon
+
 - **What it captures**: divergence between relative abundance distributions.
 - **Sensitive to**: global distribution-shape differences across taxa.
 - **Use when**: profile-level compositional pattern differences are the main focus.
 
 #### Aitchison (CLR log(x+1) pseudocount)
+
 - **What it captures**: log-ratio geometry for compositional data.
 - **Requires/assumes**: CLR-type compositional treatment.
 - **Use when**: compositional interpretation is prioritized.
 
-### 2.2 Primary Variable (Color)
+### Primary Variable (Color)
+
 - **What it controls**: Main group color mapping and interpretation axis.
 - Only categorical metadata variables with at least two observed levels are available.
 - The primary group palette applies to PCoA and NMDS. Individual group colors can be customized.
@@ -40,14 +55,16 @@ The distance choice is the most important modeling decision in this module.
   - Too many levels reduce readability.
 - **Current behavior**: The first available categorical metadata variable is selected by default.
 
-### 2.3 Secondary Variable (Shape)
+### Secondary Variable (Shape)
+
 - **What it controls**: Shape encoding for subgroup context.
 - Only categorical metadata variables are available; continuous metadata remain available in EnvFit and sample color overlays.
 - **Effect of setting**:
   - Adds another layer of interpretation without forcing facets.
   - Too many shape levels can become visually noisy.
 
-### 2.4 Within-Subject Pairing
+### Within-Subject Pairing
+
 - **What it controls**: Enables repeated-measures handling for PERMANOVA when the metadata contain a subject-level identifier.
 - **Required input**: A `Subject ID Variable` that identifies the paired samples across the grouping axis.
 - **Current behavior**:
@@ -56,13 +73,15 @@ The distance choice is the most important modeling decision in this module.
   - The results box shows both the calculation tool and the pairing status.
   - When pairing is enabled but the data are not ready, the results box shows a pairing-not-ready message instead of implying paired inference.
 
-### 2.5 Taxonomic Level
+### Taxonomic Level
+
 - **Options**: `ASV`, `Species`, `Genus`.
 - **Effect of setting**:
   - `ASV`: highest resolution, often noisier/sparser.
   - `Genus`: more stable, often easier to interpret group trends.
 
-### 2.6 Display Options
+## Display Options
+
 - The default plot is 700 × 500 px with a 14 pt base font and dot size 5.
 - **Dot Size**: larger points improve visibility but can hide overlap.
 - **Show Dot Outline**: improves separation between overlapping groups.
@@ -75,12 +94,15 @@ The distance choice is the most important modeling decision in this module.
   - Hulls are useful for quick group footprint comparison, but are sensitive to outliers.
 - **Show Sample Names**: useful for QC/outlier identification; can clutter dense plots.
 
-### 2.7 Axis Limits
+### Axis Limits
+
 - Manual `x/y min/max` can standardize view across runs.
 - Leave blank for auto scale.
 - Use fixed limits when comparing multiple plots side by side.
 
-## 3. Analysis Structure
+## Results and Exports
+
+### Ordination
 
 - **Analysis Settings** contains the ordination method, distance metric, and taxonomic level.
 - **Advanced Analysis** contains PERMANOVA, PERMDISP, EnvFit, BIOENV, and Clustering.
@@ -90,7 +112,8 @@ The distance choice is the most important modeling decision in this module.
 - Selecting NMDS runs the ordination. Use **Re-run NMDS** below the plot to run it again. **NMDS Run Details** appears when an NMDS plot and its run details are available.
 - **Clustering Results**, **EnvFit Results**, and **BIOENV Results** appear independently after you click their respective Run buttons.
 
-### 3.1 PERMANOVA and PERMDISP
+### PERMANOVA and PERMDISP
+
 PERMANOVA is the main hypothesis test shown in the results box.
 
 Enable **Run pairwise comparisons** under **PERMANOVA** to compare unpaired groups when at least three eligible groups are available. The table appears in the PERMANOVA results box and reports Holm-adjusted p-values.
@@ -109,74 +132,90 @@ Enable **Run pairwise comparisons** under **PERMANOVA** to compare unpaired grou
   - This keeps the test aligned with repeated-measures structure rather than independent-sample permutations.
   - If pairing is enabled but not ready, the UI explicitly says so instead of implying paired inference.
 
-### 3.2 Clustering
+### Clustering
+
 Used to segment samples in ordination-derived space.
 
 #### Clustering mode
+
 - `Manual k`: you set the number of clusters directly.
 - `Auto k (Silhouette)`: module searches a range and picks k by silhouette quality.
 
 #### Manual k
+
 - Best when you have hypothesis-driven expected cluster count.
 - Risk: forcing k can produce biologically weak partitions.
 
 #### Auto k min / max
+
 - Defines search range for optimal k.
 - Too narrow range can miss better solutions.
 - Very wide range can increase runtime and unstable small-cluster solutions.
 
 #### Show cluster labels on plot
+
 - Adds cluster IDs to ordination view.
 - Helpful for communication and downstream cluster-specific review.
 
 #### Overlay cluster colors on dots
+
 - Overlays clustering-result colors directly on ordination dots.
 - Adds a `Cluster` legend category for visual cluster membership tracing.
 - Useful for checking how algorithmic clusters align with metadata-colored structure.
 
 #### Run Clustering / Download Cluster Assignment
+
 - Executes clustering with current settings.
 - Export table should be used to trace sample-to-cluster mapping in downstream interpretation.
 
 #### Interpretation notes for clustering
+
 - Clusters are algorithmic partitions, not automatic biological classes.
 - Always compare cluster assignment with known metadata.
 - Validate whether cluster structure persists across distance methods.
 - `Average silhouette width` is the mean silhouette value across all samples (not a mean of per-cluster means).
 - In auto mode, optimal `k` is selected by maximizing average silhouette width.
 
-### 3.3 EnvFit
+### EnvFit
+
 Fits metadata/taxa vectors onto ordination to identify directional associations.
 
 #### EnvFit variable selector
+
 - Chooses metadata variables for vector fitting.
 - Include only biologically interpretable candidates.
 
 #### EnvFit taxa selector
+
 - Chooses taxa to project as vectors.
 - Large taxa lists can clutter figure; prefer focused selection.
 
 #### Show only significant vectors
+
 - Displays only vectors passing significance threshold.
 - Improves readability and reduces false emphasis.
 
 #### p-value cutoff
+
 - Threshold for vector retention (default commonly 0.05).
 - Lower cutoff = stricter, fewer vectors.
 
 #### Overlay EnvFit vectors on plots
+
 - Adds vectors to PCoA/NMDS panels.
 - Useful for directionality interpretation, but can over-clutter dense plots.
 
 #### Run EnvFit
+
 - Recomputes vector fitting with current selections.
 
 #### Interpretation notes for EnvFit
+
 - Vector direction indicates association gradient.
 - Vector length reflects relative strength in ordination space.
 - Significant vectors do not imply causality.
 
-### 3.4 BIOENV
+### BIOENV
 
 Open the collapsed **BIOENV** section below **EnvFit** and select up to 10 numeric metadata variables measured independently of the microbial community data. **Maximum Variables per Combination** defaults to 4. Click **Run BIOENV** to compare standardized Euclidean metadata distances with the selected community distance at the current taxonomic level.
 
@@ -192,37 +231,44 @@ Each permutation shuffles the community sample labels and finds the highest Spea
 
 The test automatically reduces the number of permutations to fit the 3 billion comparison limit. The number of comparisons is the product of sample pairs, combinations, and permutations. Small sample sets may further limit the number of available permutations. The **Global BEST Permutation Details** section reports the requested and performed counts and the reason for any reduction. It also includes a histogram and a TSV with the test results and settings.
 
-## 4. How Parameter Choices Change Interpretation
+## Presets
 
-### Scenario A: Separation in Bray, weak in Jaccard
+### Interpretation Examples
+
+#### Scenario A: Separation in Bray, weak in Jaccard
+
 - Suggests abundance magnitude drives group differences more than simple occurrence turnover.
 
-### Scenario B: Strong clustering but weak metadata alignment
+#### Scenario B: Strong clustering but weak metadata alignment
+
 - Algorithmic partition exists, but biological meaning may be limited.
 
-### Scenario C: EnvFit shows many vectors, most near threshold
+#### Scenario C: EnvFit shows many vectors, most near threshold
+
 - Prioritize robust vectors (lower p-cutoff or repeated confirmation) before strong claims.
 
-## 5. Common Pitfalls
-- Treating clustering output as definitive biological subgrouping.
-- Over-interpreting EnvFit arrows without checking significance and consistency.
-- Ignoring method sensitivity (distance choice can change conclusions).
-- Interpreting hull area alone as statistical separation; hulls are descriptive overlays, not hypothesis tests.
-
-## 6. Minimal Recommended Presets
-
 ### Preset A: Exploratory baseline
+
 - Distance: `Bray-Curtis`
 - Primary color variable only
 - Ellipses on, hulls optional, sample names off
 - No manual axis limits
 
 ### Preset B: Cluster-focused
+
 - Clustering mode: `Auto k (Silhouette)`
 - k range: moderate (e.g., 2-10)
 - Export cluster assignment table
 
 ### Preset C: EnvFit-focused
+
 - Select limited metadata + taxa candidates
 - `Show only significant vectors` on
 - Keep p-cutoff conservative for report figures
+
+## Troubleshooting
+
+- Treating clustering output as definitive biological subgrouping.
+- Over-interpreting EnvFit arrows without checking significance and consistency.
+- Ignoring method sensitivity (distance choice can change conclusions).
+- Interpreting hull area alone as statistical separation; hulls are descriptive overlays, not hypothesis tests.

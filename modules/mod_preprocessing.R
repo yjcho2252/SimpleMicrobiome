@@ -44,11 +44,21 @@ mod_preprocessing_ui <- function(id) {
     singleton(tags$head(tags$script(src = "plot-order.js", defer = NA))),
     tags$style(HTML("
       .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
+      .well h5, .well .contaminant-screening-title { font-size: 13px; }
+      .negative-control-count { font-size: 11px; margin-bottom: 6px; }
+      .sample-read-plot { overflow-x: auto; }
+      .sample-read-key { display: inline-block; width: 0.75em; height: 0.75em;
+        margin-right: 0.35em; background: var(--read-color); }
+      .sample-read-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+      .sample-read-threshold { display: inline-block; width: 1em; margin-right: 0.35em;
+        vertical-align: middle; border-top: 1px dashed #4b5563; }
       .well .control-label { font-size: 12px; }
       .well .checkbox label { font-size: 12px; }
       .well .form-control { font-size: 12px; }
       .well .btn { font-size: 11px; }
+      .contaminant-review > :not(summary) { font-size: 12px; }
+      .contaminant-review table.dataTable th,
+      .contaminant-review table.dataTable td { font-size: 11px; padding: 3px 6px; }
       .well .irs-grid-text { display: none !important; }
       .plot-order-settings { padding: 8px 12px; margin-bottom: 8px; }
       .plot-order-settings > summary { cursor: pointer; font-weight: 600; }
@@ -78,6 +88,50 @@ mod_preprocessing_ui <- function(id) {
           ),
           div(style = "background: #f8f9fa; padding: 10px; border-radius: 5px;",
             verbatimTextOutput(ns("sample_count_info"))
+          ),
+          hr(),
+          tags$details(
+            tags$summary(
+              tags$span(class = "h5 contaminant-screening-title",
+                        icon("magnifying-glass"), "Contaminant Screening")
+            ),
+            selectInput(ns("negative_control_column"), "Negative Control Column",
+                        choices = c("Choose a column" = "")),
+            selectizeInput(ns("negative_control_values"), "Negative Control Values",
+                           choices = NULL, multiple = TRUE),
+            selectInput(ns("screening_method"), "Method",
+                        choices = c("decontam (Prevalence)" = "prevalence",
+                                    "MicrobIEM (Ratio)" = "ratio",
+                                    "microDecon (Read Subtraction)" = "microdecon")),
+            conditionalPanel(
+              "input.screening_method === 'prevalence'", ns = ns,
+              numericInput(ns("decontam_threshold"), "Classification Threshold",
+                           value = 0.1, min = 0, max = 1, step = 0.01)
+            ),
+            conditionalPanel(
+              "input.screening_method === 'ratio'", ns = ns,
+              numericInput(ns("screening_ratio"), "NC-to-Sample Abundance Ratio",
+                           value = 1, min = 0, step = 0.1),
+              numericInput(ns("screening_span"), "Minimum NC Detection (%)",
+                           value = 0, min = 0, max = 100, step = 1)
+            ),
+            conditionalPanel(
+              "input.screening_method === 'microdecon'", ns = ns,
+              checkboxInput(ns("microdecon_use_prevalence"), "Filter by Detection", value = FALSE),
+              conditionalPanel(
+                "input.microdecon_use_prevalence", ns = ns,
+                numericInput(ns("microdecon_zero_pct"), "Zero-Count Sample Threshold (%)",
+                             value = 70, min = 1, max = 99, step = 1)
+              ),
+              checkboxInput(ns("microdecon_use_abundance"), "Filter by Relative Abundance", value = FALSE),
+              conditionalPanel(
+                "input.microdecon_use_abundance", ns = ns,
+                numericInput(ns("microdecon_abundance_pct"), "Minimum Group Relative Abundance (%)",
+                             value = 0.005, min = 0, max = 100, step = 0.001)
+              )
+            ),
+            div(class = "negative-control-count", textOutput(ns("negative_control_count"))),
+            actionButton(ns("run_decontam"), "Run Screening", class = "btn-sm")
           ),
           hr(),
           h5(icon("layer-group"), "Group-Based Toggle"),
@@ -141,6 +195,12 @@ mod_preprocessing_ui <- function(id) {
             )
           )
         ),
+        uiOutput(ns("contaminant_review")),
+        tags$details(
+          class = "well plot-order-settings",
+          tags$summary(icon("chart-column"), "Selected Sample Read Counts"),
+          uiOutput(ns("sample_read_chart"))
+        ),
         wellPanel(
           h4(icon("list-check"), "Individual Sample Selection (Click to Toggle)"),
           p("After finishing selection, click another analysis tab to continue.", style = "margin: 0 0 8px 0; color: #4b5563; font-size: 12px;"),
@@ -174,6 +234,8 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
     ps_filtered <- reactiveVal(NULL)
     ps_selected_raw <- reactiveVal(NULL)
     last_applied_selection <- reactiveVal(NULL)
+    contaminant_result <- reactiveVal(NULL)
+    applied_contaminant_filter <- reactiveVal(NULL)
     default_min_reads <- 2000
 
     order_metadata <- reactive({
@@ -359,10 +421,287 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
     })
 
     observeEvent(ps_obj_initial(), {
+      contaminant_result(NULL)
+      applied_contaminant_filter(NULL)
+      columns <- if (is.null(ps_obj_initial())) character() else
+        setdiff(names(order_metadata()), "SampleID")
+      updateSelectInput(session, "negative_control_column",
+                        choices = c("Choose a column" = "", columns), selected = "")
       last_applied_selection(NULL)
       ps_filtered(ps_obj_initial())
       ps_selected_raw(ps_obj_initial())
-    }, ignoreInit = FALSE, ignoreNULL = FALSE)
+    }, ignoreInit = FALSE, ignoreNULL = FALSE, priority = 10)
+
+    control_column_values <- reactive({
+      req(ps_obj_initial())
+      column <- input$negative_control_column
+      if (!isTruthy(column) || !column %in% names(order_metadata())) return(character())
+      as.character(order_metadata()[[column]])
+    })
+
+    observeEvent(control_column_values(), {
+      values <- control_column_values()
+      choices <- sort(unique(values[!is.na(values) & nzchar(values)]))
+      updateSelectizeInput(session, "negative_control_values", choices = choices,
+                           selected = character())
+    }, ignoreNULL = FALSE, priority = 5)
+
+    screening_methods <- c(prevalence = "decontam (Prevalence)",
+                           ratio = "MicrobIEM (Ratio)",
+                           microdecon = "microDecon (Read Subtraction)")
+    screening_settings <- reactive({
+      method <- req(input$screening_method)
+      req(method %in% names(screening_methods))
+      list(method = method, column = input$negative_control_column,
+           values = sort(input$negative_control_values),
+           threshold = switch(method, prevalence = input$decontam_threshold,
+                              ratio = input$screening_ratio),
+           span = if (method == "ratio") input$screening_span / 100,
+           zero_threshold = if (method == "microdecon" && isTRUE(input$microdecon_use_prevalence)) {
+             req(input$microdecon_zero_pct) / 100
+           },
+           abundance_threshold = if (method == "microdecon" && isTRUE(input$microdecon_use_abundance)) {
+             req(input$microdecon_abundance_pct) / 100
+           })
+    })
+
+    negative_controls <- reactive(control_column_values() %in% input$negative_control_values)
+
+    output$negative_control_count <- renderText({
+      sprintf("Negative controls: %d samples", sum(negative_controls()))
+    })
+
+    observeEvent(input$run_decontam, {
+      ps <- req(ps_obj_initial())
+      settings <- screening_settings()
+      negative <- setNames(negative_controls(), rownames(order_metadata()))
+      result <- tryCatch({
+        if (settings$method != "microdecon") {
+          threshold <- settings$threshold
+          upper <- if (settings$method == "prevalence") 1 else Inf
+          if (length(threshold) != 1L || !is.finite(threshold) || threshold < 0 || threshold > upper) {
+            stop("Enter a valid threshold for the selected method.", call. = FALSE)
+          }
+        }
+        if (settings$method == "ratio" &&
+            (length(settings$span) != 1L || !is.finite(settings$span) || settings$span < 0 || settings$span > 1)) {
+          stop("Enter a minimum detection percentage from 0 to 100.", call. = FALSE)
+        }
+        zero_threshold <- settings$zero_threshold
+        if (!is.null(zero_threshold) &&
+            (length(zero_threshold) != 1L || !is.finite(zero_threshold) ||
+             zero_threshold < 0.01 || zero_threshold > 0.99)) {
+          stop("Enter a zero-count sample threshold from 1 to 99%.", call. = FALSE)
+        }
+        abundance_threshold <- settings$abundance_threshold
+        if (!is.null(abundance_threshold) &&
+            (length(abundance_threshold) != 1L || !is.finite(abundance_threshold) ||
+             abundance_threshold < 0 || abundance_threshold > 1)) {
+          stop("Enter a minimum relative abundance from 0 to 100%.", call. = FALSE)
+        }
+        package <- switch(settings$method, prevalence = "decontam", microdecon = "microDecon")
+        if (!is.null(package) && !requireNamespace(package, quietly = TRUE)) {
+          stop(package, " is unavailable. Restore the project packages with install.R.", call. = FALSE)
+        }
+        screen_contaminants(ps, negative, settings)
+      }, error = function(error) {
+        showNotification(paste("Contaminant screening failed.", conditionMessage(error)),
+                         type = "error", duration = 10)
+        NULL
+      })
+      if (!is.null(result)) contaminant_result(result)
+    })
+
+    output$contaminant_review <- renderUI({
+      result <- req(contaminant_result())
+      settings <- result$settings
+      active <- applied_contaminant_filter()
+      current <- identical(settings, screening_settings())
+      applied <- identical(active, result)
+      total_reads <- sum(result$sample_summary$ReadsBefore)
+      removed_reads <- sum(result$sample_summary$ReadsRemoved)
+      method_settings <- switch(
+        settings$method,
+        prevalence = paste("Score threshold", format(settings$threshold)),
+        ratio = sprintf("Ratio threshold %g · Minimum NC detection %g%%",
+                        settings$threshold, 100 * settings$span),
+        microdecon = paste(c(
+          if (!is.null(settings$zero_threshold)) sprintf("Zero-count threshold %g%%", 100 * settings$zero_threshold),
+          if (!is.null(settings$abundance_threshold)) sprintf("Minimum abundance %g%%", 100 * settings$abundance_threshold),
+          if (is.null(settings$zero_threshold) && is.null(settings$abundance_threshold)) "Read subtraction only"
+        ), collapse = " · ")
+      )
+      tags$details(
+        class = "well plot-order-settings contaminant-review", open = NA,
+        tags$summary("Contaminant Review"),
+        p(sprintf("%s · %s · %s", if (applied) "Applied" else "Preview",
+                  screening_methods[[settings$method]], method_settings)),
+        p(sprintf("%d negative controls · %d features excluded · %s reads removed across all biological samples (%.1f%%)",
+                  length(result$controls), length(result$features),
+                  format(removed_reads, big.mark = ",", scientific = FALSE, trim = TRUE),
+                  100 * removed_reads / total_reads)),
+        if (!is.null(active) && !applied) p(sprintf(
+          "Currently applied: %s. %d features excluded.",
+          screening_methods[[active$settings$method]], length(active$features)
+        )),
+        if (!current) p("Screening settings changed. Run Screening again to apply a new filter."),
+        if (is.null(result$ps)) p("This result leaves no biological samples with reads."),
+        checkboxInput(session$ns("show_all_contaminant_features"), "Show all features",
+                      value = isTRUE(isolate(input$show_all_contaminant_features))),
+        DTOutput(session$ns("contaminant_table")),
+        tags$details(
+          tags$summary("Sample Read Counts"),
+          p("Select a sample to see which features lost reads."),
+          DTOutput(session$ns("contaminant_samples")),
+          uiOutput(session$ns("contaminant_sample_detail"))
+        ),
+        downloadButton(session$ns("download_contaminants"), "Download Feature TSV", class = "btn-sm"),
+        downloadButton(session$ns("download_contaminant_samples"), "Download Sample TSV", class = "btn-sm"),
+        if (current && !is.null(result$ps) && !applied) {
+          actionButton(session$ns("apply_contaminant_filter"), "Apply Filter", class = "btn-primary btn-sm")
+        },
+        if (!is.null(active)) {
+          actionButton(session$ns("undo_contaminant_filter"), "Undo Filter", class = "btn-sm")
+        }
+      )
+    })
+
+    screening_taxon_label <- function(taxonomy) sub("^.*; ([^;]+; [^;]+)$", "\\1", taxonomy)
+
+    output$contaminant_table <- renderDT({
+      result <- req(contaminant_result())
+      table <- result$table
+      affected <- table$ExcludedFromAnalysis | table$ReadsRemoved > 0
+      preview <- if (isTRUE(input$show_all_contaminant_features)) table else table[affected, , drop = FALSE]
+      preview$RepresentativeTaxon <- screening_taxon_label(preview$Taxonomy)
+      columns <- c(FeatureID = "Feature ID", ReadsRemoved = "Reads removed",
+                   RepresentativeTaxon = "Taxon", Classification = "Status")
+      method_columns <- switch(
+        result$settings$method,
+        prevalence = c(NegativeControlPrevalence = "NC detection", BiologicalSamplePrevalence = "Sample detection",
+                       Score = "Score"),
+        ratio = c(NegativeControlMeanAbundance = "NC mean abundance",
+                  BiologicalSampleMeanAbundance = "Sample mean abundance", AbundanceRatio = "NC / sample ratio",
+                  if (isTRUE(result$settings$span > 0)) c(NegativeControlPrevalence = "NC detection")),
+        microdecon = c(ReadsBefore = "Reads before", ReadsAfter = "Reads after",
+                       RemovalFraction = "Removal rate")
+      )
+      if (result$settings$method == "microdecon") {
+        preview$RemovalFraction <- ifelse(preview$ReadsBefore > 0, preview$ReadsRemoved / preview$ReadsBefore,
+                                          NA_real_)
+      }
+      columns <- c(columns, method_columns)
+      preview <- preview[, names(columns), drop = FALSE]
+      widget <- datatable(preview, rownames = FALSE, selection = "none", class = "compact stripe",
+                          colnames = unname(columns),
+                          options = list(pageLength = 5, dom = "tip", scrollX = TRUE, order = list(),
+                                         language = list(emptyTable = "No features affected.")))
+      percentages <- intersect(c("NegativeControlPrevalence", "BiologicalSamplePrevalence",
+                                 "NegativeControlMeanAbundance", "BiologicalSampleMeanAbundance",
+                                 "RemovalFraction"), names(preview))
+      if (length(percentages)) widget <- DT::formatPercentage(widget, percentages, 2)
+      numbers <- intersect(c("Score", "AbundanceRatio"), names(preview))
+      if (length(numbers)) widget <- DT::formatSignif(widget, numbers, 3)
+      DT::formatRound(widget, "ReadsRemoved", digits = 0)
+    })
+
+    contaminant_samples <- reactive({
+      summary <- req(contaminant_result())$sample_summary
+      summary[order(-summary$ReadsRemoved, summary$SampleID), , drop = FALSE]
+    })
+
+    output$contaminant_samples <- renderDT({
+      columns <- c(SampleID = "Sample ID", ReadsRemoved = "Reads removed",
+                   ReadsBefore = "Reads before", ReadsAfter = "Reads after")
+      datatable(contaminant_samples()[, names(columns)], rownames = FALSE, selection = "single",
+                class = "compact stripe",
+                colnames = unname(columns),
+                options = list(pageLength = 5, dom = "tip", scrollX = TRUE, order = list())) |>
+        DT::formatRound(names(columns)[-1L], digits = 0)
+    })
+
+    screening_sample_counts <- function(ps, sample_id, features) {
+      counts <- setNames(numeric(length(features)), features)
+      if (is.null(ps) || !sample_id %in% phyloseq::sample_names(ps)) return(counts)
+      otu <- phyloseq::otu_table(ps)
+      matrix <- as(otu, "matrix")
+      sample <- if (phyloseq::taxa_are_rows(otu)) matrix[, sample_id] else matrix[sample_id, ]
+      counts[phyloseq::taxa_names(otu)] <- sample
+      counts
+    }
+
+    contaminant_sample_detail <- reactive({
+      result <- req(contaminant_result())
+      rows <- input$contaminant_samples_rows_selected
+      samples <- contaminant_samples()
+      req(length(rows) == 1L, rows %in% seq_len(nrow(samples)))
+      sample_id <- samples$SampleID[rows]
+      features <- result$table$FeatureID
+      before <- screening_sample_counts(req(ps_obj_initial()), sample_id, features)
+      after <- screening_sample_counts(result$ps, sample_id, features)
+      detail <- data.frame(
+        SampleID = sample_id, FeatureID = features, Taxonomy = result$table$Taxonomy,
+        ReadsBefore = unname(before), ReadsAfter = unname(after),
+        ReadsRemoved = unname(before - after),
+        Status = ifelse(after == 0, "Removed from sample", "Partially removed"),
+        Method = screening_methods[[result$settings$method]],
+        row.names = NULL
+      )
+      detail <- detail[detail$ReadsRemoved > 0, , drop = FALSE]
+      list(sample_id = sample_id, table = detail[order(-detail$ReadsRemoved, detail$FeatureID), , drop = FALSE])
+    })
+
+    output$contaminant_sample_detail <- renderUI({
+      detail <- contaminant_sample_detail()
+      if (!nrow(detail$table)) return(p(sprintf("No reads removed from %s.", detail$sample_id)))
+      tagList(
+        h5(sprintf("Features affected in %s", detail$sample_id)),
+        DTOutput(session$ns("contaminant_sample_features")),
+        downloadButton(session$ns("download_contaminant_sample_detail"), "Download Sample Detail TSV",
+                       class = "btn-sm")
+      )
+    })
+
+    output$contaminant_sample_features <- renderDT({
+      detail <- contaminant_sample_detail()$table
+      detail$Taxon <- screening_taxon_label(detail$Taxonomy)
+      columns <- c(FeatureID = "Feature ID", ReadsRemoved = "Reads removed", Taxon = "Taxon",
+                   ReadsBefore = "Reads before", ReadsAfter = "Reads after", Status = "Status")
+      datatable(detail[, names(columns)], rownames = FALSE, selection = "none", class = "compact stripe",
+                colnames = unname(columns),
+                options = list(pageLength = 5, dom = "tip", scrollX = TRUE, order = list())) |>
+        DT::formatRound(c("ReadsRemoved", "ReadsBefore", "ReadsAfter"), digits = 0)
+    })
+
+    output$download_contaminant_sample_detail <- downloadHandler(
+      filename = function() "contaminant_sample_detail.tsv",
+      content = function(file) readr::write_tsv(contaminant_sample_detail()$table, file)
+    )
+
+    screening_download <- function(component, suffix) {
+      downloadHandler(
+        filename = function() paste0("contaminant_", req(contaminant_result())$settings$method, suffix),
+        content = function(file) {
+          result <- req(contaminant_result())
+          table <- result[[component]]
+          table$Method <- screening_methods[[result$settings$method]]
+          table$Threshold <- if (is.null(result$settings$threshold)) NA_real_ else result$settings$threshold
+          table$MinimumControlPrevalence <- if (is.null(result$settings$span)) NA_real_ else result$settings$span
+          if (result$settings$method == "microdecon") {
+            table$ZeroCountThresholdPercent <- if (is.null(result$settings$zero_threshold)) NA_real_ else
+              100 * result$settings$zero_threshold
+            table$MinimumRelativeAbundancePercent <- if (is.null(result$settings$abundance_threshold)) NA_real_ else
+              100 * result$settings$abundance_threshold
+          }
+          table$NegativeControlColumn <- result$settings$column
+          table$NegativeControlValues <- paste(result$settings$values, collapse = ", ")
+          readr::write_tsv(table, file)
+        }
+      )
+    }
+
+    output$download_contaminants <- screening_download("table", "_features.tsv")
+    output$download_contaminant_samples <- screening_download("sample_summary", "_samples.tsv")
 
     observeEvent(input$min_read_count, {
       req(meta_df_for_dt())
@@ -472,6 +811,137 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       }
       sort(unique(as.integer(selected_indices)))
     })
+
+    sample_read_data <- reactive({
+      df <- meta_df_for_dt()
+      rows <- intersect(selected_indices_for_apply(), seq_len(nrow(df)))
+      df <- df[rows, c("SampleID", "Read Count"), drop = FALSE]
+      df <- df[order(df$`Read Count`, df$SampleID), , drop = FALSE]
+      screening <- applied_contaminant_filter()
+      df$Control <- df$SampleID %in% screening$controls
+      df$Remaining <- df$`Read Count`
+      if (!is.null(screening)) {
+        sample_rows <- match(df$SampleID, screening$sample_summary$SampleID)
+        matched <- !is.na(sample_rows)
+        df$Remaining[matched] <- screening$sample_summary$ReadsAfter[sample_rows[matched]]
+      }
+      df$Removed <- df$`Read Count` - df$Remaining
+      df
+    })
+
+    read_colors <- c(retained = "#22577a", removed = "#eea85c", control = "#88939e")
+    sample_read_source <- session$ns("sample_read_plot")
+    sample_read_bottom_margin <- reactive({
+      max(64L, 24L + 11L * nchar(sample_read_data()$SampleID, type = "width"))
+    })
+    sample_read_legend_key <- function(label, color) {
+      span(tags$span(class = "sample-read-key", style = paste0("--read-color: ", color),
+                     `aria-hidden` = "true"), label)
+    }
+
+    output$sample_read_chart <- renderUI({
+      df <- sample_read_data()
+      if (!nrow(df)) return(p("No samples selected."))
+      slots <- max(10L, nrow(df))
+      screened <- !is.null(applied_contaminant_filter())
+      tagList(
+        div(
+          class = "sample-read-legend",
+          sample_read_legend_key(if (screened) "Reads after screening" else "Original reads",
+                                 read_colors[["retained"]]),
+          if (screened) sample_read_legend_key("Reads removed by screening", read_colors[["removed"]]),
+          if (any(df$Control)) sample_read_legend_key("Excluded negative control", read_colors[["control"]]),
+          span(tags$span(class = "sample-read-threshold", `aria-hidden` = "true"),
+               "Minimum read count")
+        ),
+        div(
+          class = "sample-read-plot",
+          div(style = sprintf("width: 100%%; min-width: %dpx; max-width: %dpx;",
+                              80 + 12 * slots, 80 + 24 * slots),
+              plotly::plotlyOutput(session$ns("sample_read_plot"),
+                                   height = sprintf("%dpx", max(340L, 220L + sample_read_bottom_margin()))))
+        )
+      )
+    })
+
+    output$sample_read_plot <- plotly::renderPlotly({
+      df <- sample_read_data()
+      req(nrow(df) > 0L)
+      threshold <- input$min_read_count
+      if (is.null(threshold)) threshold <- min(default_min_reads, max(meta_df_for_dt()$`Read Count`))
+      positions <- seq_len(nrow(df))
+      sample_labels <- as.character(htmltools::htmlEscape(df$SampleID))
+      format_reads <- function(reads) format(reads, big.mark = ",", scientific = FALSE, trim = TRUE)
+      hover <- sprintf("<b>%s</b><br>Original reads: %s", sample_labels, format_reads(df$`Read Count`))
+      if (!is.null(applied_contaminant_filter())) {
+        hover <- ifelse(df$Control, paste0(hover, "<br>Excluded negative control"), paste0(
+          hover, "<br>Reads after screening: ", format_reads(df$Remaining),
+          "<br>Reads removed: ", format_reads(df$Removed),
+          sprintf(" (%.1f%%)", 100 * df$Removed / pmax(1, df$`Read Count`))
+        ))
+      }
+      slots <- max(10L, nrow(df))
+      margins <- list(l = 65, r = 15, b = sample_read_bottom_margin(), t = 15)
+      chart <- plotly::plot_ly(source = sample_read_source)
+      add_reads <- function(chart, y, color) {
+        plotly::add_bars(chart, x = positions, y = y, width = 1,
+                         customdata = df$SampleID, hovertext = hover, hoverinfo = "text",
+                         textposition = "none",
+                         marker = list(color = color, line = list(color = "#ffffff", width = 0.5)))
+      }
+      chart <- add_reads(chart, ifelse(df$Control, 0, df$Remaining), read_colors[["retained"]])
+      if (any(df$Removed > 0)) chart <- add_reads(chart, df$Removed, read_colors[["removed"]])
+      if (any(df$Control)) {
+        chart <- add_reads(chart, ifelse(df$Control, df$`Read Count`, 0), read_colors[["control"]])
+      }
+      plotly::layout(
+        chart, barmode = "stack", bargap = 0, showlegend = FALSE, clickmode = "event",
+        margin = margins,
+        xaxis = list(title = "", range = c(0.5, slots + 0.5),
+                     tickmode = "array", tickvals = positions, ticktext = sample_labels,
+                     tickangle = -90, tickfont = list(size = 11),
+                     fixedrange = TRUE),
+        yaxis = list(title = "Read count", rangemode = "tozero", fixedrange = TRUE,
+                     range = c(0, 1.05 * max(1, threshold, df$`Read Count`))),
+        shapes = list(list(type = "line", xref = "paper", x0 = 0, x1 = 1,
+                           y0 = threshold, y1 = threshold,
+                           line = list(color = "#4b5563", dash = "dash", width = 1)))
+      ) |>
+        plotly::config(displayModeBar = FALSE) |>
+        htmlwidgets::onRender(
+          "function(el, x, config) {
+            if (el.sampleLabelObserver) el.sampleLabelObserver.disconnect();
+            let lastStride;
+            function updateLabels() {
+              const width = el.clientWidth - config.horizontalMargin;
+              if (width <= 0) return;
+              const stride = Math.max(1, Math.ceil(15 * config.slots / width));
+              if (stride === lastStride) return;
+              lastStride = stride;
+              const positions = [];
+              const labels = [];
+              for (let index = 0; index < config.labels.length; index += stride) {
+                positions.push(index + 1);
+                labels.push(config.labels[index]);
+              }
+              Plotly.relayout(el, {'xaxis.tickvals': positions, 'xaxis.ticktext': labels});
+            }
+            el.sampleLabelObserver = new ResizeObserver(updateLabels);
+            el.sampleLabelObserver.observe(el);
+            updateLabels();
+          }",
+          data = list(slots = slots, horizontalMargin = margins$l + margins$r,
+                      labels = as.list(sample_labels))
+        )
+    })
+
+    observeEvent(session$rootScope()$input[[paste0("plotly_click-", sample_read_source)]], {
+      click <- plotly::event_data("plotly_click", source = sample_read_source, priority = "event")
+      row <- match(click$customdata[1L], meta_df_for_dt()$SampleID)
+      req(!is.na(row))
+      selected <- selected_indices_for_apply()
+      DT::selectRows(proxy, if (row %in% selected) setdiff(selected, row) else c(selected, row))
+    })
     
     read_cap <- reactive({
       if (!isTRUE(input$cap_reads)) return(Inf)
@@ -504,16 +974,19 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
         return(invisible(NULL))
       }
       removeNotification(session$ns("invalid_read_cap"))
-      selection <- list(indices = selected_indices, cap = cap)
+      screening <- applied_contaminant_filter()
+      source_ps <- if (is.null(screening)) ps_obj_initial() else screening$ps
+      selection <- list(indices = selected_indices, cap = cap, screening = screening$settings)
       if (identical(selection, last_applied_selection())) {
         return(invisible(NULL))
       }
 
-      if (length(selected_indices) == 0) {
+      selected_samples <- intersect(meta_df_for_dt()$SampleID[selected_indices],
+                                    phyloseq::sample_names(source_ps))
+      if (length(selected_samples) == 0) {
         ps_new <- NULL
       } else {
-        selected_samples <- meta_df_for_dt()$SampleID[selected_indices]
-        ps_new <- phyloseq::prune_samples(selected_samples, ps_obj_initial())
+        ps_new <- phyloseq::prune_samples(selected_samples, source_ps)
         depths <- phyloseq::sample_sums(ps_new)
         deep_samples <- names(depths)[depths > cap]
         if (length(deep_samples) > 0L) {
@@ -538,6 +1011,20 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       last_applied_selection(selection)
       invisible(NULL)
     }
+
+    observeEvent(input$apply_contaminant_filter, {
+      result <- req(contaminant_result())
+      req(identical(result$settings, screening_settings()), !is.na(read_cap()))
+      req(result$ps)
+      applied_contaminant_filter(result)
+      apply_current_selection(selected_indices_for_apply())
+    })
+
+    observeEvent(input$undo_contaminant_filter, {
+      req(applied_contaminant_filter(), !is.na(read_cap()))
+      applied_contaminant_filter(NULL)
+      apply_current_selection(selected_indices_for_apply())
+    })
     
     observeEvent(active_tab(), {
       current_tab <- active_tab()
@@ -555,7 +1042,10 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
     output$sample_count_info <- renderText({
       req(ps_obj_initial(), meta_df_for_dt())
       total_samples <- nrow(meta_df_for_dt())
-      selected_count <- length(selected_indices_for_apply())
+      selected_ids <- meta_df_for_dt()$SampleID[selected_indices_for_apply()]
+      screening <- applied_contaminant_filter()
+      selected_count <- if (is.null(screening)) length(selected_ids) else
+        sum(selected_ids %in% phyloseq::sample_names(screening$ps))
       paste0(
         sprintf("Total: %d samples\n", total_samples),
         sprintf("Selected: %d samples", selected_count)

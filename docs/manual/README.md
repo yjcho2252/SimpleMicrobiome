@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.6 Highlights
+
+- **Preprocessing** supports three contaminant screening methods with preview, apply, and undo.
+- Plot read counts for selected samples and review feature-level removals by sample.
+- **Data Loading** includes a mock example with negative controls. Module guides now follow a common structure.
+
 ## v1.3.5 Highlights
 
 - Save loaded data in your browser and restore it on a later visit.

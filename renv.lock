@@ -9535,6 +9535,18 @@
       "Repository": "RSPM",
       "Encoding": "UTF-8"
     },
+    "microDecon": {
+      "Package": "microDecon",
+      "Version": "1.0.2",
+      "Source": "GitHub",
+      "RemoteType": "github",
+      "RemoteHost": "api.github.com",
+      "RemoteUsername": "donaldtmcknight",
+      "RemoteRepo": "microDecon",
+      "RemoteRef": "37307d844384138fbc5a052e7f158a311b9f3291",
+      "RemoteSha": "37307d844384138fbc5a052e7f158a311b9f3291",
+      "Requirements": []
+    },
     "microbiome": {
       "Package": "microbiome",
       "Version": "1.32.0",

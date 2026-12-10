@@ -1,6 +1,7 @@
-﻿# Alpha Diversity Manual
+# 1. What This Module Does
 
-## 1. What This Module Does
+## Overview
+
 Alpha Diversity quantifies **within-sample diversity** and compares those values across groups.
 This module supports four indices:
 - `Observed`
@@ -12,9 +13,18 @@ It also provides group-wise statistical comparisons with optional multiple-testi
 
 If `Within-Subject Pairing` is enabled and the selected subject ID has repeated measurements across the x-axis groups, the plot also draws subject-wise pairing lines and switches the statistical interpretation to paired logic.
 
-## 2. Left Panel Parameters (Detailed)
+## Quick Start
 
-### 2.1 Primary Group
+1. Choose a primary group and taxonomic level.
+2. Select the diversity indices you want to compare.
+3. Review the plot and rarefaction depth. Choose the appropriate test or pairing settings if needed.
+
+The results update automatically when the analysis settings change.
+
+## Inputs and Settings
+
+### Primary Group
+
 - **What it controls**: Main metadata variable used for comparison and x-axis grouping.
 - **Effect of setting**:
   - Few levels (2-4): easier pairwise interpretation.
@@ -23,7 +33,8 @@ If `Within-Subject Pairing` is enabled and the selected subject ID has repeated 
   - Use the biologically primary variable (e.g., treatment, disease class).
   - Avoid ID-like columns.
 
-### 2.2 Secondary Group
+### Secondary Group
+
 - **What it controls**: Additional stratification/facet context.
 - **Effect of setting**:
   - Helps separate subgroup patterns.
@@ -31,7 +42,7 @@ If `Within-Subject Pairing` is enabled and the selected subject ID has repeated 
 - **Recommendation**:
   - Enable only when subgroup interpretation is required.
 
-### 2.3 Index Selection (`Observed`, `Chao1`, `Shannon`, `Simpson`)
+### Index Selection (`Observed`, `Chao1`, `Shannon`, `Simpson`)
 
 All four indices are selected by default. Expand **Index Selection** to change the selection.
 - You can select one or multiple indices at once.
@@ -40,6 +51,7 @@ All four indices are selected by default. Expand **Index Selection** to change t
   - Increases interpretation scope but also figure complexity.
 
 #### Index meaning and when to use
+
 - **Observed**
   - Definition: number of observed taxa/features (raw richness count).
   - Sensitive to sequencing depth and rare taxa detection.
@@ -57,7 +69,8 @@ All four indices are selected by default. Expand **Index Selection** to change t
   - More influenced by abundant taxa than very rare taxa.
   - Use when dominance structure is important.
 
-### 2.4 Within-Subject Pairing
+### Within-Subject Pairing
+
 - **What it controls**: Enables repeated-measures pairing by subject ID.
 - **Effect of setting**:
   - On: subject-wise pairing lines can be drawn when repeated measurements exist, and pairwise statistics are interpreted as paired tests.
@@ -67,49 +80,8 @@ All four indices are selected by default. Expand **Index Selection** to change t
 - **Recommendation**:
   - Enable only for longitudinal or matched-sample designs.
 
-### 2.5 Plot Type
-- **Options**: `Violin plot` (default), `Box plot`, `Jitter plot`, and `Bar plot`.
-- **Effect of setting**:
-  - `Box plot`: shows distribution, spread, and outliers per group.
-  - `Bar plot`: emphasizes group summary (mean-like view), less detail on dispersion.
-  - `Violin plot` shows the estimated distribution, and `Jitter plot` shows individual sample values.
-- **Recommendation**:
-  - Statistical interpretation: `Box plot`
-  - Presentation summary: `Bar plot`
+### Statistical Method
 
-### 2.6 Color Palette
-- **What it controls**: Group color mapping.
-- Additional choices include Okabe–Ito, Pastel, Dynamic, Warm, and Cool.
-- **Effect of setting**:
-  - High-contrast palettes improve multi-group readability.
-- **Recommendation**:
-  - Keep a consistent palette across related figures.
-
-### 2.7 Use ggpattern (Bar plot)
-- **What it controls**: Pattern fill in bars (bar plot mode only).
-- **Effect of setting**:
-  - Improves grayscale/print accessibility.
-  - Can increase rendering complexity.
-
-### 2.8 Show p-value bars
-- **What it controls**: Whether pairwise comparison bars are drawn.
-- **Effect of setting**:
-  - Enabled: direct statistical overlay on plot.
-  - Disabled: cleaner figure, no inline significance context.
-
-### 2.9 Show only p-value < 0.05
-- Active when p-value bars are enabled.
-- **Effect of setting**:
-  - Enabled: only significant comparisons displayed.
-  - Disabled: all pairwise comparisons shown (can clutter plot).
-
-### 2.10 Show as significant marks
-- Active when p-value bars are enabled.
-- **Effect of setting**:
-  - Enabled: symbolic marks (compact display).
-  - Disabled: numeric p-values in scientific notation with three significant digits for nonzero values.
-
-### 2.11 Statistical Method
 - **Options**: `Wilcoxon`, `T-test`, `Kruskal-Wallis`
 - **When to use**:
   - `Wilcoxon`: safer for non-normal/skewed distributions.
@@ -118,7 +90,8 @@ All four indices are selected by default. Expand **Index Selection** to change t
 - **Recommendation**:
   - Default to `Wilcoxon` for robust microbiome exploratory comparison.
 
-### 2.12 Pairwise Multiple Testing Correction
+### Pairwise Multiple Testing Correction
+
 - **Options**: `None`, `Holm`, `BH`, `Bonferroni`
 - **Effect of setting**:
   - `None`: most sensitive, highest false-positive risk.
@@ -128,27 +101,11 @@ All four indices are selected by default. Expand **Index Selection** to change t
 - **Recommendation**:
   - Use `BH` for routine reporting.
 
-### 2.13 Plot Width / Plot Height / Base Font Size
-- **What it controls**: readability of multi-group/multi-index output.
-- The plot defaults to 500 × 700 px, with a base font size of 14 and dot size of 4. The plot chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current plot. Resizing keeps the current angle.
-- Use **Plot (PNG)** and **Data (TSV)** in the **Download** section at the bottom of the left panel.
-- **Practical guidance**:
-  - Many groups or long labels -> increase width.
-  - Many selected indices -> increase height.
-  - Presentation figure -> increase base font.
-
-### 2.14 Taxonomic Level
+### Taxonomic Level
 
 The default **ASV** setting calculates diversity from individual input features. Choose a rank from the uploaded taxonomy table to aggregate counts at that rank after rarefaction and before diversity indices are calculated. The plot title and **Data (TSV)** filename identify the selected level.
 
-## 3. Pairing and Test Behavior
-- When `Within-Subject Pairing` is enabled:
-  - Pairing lines are drawn only for subjects with repeated measurements across the selected x-axis groups.
-  - Two-group comparisons use paired `t-test` or paired `Wilcoxon signed-rank test`.
-  - Three or more x-axis groups use `Friedman test` for the overall repeated-measures comparison.
-- When pairing is enabled but the data do not contain repeated measurements for the selected subject ID, the app keeps the comparison in the figure but indicates that pairing is not ready.
-
-## 4. Rarefaction Depth Rule
+### Rarefaction Depth Rule
 
 The figure legend reports the applied rarefaction depth in reads per sample. If the 100,000-read cap reduces the depth, the legend also reports the minimum sample depth before applying the cap.
 - Alpha diversity is computed after rarefaction.
@@ -156,34 +113,110 @@ The figure legend reports the applied rarefaction depth in reads per sample. If 
   - `rarefaction depth = min(min(sample sums), 100000)`
 - If raw minimum sample depth is above `100000`, the app caps to `100000` and shows this in the status text.
 
-## 5. How Parameter Choices Change Interpretation
+## Display Options
 
-### Scenario A: Richness-focused question
+### Plot Type
+
+- **Options**: `Violin plot` (default), `Box plot`, `Jitter plot`, and `Bar plot`.
+- **Effect of setting**:
+  - `Box plot`: shows distribution, spread, and outliers per group.
+  - `Bar plot`: emphasizes group summary (mean-like view), less detail on dispersion.
+  - `Violin plot` shows the estimated distribution, and `Jitter plot` shows individual sample values.
+- **Recommendation**:
+  - Statistical interpretation: `Box plot`
+  - Presentation summary: `Bar plot`
+
+### Color Palette
+
+- **What it controls**: Group color mapping.
+- Additional choices include Okabe–Ito, Pastel, Dynamic, Warm, and Cool.
+- **Effect of setting**:
+  - High-contrast palettes improve multi-group readability.
+- **Recommendation**:
+  - Keep a consistent palette across related figures.
+
+### Use ggpattern (Bar plot)
+
+- **What it controls**: Pattern fill in bars (bar plot mode only).
+- **Effect of setting**:
+  - Improves grayscale/print accessibility.
+  - Can increase rendering complexity.
+
+### Show p-value bars
+
+- **What it controls**: Whether pairwise comparison bars are drawn.
+- **Effect of setting**:
+  - Enabled: direct statistical overlay on plot.
+  - Disabled: cleaner figure, no inline significance context.
+
+### Show only p-value < 0.05
+
+- Active when p-value bars are enabled.
+- **Effect of setting**:
+  - Enabled: only significant comparisons displayed.
+  - Disabled: all pairwise comparisons shown (can clutter plot).
+
+### Show as significant marks
+
+- Active when p-value bars are enabled.
+- **Effect of setting**:
+  - Enabled: symbolic marks (compact display).
+  - Disabled: numeric p-values in scientific notation with three significant digits for nonzero values.
+
+### Plot Width / Plot Height / Base Font Size
+
+- **What it controls**: readability of multi-group/multi-index output.
+- The plot defaults to 500 × 700 px, with a base font size of 14 and dot size of 4. The plot chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current plot. Resizing keeps the current angle.
+- **Practical guidance**:
+  - Many groups or long labels -> increase width.
+  - Many selected indices -> increase height.
+  - Presentation figure -> increase base font.
+
+## Results and Exports
+
+- Use **Plot (PNG)** and **Data (TSV)** in the **Download** section at the bottom of the left panel.
+
+### Pairing and Test Behavior
+
+- When `Within-Subject Pairing` is enabled:
+  - Pairing lines are drawn only for subjects with repeated measurements across the selected x-axis groups.
+  - Two-group comparisons use paired `t-test` or paired `Wilcoxon signed-rank test`.
+  - Three or more x-axis groups use `Friedman test` for the overall repeated-measures comparison.
+- When pairing is enabled but the data do not contain repeated measurements for the selected subject ID, the app keeps the comparison in the figure but indicates that pairing is not ready.
+
+## Presets
+
+### Interpretation Examples
+
+#### Scenario A: Richness-focused question
+
 - Use `Observed` + `Chao1`.
 - Prefer `Box plot` to inspect group spread.
 - Use `Wilcoxon` + `BH` for robust pairwise inference.
 - If the design is repeated-measures, enable `Within-Subject Pairing` and provide the correct subject ID before interpreting the p-values.
 
-### Scenario B: Community balance question
+#### Scenario B: Community balance question
+
 - Use `Shannon` + `Simpson`.
 - If one group is highly dominated by few taxa, Simpson often highlights it strongly.
 
-### Scenario C: Clean publication figure
+#### Scenario C: Clean publication figure
+
 - Use limited index set (1-2 indices).
 - Turn on p-value bars, keep corrected method (`BH` or `Holm`).
 - Increase width/height and base font for readability.
 - For repeated-measures data, verify that pairing lines appear before finalizing the figure.
 
-## 6. Common Pitfalls
-- Comparing p-values without checking group sample sizes.
-- Treating different indices as interchangeable evidence.
-- Reporting uncorrected pairwise significance when many comparisons exist.
-- Over-interpreting bar plots without distribution context.
-
-## 7. Minimal Recommended Preset
 - Indices: `Chao1`, `Shannon`
 - Plot type: `Box plot`
 - Statistical method: `Wilcoxon`
 - Multiple testing correction: `BH`
 - p-value bars: On
 - Show only p < 0.05: On
+
+## Troubleshooting
+
+- Comparing p-values without checking group sample sizes.
+- Treating different indices as interchangeable evidence.
+- Reporting uncorrected pairwise significance when many comparisons exist.
+- Over-interpreting bar plots without distribution context.

@@ -1,38 +1,41 @@
-﻿# Data Loading Manual
+# 1. What This Module Does
 
-## 1. What This Module Does
+## Overview
+
 Loads all base inputs required by downstream modules.
 
-## 2. Left Panel Parameters
+## Quick Start
 
-### 2.1 Feature table upload
+1. Open **Data Loading**.
+2. Upload the feature, taxonomy, and metadata tables, or click **Load Example**. To resume a saved session, click **Load Session** in the same browser profile.
+3. Confirm the load succeeded and open **Preprocessing**.
+
+## Inputs and Settings
+
+### Feature table upload
+
 - Use an abundance or count matrix with features (ASVs or OTUs) in rows and samples in columns. Put feature IDs in the first column and sample IDs in the header row.
 - If orientation/header is wrong, most downstream modules fail silently or show empty selectors.
 
-### 2.2 Taxonomy table upload
+### Taxonomy table upload
+
 - Maps feature IDs to taxonomic ranks.
 - Determines whether modules can display/test at Genus/Species/etc.
 - Current modules support taxonomy selection up to `Strain` where available.
 
-### 2.3 Metadata upload
+### Metadata upload
+
 - Upload a TSV, CSV, TXT, XLSX, or XLS file. For Excel workbooks, the app reads the first worksheet and uses its first row as column headers.
 - Use `SampleID` as the first column header. Store IDs with leading zeros as text in Excel so they match the abundance table.
 - Defines grouping/covariate columns used throughout app.
 - Column types (categorical vs numeric) affect available analyses and model behavior.
 
-### 2.4 Example data load/download
-- Selects and loads a known-valid demo set to validate app state quickly.
-- Available example datasets include the HMP V3-V5 body-site cohort and the SprockettTH multi-age fecal cohort.
-- `Load Example` loads the currently selected example dataset into the app.
-- `Download Example` exports the currently selected example dataset as a zip file.
-- Useful to isolate whether issues are data-specific.
-- While the data are being parsed and validated, the file-load status area shows a waiting message and a spinner only during active processing.
-
-### 2.5 Bundled example datasets
+### Bundled example datasets
 
 The bundled example datasets are compact, app-ready subsets. They are intended for testing the workflow and learning the modules, not as complete reproductions of the original studies.
 
 #### HMP V3-V5 body-site cohort
+
 - Source: Human Microbiome Project V3-V5 16S rRNA gene data from Qiita study ID 1928.
 - Current bundled subset: 80 samples and 2,895 features.
 - Biological scope: oral, skin, and stool body habitats, with body-site labels including buccal mucosa, supragingival plaque, tongue dorsum, anterior nares, right antecubital fossa, and stool.
@@ -42,6 +45,7 @@ The bundled example datasets are compact, app-ready subsets. They are intended f
 - References: Human Microbiome Project Consortium, 2012; Gonzalez et al., 2018.
 
 #### SprockettTH multi-age fecal cohort
+
 - Source: `microbiomeDataSets::SprockettTHData()`.
 - Original dataset scope: 16S rRNA gene profiling data from Bolivia, Finland, and Bangladesh, including adults, children, and infants with longitudinal sampling.
 - Current bundled subset: Bolivia, Finland, and Bangladesh; 20 subjects per country; 2 fecal/stool timepoints per subject; 120 samples and 1,276 retained features.
@@ -49,11 +53,30 @@ The bundled example datasets are compact, app-ready subsets. They are intended f
 - Useful grouping variables: `Country` for between-country contrasts, `Age_Class` or `Age_Group` for age-related analyses, and `Subject_ID` for paired or repeated-measures workflows where supported.
 - References: Sprockett et al., 2020; Subramanian et al., 2014; Vatanen et al., 2016; `microbiomeDataSets` SprockettTHData reference page.
 
-### 2.6 QIIME 2 artifacts
+#### Mock Community with Negative Controls
+
+- Includes 27 samples, with 21 mock-community samples and six no-template controls.
+- To try **Contaminant Screening** in **Preprocessing**, choose `type` as the negative control column and `NTC` as the negative control value.
+
+### QIIME 2 artifacts
+
 - Upload `table.qza` in the feature-table field and `taxonomy.qza` in the taxonomy field. You can mix QZA and TSV files.
 - The app sends QZA files to the configured Converter service and validates the returned TSV tables. You can also use the standalone QZA Converter and upload its TSV outputs.
 
-### 2.7 Browser session storage
+## Results and Exports
+
+After a successful load, move to **Preprocessing**. Use the example download or browser session controls to reuse data.
+
+### Example data load/download
+
+- Selects and loads a known-valid demo set to validate app state quickly.
+- Available example datasets include the HMP V3-V5 body-site cohort, the SprockettTH multi-age fecal cohort, and Mock Community with Negative Controls.
+- `Load Example` loads the currently selected example dataset into the app.
+- `Download Example` exports the currently selected example dataset as a zip file.
+- Useful to isolate whether issues are data-specific.
+- While the data are being parsed and validated, the file-load status area shows a waiting message and a spinner only during active processing.
+
+### Browser session storage
 
 **Load Session** and **Save Session** sit side by side to the right of the **Data Input** heading.
 
@@ -63,12 +86,14 @@ The bundled example datasets are compact, app-ready subsets. They are intended f
 
 Each save replaces the previous saved session for that app address. Clearing the site's browser data removes the saved session. A saved session starts you at the data-loading stage. Apply your preprocessing filters and analysis settings again after restoring it.
 
-## 3. Validation Checklist
+## Troubleshooting
+
 - Sample IDs overlap across feature table and metadata.
 - Feature IDs overlap between feature and taxonomy tables.
 - Metadata grouping columns have expected levels and limited missing values.
 
-## 4. References
+## References
+
 - Bolyen E, Rideout JR, Dillon MR, Bokulich NA, Abnet CC, et al. 2019. Reproducible, interactive, scalable and extensible microbiome data science using QIIME 2. Nature Biotechnology. 37: 852-857.
 - Callahan BJ, McMurdie PJ, Rosen MJ, Han AW, Johnson AJ, et al. 2016. DADA2: High-resolution sample inference from Illumina amplicon data. Nature Methods. 13: 581-583.
 - Gonzalez A, Navas-Molina JA, Kosciolek T, McDonald D, Vazquez-Baeza Y, et al. 2018. Qiita: rapid, web-enabled microbiome meta-analysis. Nature Methods. 15: 796-798.

@@ -1,45 +1,61 @@
 # Association Heatmap Manual
 
-## 1. What This Module Does
+## Overview
+
 Association Heatmap visualizes associations between taxa and metadata groups as a matrix.
 The module supports abundance-based associations and prevalence-based binary associations.
 Use the sample-level view to inspect individual samples, or the grouped view to compare groups and display significance marks.
 
-## 2. Left Panel Parameters
+## Quick Start
 
-### 2.1 Primary grouping variable
+1. Choose a primary grouping variable and taxonomic level.
+2. Choose an association mode and a sample or group view.
+3. Inspect the heatmap legend and click a cell for its details.
+
+The results update automatically when the analysis settings change.
+
+## Inputs and Settings
+
+### Primary grouping variable
+
 - Defines the metadata variable used for group-aware association summaries.
 - All primary levels are included. In Individual Samples, each primary level defines a panel.
 - Choose `All Metadata Variables` to test each selected variable separately against each taxon. All eligible variables start selected in `Metadata Variables`. `SampleID` is excluded.
 
-### 2.2 Secondary grouping variable
+### Secondary grouping variable
+
 - Choose `None` to use the primary variable alone. In Individual Samples, a secondary variable divides each primary panel into labeled subpanels.
 - In Group Summary, categorical secondary groups are compared within each primary panel. Panels share a color scale and secondary-column order.
 - For a continuous secondary variable in Group Summary, the correlation pools samples with a recorded primary level.
 - Small subgroup sample sizes can make associations unstable.
 
-### 2.3 Group type
+### Group type
+
 - Options: `Auto`, `Continuous`, `Categorical`.
 - `Auto` infers the group type from metadata values.
 - Continuous and categorical groups are interpreted differently in association calculations and legends.
 
-### 2.4 Taxonomic level
+### Taxonomic level
+
 - Available options are `Genus`, `Species`, and `Strain`, depending on the taxonomy table.
 - Lower levels are more specific and sparse.
 - Higher levels are usually more stable and readable.
 
-### 2.5 Association mode
+### Association mode
+
 - `Abundance-based`: uses abundance values.
 - `Prevalence-based (binary)`: binarizes taxa to presence/absence before computing associations.
 - Prevalence mode is useful when detection patterns are more relevant than abundance magnitude.
 
-### 2.6 Heatmap value scale
+### Heatmap value scale
+
 - `Raw`: shows the association values on the original module scale.
 - `Z-score (by taxa)`: standardizes values by taxa to emphasize relative patterns.
 - `Log color scale (%)`: emphasizes low relative abundances in TSS sample and categorical group views. The legend and cell labels use percentages and show 0% separately. The TSV reports the original proportions, and tests use the TSS values.
 - Do not compare color intensity across heatmaps unless value scale and settings are the same.
 
-### 2.7 Advanced options
+### Advanced options
+
 - `Data transform`: `Relative abundance (TSS)` or `Centered log-ratio (CLR)` for abundance-based calculations. TSS uses each sample's total count before the prevalence and Max Taxa filters in every view.
 - `Correlation method`: `Pearson` or `Spearman` for abundance-based calculations.
 - `Prevalence filter (%)`: removes low-prevalence taxa before heatmap construction.
@@ -52,47 +68,53 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 
 For signed color scales that use a data-dependent range, the range is symmetric around zero and typically uses the 98th percentile of the absolute values of the displayed cells.
 
-### 2.8 Display Options
+## Display Options
+
 - **Plot Width (px)** and **Plot Height (px)** show the calculated dimensions. Edit either value directly under **Display Options**. Changes to the analysis settings, taxa selection, or axis orientation restore the calculated dimensions. Use **Base Font Size** to adjust text.
 - The heatmap chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current heatmap. Resizing keeps the current angle.
 - `Swap X and Y Axes` puts taxa in columns and row names on the right. Group labels and sample dendrograms move to the side. The plot and PNG follow the selected orientation. The matrix TSV lists taxa as rows.
 - In dense sample views with swapped axes, the app may show labels for only some sample IDs while displaying every sample row.
 
-## 3. Result Interpretation
+## Results and Exports
 
-### 3.1 Abundance-based mode
+### Abundance-based mode
+
 - Values summarize abundance-based association direction and magnitude.
 - Positive values indicate positive association.
 - Negative values indicate inverse association.
 - The selected transform and correlation method affect the scale and interpretation.
 
-### 3.2 Prevalence-based mode
+### Prevalence-based mode
+
 - Taxa are converted to binary present/absent values.
 - For categorical groups, values reflect directional prevalence differences between group contexts.
 - This mode answers detection-pattern questions rather than abundance-magnitude questions.
 
-### 3.3 FDR masking
+### FDR masking
+
 - When enabled, non-significant cells are masked based on the selected q-value cutoff.
 - Masking improves readability but can hide borderline cells.
 - Report the q cutoff when exporting or presenting masked heatmaps.
 
-### 3.4 Dendrograms
+### Dendrograms
+
 - Row/column dendrograms cluster similar association profiles.
 - Clustering is descriptive and depends on the selected values and scale.
 
-### 3.5 All Metadata Variables
+### All Metadata Variables
 
 - `Cell Color` defaults to `Effect direction and size`. Abundance uses correlation coefficients and prevalence uses log odds ratios. In the effect view, gray cells include overall tests of variables with three or more levels.
 - An asterisk marks a cell at or below the FDR cutoff. FDR is recalculated across the selected variables and tested taxa whenever the variable selection changes.
 - Click a cell for the test, q-value, effect, or level summaries. Use `FDR-adjusted significance` to color cells by `−log10(q-value)`, the value also reported in the matrix TSV.
 
-### 3.6 Taxa Comparison preview
+### Taxa Comparison preview
 
 - Click a taxon cell in **Group Summary** or **Individual Samples** to open a **Taxa Comparison** preview using the heatmap's samples and transformed values. The card shows the clicked cell's value and q-value when available. Plot brackets follow the Taxa Comparison pairwise settings.
 
-## 4. Practical Presets
+## Presets
 
 ### Preset A: Abundance association scan
+
 - Association mode: `Abundance-based`
 - Transform: `CLR`
 - Correlation method: `Pearson` or `Spearman`
@@ -100,23 +122,27 @@ For signed color scales that use a data-dependent range, the range is symmetric 
 - FDR masking: off for first-pass exploration
 
 ### Preset B: Detection-pattern scan
+
 - Association mode: `Prevalence-based (binary)`
 - Moderate prevalence filter
 - Value scale: `Raw`
 - FDR masking: optional for report figures
 
 ### Preset C: Report-ready matrix
+
 - Curated selected taxa
 - FDR masking on with reported cutoff
 - Larger cell dimensions for label readability
 
-## 5. Common Pitfalls
+## Troubleshooting
+
 - Comparing colors across heatmaps with different value scales or transforms.
 - Treating masked cells as zero values; masked means not displayed under the selected FDR rule.
 - Overloading too many taxa into one matrix.
 - Interpreting association as causation.
 
-## 6. Recommended Reporting Items
+## Reporting Checklist
+
 - Primary/subgroup setup
 - Group type
 - Taxonomic level

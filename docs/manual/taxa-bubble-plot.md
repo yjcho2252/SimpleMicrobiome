@@ -1,13 +1,28 @@
 # Taxa Bubble Plot Manual
 
-Use Taxa Bubble Plot to compare how often taxa are detected and how abundant they are across groups.
+## Overview
 
-1. Choose a grouping variable. Choose **ASV** or an available taxonomic rank. The initial selection is **Genus** when available and **ASV** otherwise.
-2. Set **Top Taxa by Mean Relative Abundance** to control how many taxa are included.
-3. Under **Display Options**, choose what bubble size and color represent. Read both legends when comparing groups. Prevalence is the percentage of samples in a group in which the taxon was detected. Mean relative abundance summarizes the taxon's share of reads across samples in the group.
+Taxa Bubble Plot compares how often taxa are detected and how abundant they are across groups.
 
-Edit **Plot Width (px)** and **Plot Height (px)** directly under **Display Options**. Changing the grouping, taxonomic level, or number of taxa restores the automatically calculated dimensions.
+## Quick Start
 
-Use **Plot (PNG)** to save the figure and **Summary (TSV)** to export the underlying group summaries.
+1. Choose a grouping variable and taxonomic level.
+2. Set **Top Taxa by Mean Relative Abundance**.
+3. Check the size and color legends, then export the plot or summary as needed.
 
-By default, the plot shows the top 20 taxa, with bubble size representing prevalence and the **Blues** palette using **Auto** color mapping. Choose **Fixed color** to give all bubbles the same color.
+The results update automatically when the analysis settings change.
+
+## Inputs and Settings
+
+- **Taxonomic Level**. Choose **ASV** or an available rank. The initial selection is **Genus** when available and **ASV** otherwise.
+- **Top Taxa by Mean Relative Abundance**. Controls how many taxa are included. The default is 20.
+
+## Display Options
+
+- **Bubble Size** and **Bubble Color** control what each visual feature represents. Size represents prevalence by default. The default color palette is **Blues**, with **Auto** color mapping. Choose **Fixed color** to give all bubbles the same color.
+- Edit **Plot Width (px)** and **Plot Height (px)** directly. Changing the grouping, taxonomic level, or number of taxa restores the automatically calculated dimensions.
+
+## Results and Exports
+
+- Prevalence is the percentage of samples in a group in which the taxon was detected. Mean relative abundance summarizes the taxon's share of reads across samples in that group. Read both legends when comparing groups.
+- Use **Plot (PNG)** to save the figure and **Summary (TSV)** to export the underlying group summaries.

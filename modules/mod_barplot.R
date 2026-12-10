@@ -686,12 +686,12 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
 
     barplot_data <- reactive({
       tryCatch(barplot_summary(),
-        `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE)
+        `analysis-queue-pending` = function(e) req(FALSE)
       )
     })
 
     req_barplot_ready <- function() {
-      req(tryCatch(barplot_data(), error = function(e) NULL), cancelOutput = TRUE)
+      req(tryCatch(barplot_data(), error = function(e) NULL))
     }
 
     barplot_matrix_reactive <- reactive({

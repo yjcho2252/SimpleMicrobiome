@@ -1,12 +1,31 @@
 # Taxa Correlogram Manual
 
-Use Taxa Correlogram to visualize pairwise correlations between taxa across samples.
+## Overview
 
-1. Analyze all samples or use **Primary Grouping Variable** and **Group Level to Include** to focus on a subset.
-2. Choose **ASV** or an available taxonomic rank. The initial selection is **Genus** when available and **ASV** otherwise. Use **Prevalence Filter (%)** and **Max Taxa** to limit the matrix. Eligible taxa are ranked by mean relative abundance.
-3. Choose abundance-based or presence/absence association. For abundance, select CLR or TSS and Pearson or Spearman correlation. The presence/absence mode uses phi correlation.
-4. Read the circle color for the sign and the circle size for the magnitude of each correlation. Use **Mask Non-Significant Pairs (FDR)** and **FDR Cutoff (q)** to hide pairs above the adjusted significance threshold.
+Taxa Correlogram visualizes pairwise correlations between taxa across samples.
 
-Use **Plot (PNG)** to save the figure and **Matrix (TSV)** to export the pairwise results. Correlation describes an association across samples and does not establish a direct interaction.
+## Quick Start
 
-The default prevalence filter is 10%, and **Max Taxa** is 20. FDR masking and significance marks are off by default, and the q cutoff is 0.05. **Cluster Taxa** is on, the default palette is blue–red, and the maximum circle size is 8. The base font size is 11. The app calculates the plot dimensions from the number of taxa. Edit **Plot Width (px)** and **Plot Height (px)** directly under **Display Options**. Changing the analysis settings or taxa selection restores the calculated dimensions.
+1. Analyze all samples or choose a subset.
+2. Choose a taxonomic level and an association mode.
+3. Read the matrix using the color and size legends, then export it as needed.
+
+The results update automatically when the analysis settings change.
+
+## Inputs and Settings
+
+- **Primary Grouping Variable** and **Group Level to Include** select a subset of samples.
+- **Taxonomic Level**. Choose **ASV** or an available rank. The initial selection is **Genus** when available and **ASV** otherwise.
+- **Prevalence Filter (%)** and **Max Taxa** limit the matrix. Eligible taxa are ranked by mean relative abundance. The defaults are 10% and 20 taxa.
+- Choose abundance-based or presence/absence association. For abundance, select CLR or TSS and Pearson or Spearman correlation. Presence/absence uses phi correlation.
+
+## Display Options
+
+- **Mask Non-Significant Pairs (FDR)** hides pairs above the selected **FDR Cutoff (q)**. Masking and significance marks are off by default, and the q cutoff is 0.05.
+- **Cluster Taxa** is on by default. The default palette is blue–red, the maximum circle size is 8, and the base font size is 11.
+- Edit **Plot Width (px)** and **Plot Height (px)** directly. The app calculates the dimensions from the number of taxa. Changing the analysis settings or taxa selection restores the calculated dimensions.
+
+## Results and Exports
+
+- Circle color indicates the sign of each correlation, and circle size indicates its magnitude. Interpret the correlation as an association across samples.
+- Use **Plot (PNG)** to save the figure and **Matrix (TSV)** to export the pairwise results.

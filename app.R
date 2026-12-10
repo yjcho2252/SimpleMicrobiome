@@ -23,6 +23,7 @@ library(ggpattern)
 library(httr2)
 library(readr)
 library(dplyr)
+library(microDecon)
 
 app_script_path <- tryCatch({
   normalizePath(sys.frame(1)$ofile, winslash = "/", mustWork = FALSE)
@@ -79,7 +80,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.5", class = "navbar-app-version")
+      tags$span("v1.3.6", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),

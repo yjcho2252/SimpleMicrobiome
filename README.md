@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.3.5**. See the [release notes](docs/releases/2026-12-09-v1.3.5.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.3.6**. See the [release notes](docs/releases/2026-12-10-v1.3.6.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -59,11 +59,11 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.3.5 Highlights
+## v1.3.6 Highlights
 
-- Save and restore loaded data in the same browser profile.
-- Adjust plot dimensions with updated display controls.
-- Analyze Alpha Diversity by taxonomic rank and export full matrices from Taxa Bar Plot and Taxa Comparison.
+- Preview, apply, and undo contaminant screening with decontam, the MicrobIEM ratio filter, or microDecon.
+- Plot read counts for selected samples and inspect which features lost reads in each sample.
+- Try the mock community example with negative controls and follow the standardized module guides.
 
 ## How to Use
 
@@ -177,6 +177,10 @@ package versions and GitHub commits recorded in `renv.lock`:
 ```r
 source("install.R")
 ```
+
+The installer restores and verifies `decontam` and the pinned GitHub revision
+of `microDecon` for optional contaminant screening in **Preprocessing**.
+The MicrobIEM ratio calculation uses the app's existing R environment.
 
 #### 3) Run the app
 
