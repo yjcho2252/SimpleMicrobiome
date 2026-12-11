@@ -134,6 +134,7 @@ mod_spieceasi_ui <- function(id) {
         ))
       ),
       mainPanel(
+        width = 10,
         h4("SPIEC-EASI Network"),
         analysis_run_view(ns, "run_network_btn", loading_label = "SPIEC-EASI results",
           tags$div(

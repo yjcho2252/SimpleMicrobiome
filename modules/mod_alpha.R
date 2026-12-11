@@ -122,6 +122,7 @@ mod_alpha_ui <- function(id) {
         )
       ),
       mainPanel(
+        width = 10,
         h4("Alpha Diversity"),
         plot_data_wait_view(ns,
           diversity_plot_stage(ns, "alpha_plot_stage", "alpha_plot_ui", "alpha diversity plot", 500, 700),

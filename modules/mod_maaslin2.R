@@ -146,6 +146,7 @@ mod_maaslin2_ui <- function(id) {
         )
       ),
       mainPanel(
+        width = 10,
         h4("MaAsLin2"),
         analysis_run_view(ns, "run_maaslin2_btn", loading_label = "MaAsLin2 results",
           tags$div(

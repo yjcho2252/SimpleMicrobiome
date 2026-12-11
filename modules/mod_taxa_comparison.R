@@ -279,7 +279,7 @@ mod_taxa_comparison_ui <- function(id) {
         taxa_full_matrix_ui(ns)
       ),
       mainPanel(
-        width = 9,
+        width = 10,
         h4("Taxa Comparison"),
         div(
           class = "taxa-comparison-result",

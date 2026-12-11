@@ -57,7 +57,7 @@ mod_upset_ui <- function(id) {
       )
     ),
     mainPanel(
-      width = 9,
+      width = 10,
       h4("Core & Indicator Taxa"),
       automatic_analysis_view(ns,
         conditionalPanel("input.analysis_mode === 'core'", ns = ns,
@@ -391,7 +391,8 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       },
       maximum = c(width = 3000, height = 2400)
     )
-    indval_width <- reactive(size_overrides()$width %||% max(650L, 320L + 22L * nrow(indicator_groups())))
+    default_upset_width <- function(pattern_count) max(480L, 320L + 17L * pattern_count)
+    indval_width <- reactive(size_overrides()$width %||% default_upset_width(nrow(indicator_groups())))
     indval_height <- reactive(size_overrides()$height %||% max(430L, 270L + 24L * length(indicator_group_order())))
     output$indval_plot_container <- renderUI({
       req(identical(input$analysis_mode, "indval"))
@@ -506,7 +507,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
 
     dimensions <- reactive({
       overrides <- size_overrides()
-      c(width = overrides$width %||% max(650, 320 + 22 * nrow(plotted_core_patterns())),
+      c(width = overrides$width %||% default_upset_width(nrow(plotted_core_patterns())),
         height = overrides$height %||% max(430, 270 + 24 * length(ComplexHeatmap::set_size(combinations()))))
     })
 
@@ -536,7 +537,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         comb_order = seq_along(sizes),
         row_names_gp = grid::gpar(fontfamily = "sans", fontsize = plot_axis_label_size(font, 11),
                                   fontface = "bold", col = "black"),
-        comb_col = intersection_color, pt_size = grid::unit(2.5, "mm"), lwd = 1.7,
+        comb_col = intersection_color, pt_size = grid::unit(4, "mm"), lwd = 1.7,
         bg_col = c("#F3F6F8", "#FFFFFF"), bg_pt_col = "#CFD8DF",
         top_annotation = ComplexHeatmap::upset_top_annotation(
           m, height = top_height, gp = grid::gpar(fill = intersection_color), annotation_name_gp = annotation_font,

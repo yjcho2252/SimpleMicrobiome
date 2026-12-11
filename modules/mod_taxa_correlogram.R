@@ -67,7 +67,7 @@ mod_taxa_correlogram_ui <- function(id) {
       )
     ),
     mainPanel(
-      width = 9,
+      width = 10,
       h4("Taxa Correlogram"),
       automatic_analysis_view(ns,
         div(

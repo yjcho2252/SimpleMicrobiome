@@ -236,7 +236,7 @@ mod_beta_ui <- function(id) {
       ),
       
       mainPanel(
-        width = 9,
+        width = 10,
         h4("Beta Diversity"),
         plot_data_wait_view(ns,
           tags$div(
@@ -263,7 +263,7 @@ mod_beta_ui <- function(id) {
 
           uiOutput(ns("beta_results_separator")),
           uiOutput(ns("beta_results_boxes")),
-          uiOutput(ns("bioenv_results_ui"))
+          with_plot_loading_message(uiOutput(ns("bioenv_results_ui")), "BIOENV results")
         )
       )
     )
@@ -1649,6 +1649,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
     trigger = envfit_request)
     register_queue_button(envfit, envfit_running, session, "toggle-envfit-run-btn",
                           "run_envfit", "Run EnvFit")
+    observe({
+      pending <- (isTRUE(input$show_cluster_labels) && cluster_running()) ||
+        (isTRUE(input$show_envfit_vectors) && envfit_running())
+      session$sendCustomMessage("analysis-queue-result-pending", list(
+        id = session$ns("beta_tab_container"), pending = pending
+      ))
+    })
     observe({
       outcome <- queued_analysis_outcome(envfit)
       if (outcome$ok) {

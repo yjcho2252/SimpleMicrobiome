@@ -1,3 +1,41 @@
+barplot_cluster_samples <- function(request) {
+  groups <- request$groups
+  labels <- names(groups)
+  panels <- lapply(seq_along(groups), function(i) {
+    ids <- sort(groups[[i]])
+    abundance <- t(request$abundance[, ids, drop = FALSE])
+    totals <- rowSums(abundance)
+    populated <- ids[totals > 0]
+    tree <- if (length(populated) > 1L) {
+      relative <- abundance[populated, , drop = FALSE] / totals[populated]
+      stats::hclust(vegan::vegdist(relative, method = "bray"), method = "average")
+    }
+    if (!is.null(tree)) populated <- tree$labels[tree$order]
+    ordered <- c(populated, ids[totals == 0])
+    leaf_x <- setNames(seq_along(ordered), ordered)
+    segments <- data.frame(x = numeric(), xend = numeric(), height = numeric(),
+                           yend = numeric(), group = character())
+    if (!is.null(tree)) {
+      centers <- numeric(length(tree$height))
+      branches <- lapply(seq_along(tree$height), function(j) {
+        children <- tree$merge[j, ]
+        x <- vapply(children, function(child) {
+          if (child < 0L) leaf_x[[tree$labels[-child]]] else centers[child]
+        }, numeric(1))
+        y <- vapply(children, function(child) if (child < 0L) 0 else tree$height[child], numeric(1))
+        height <- tree$height[j]
+        centers[j] <<- mean(x)
+        data.frame(x = c(x, x[1L]), xend = c(x, x[2L]),
+                   height = c(y, height), yend = height, group = labels[i])
+      })
+      segments <- do.call(rbind, branches)
+    }
+    list(order = ordered, segments = segments)
+  })
+  list(order = unlist(lapply(panels, `[[`, "order"), use.names = FALSE),
+       segments = do.call(rbind, lapply(panels, `[[`, "segments")))
+}
+
 ## UI
 mod_barplot_ui <- function(id) {
   ns <- NS(id)
@@ -46,6 +84,10 @@ mod_barplot_ui <- function(id) {
       .taxa-barplot-stage:has(> .shiny-output-error) > .taxa-plot-loading {
         display: none;
       }
+      .taxa-barplot-stage:has([data-plot-refresh-visible]) .plot-status[data-plot-status=loading] {
+        display: none;
+      }
+      [data-shiny-busy-spinners] .taxa-barplot-stage .recalculating::after { content: none; }
     ")),
     tags$style(HTML(sprintf(
       "#%s .shiny-options-group label, #%s .shiny-options-group label { font-size: 12px; }",
@@ -57,7 +99,7 @@ mod_barplot_ui <- function(id) {
         h4(icon("chart-bar"), "Taxa Bar Plot"),
         hr(),
         
-        profile_group_selectors(ns, "group_var", "Primary Group (Facet)",
+        profile_group_selectors(ns, "group_var", "Primary Group",
                                 "secondary_var", "Secondary Group (Optional)"),
 
         uiOutput(ns("shared_sort_notice")),
@@ -68,7 +110,8 @@ mod_barplot_ui <- function(id) {
                       choices = c(
                         "Top Taxa Abundance" = "taxa_top1",
                         "Sample Name" = "sample_name",
-                        "Metadata Variable" = "metadata_var"
+                        "Metadata Variable" = "metadata_var",
+                        "Hierarchical Clustering" = "hierarchical"
                       ),
                       selected = "taxa_top1"),
 
@@ -92,6 +135,13 @@ mod_barplot_ui <- function(id) {
                                 "Group Mean" = "Group_Mean"),
                     selected = "Sample"),        
         
+        conditionalPanel(
+          condition = paste0("input['", ns("plot_mode"), "'] == 'Sample'"),
+          selectInput(ns("group_display"), "Group Display",
+                      choices = c("Facets" = "facets", "Group Color Bars" = "color_bars"),
+                      selected = "facets")
+        ),
+
         selectInput(ns("tax_level"), "Taxonomic Level",
                     choices = tax_ranks,
                     selected = "Genus"),        
@@ -156,9 +206,10 @@ mod_barplot_ui <- function(id) {
         taxa_full_matrix_ui(ns)
       ),
       mainPanel(
-        width = 9,
+        width = 10,
         h4("Taxa Bar Plot"),
         div(
+          id = ns("barplot_view"),
           class = "taxa-barplot-view",
           uiOutput(ns("barplot_title")),
           div(
@@ -684,10 +735,43 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
                       resolve_taxa_selection = resolve_taxa_selection),
     report_errors = TRUE)
 
-    barplot_data <- reactive({
-      tryCatch(barplot_summary(),
-        `analysis-queue-pending` = function(e) req(FALSE)
+    clustering_enabled <- reactive({
+      identical(input$plot_mode, "Sample") && identical(input$sort_method, "hierarchical") &&
+        !length(plot_order()$samples)
+    })
+
+    barplot_clusters <- queued_analysis("Taxa Bar Plot / Hierarchical clustering", function() {
+      req(clustering_enabled())
+      data <- barplot_summary()
+      samples <- unique(data$df_plot[, c("Sample", data$primary_var), drop = FALSE])
+      groups <- plot_order_factor(samples[[data$primary_var]], data$primary_var, plot_order())
+      list(abundance = barplot_rank_data()$abundance,
+           groups = split(samples$Sample, addNA(droplevels(groups), ifany = TRUE)))
+    }, barplot_cluster_samples, active = active)
+
+    barplot_state <- reactive({
+      tryCatch(
+        {
+          data <- barplot_summary()
+          if (clustering_enabled()) data$clusters <- barplot_clusters()
+          list(data = data, pending = FALSE)
+        },
+        `analysis-queue-pending` = function(e) list(pending = TRUE)
       )
+    })
+
+    observe({
+      req(isTRUE(active()))
+      pending <- tryCatch(barplot_state()$pending, error = function(e) FALSE)
+      session$sendCustomMessage("analysis-queue-result-pending", list(
+        id = session$ns("barplot_view"), pending = pending
+      ))
+    })
+
+    barplot_data <- reactive({
+      state <- barplot_state()
+      req(!state$pending, cancelOutput = TRUE)
+      state$data
     })
 
     req_barplot_ready <- function() {
@@ -744,6 +828,9 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       base_size <- input$base_size
       subgroup_label_size <- base_size / 3.6
       subgroup_headroom <- 0
+      group_columns <- unique(c(if (data$has_primary) primary_var, secondary_var_val))
+      show_group_bars <- identical(plot_mode, "Sample") && length(group_columns) > 0L &&
+        identical(input$group_display, "color_bars")
       fill_label <- if (input$name_display_mode == "full") {
         paste(current_rank, "Taxa (Full Hierarchy)")
       } else {
@@ -766,6 +853,8 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           ordered_sample_levels <- plot_order_levels(
             sort(unique(as.character(df_plot$Sample))), order_config$samples
           )
+        } else if (!is.null(data$clusters)) {
+          ordered_sample_levels <- data$clusters$order
         } else {
           req(input$sort_method)
           sort_method <- input$sort_method
@@ -846,7 +935,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         }
         df_plot$Sample <- factor(df_plot$Sample, levels = ordered_sample_levels)
 
-        if (!is.null(secondary_var_val) && secondary_var_val %in% names(df_plot)) {
+        if (!show_group_bars && !is.null(secondary_var_val) && secondary_var_val %in% names(df_plot)) {
           sample_group_df <- df_plot %>%
             dplyr::distinct(.data[[primary_var]], Sample, .data[[secondary_var_val]]) %>%
             dplyr::mutate(
@@ -931,6 +1020,67 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       
       fill_var <- "Taxa_Group"
       bar_mapping <- NULL
+      tree_segments <- data$clusters$segments
+      show_tree <- !is.null(tree_segments) && nrow(tree_segments) > 0L
+      if (show_tree || show_group_bars) {
+        axis_samples <- unique(df_plot[, unique(c("Sample", primary_var, group_columns)), drop = FALSE])
+        if (show_group_bars) {
+          axis_samples <- axis_samples[order(axis_samples[[primary_var]], axis_samples$Sample), , drop = FALSE]
+          sample_levels <- as.character(axis_samples$Sample)
+          df_plot$Sample <- factor(df_plot$Sample, levels = sample_levels)
+          axis_samples$Sample <- factor(axis_samples$Sample, levels = sample_levels)
+        }
+      }
+      group_strip_step <- 0.065
+      if (show_tree) {
+        if (show_group_bars) {
+          group_starts <- which(!duplicated(axis_samples[[primary_var]]))
+          offsets <- group_starts[match(tree_segments$group,
+                                        as.character(axis_samples[[primary_var]][group_starts]))] - 1L
+          tree_segments$x <- tree_segments$x + offsets
+          tree_segments$xend <- tree_segments$xend + offsets
+        }
+        tree_base <- 1 + subgroup_headroom + 0.04
+        if (show_group_bars) tree_base <- tree_base + length(group_columns) * group_strip_step
+        height_scale <- 0.25 / max(c(tree_segments$height, 0.25))
+        tree_segments$y <- tree_base + tree_segments$height * height_scale
+        tree_segments$yend <- tree_base + tree_segments$yend * height_scale
+        tree_columns <- make.unique(c(primary_var, "x", "xend", "y", "yend"))
+        tree_segments <- setNames(
+          tree_segments[, c("group", "x", "xend", "y", "yend")],
+          tree_columns
+        )
+      }
+
+      group_keys <- NULL
+      if (show_group_bars) {
+        group_rows <- lapply(seq_along(group_columns), function(i) {
+          variable <- group_columns[i]
+          values <- axis_samples[[variable]]
+          levels_in_plot <- levels(droplevels(factor(values)))
+          labels <- c(levels_in_plot, if (anyNA(values)) "Missing")
+          indices <- match(as.character(values), levels_in_plot)
+          indices[is.na(indices)] <- length(labels)
+          keys <- paste(i, seq_along(labels), sep = "-")
+          colors <- c(group_plot_colors(length(levels_in_plot), c("dark2", "okabe_ito")[i]),
+                      if (anyNA(values)) "#BDBDBD")
+          runs <- rle(indices)
+          ends <- cumsum(runs$lengths)
+          ymin <- 1 + 0.035 + (length(group_columns) - i) * group_strip_step
+          list(
+            strips = data.frame(
+              xmin = ends - runs$lengths + 0.5, xmax = ends + 0.5,
+              ymin = ymin, ymax = ymin + 0.052, key = keys[runs$values],
+              tooltip = paste0(htmltools::htmlEscape(variable), ": ",
+                               htmltools::htmlEscape(labels[runs$values]))
+            ),
+            keys = data.frame(variable = variable, key = keys, label = labels, color = colors)
+          )
+        })
+        group_strips <- do.call(rbind, lapply(group_rows, `[[`, "strips"))
+        group_keys <- do.call(rbind, lapply(group_rows, `[[`, "keys"))
+      }
+
       if (interactive) {
         bar_columns <- unique(c(x_var, primary_var))
         df_plot <- df_plot %>%
@@ -947,15 +1097,24 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           htmltools::htmlEscape(as.character(df_plot[[fill_var]])),
           100 * df_plot$Displayed_Abundance
         )
-        bar_mapping <- ggplot2::aes(text = Tooltip, group = Taxa_Group)
+        bar_mapping <- ggplot2::aes(text = Tooltip, group = Taxa_Group, key = Taxa_Group)
       }
       
       p <- ggplot2::ggplot(df_plot, ggplot2::aes(x = .data[[x_var]], y = Abundance, fill = .data[[fill_var]]))
       
+      if (show_tree || show_group_bars) {
+        # Keep samples with no visible bars on the shared sample axis.
+        p <- p + ggplot2::geom_blank(
+          data = axis_samples, ggplot2::aes(x = Sample, y = 0), inherit.aes = FALSE
+        )
+      }
+
       if (!is.null(secondary_var_val) && identical(plot_mode, "Sample") && !is.null(subgroup_rect_df) && nrow(subgroup_rect_df) > 0) {
         p <- p + ggplot2::geom_rect(
           data = subgroup_rect_df,
-          ggplot2::aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf),
+          ggplot2::aes(xmin = xmin, xmax = xmax),
+          ymin = -Inf,
+          ymax = if (show_tree) 1 + subgroup_headroom else Inf,
           inherit.aes = FALSE,
           fill = "grey70",
           alpha = 0.10
@@ -976,7 +1135,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         ) +
         ggplot2::scale_fill_manual(values = taxa_colors) + 
         
-        if (data$has_primary && (plot_mode == "Sample" || !is.null(secondary_var_val))) {
+        if (!show_group_bars && data$has_primary && (plot_mode == "Sample" || !is.null(secondary_var_val))) {
           ggplot2::facet_grid(
             cols = ggplot2::vars(.data[[primary_var]]),
             scales = "free_x",
@@ -987,14 +1146,23 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         }
       
       if (!is.null(secondary_var_val) && identical(plot_mode, "Sample") && !is.null(subgroup_boundary_df) && nrow(subgroup_boundary_df) > 0) {
-        p <- p + ggplot2::geom_vline(
-          data = subgroup_boundary_df,
-          ggplot2::aes(xintercept = xintercept),
-          inherit.aes = FALSE,
-          linetype = "dotted",
-          linewidth = 0.24,
-          color = "grey30"
-        )
+        if (show_tree) {
+          p <- p + ggplot2::geom_segment(
+            data = subgroup_boundary_df,
+            ggplot2::aes(x = xintercept, xend = xintercept),
+            y = 0, yend = 1 + subgroup_headroom, inherit.aes = FALSE,
+            linetype = "dotted", linewidth = 0.24, color = "grey30"
+          )
+        } else {
+          p <- p + ggplot2::geom_vline(
+            data = subgroup_boundary_df,
+            ggplot2::aes(xintercept = xintercept),
+            inherit.aes = FALSE,
+            linetype = "dotted",
+            linewidth = 0.24,
+            color = "grey30"
+          )
+        }
       }
 
       if (!is.null(secondary_var_val) && identical(plot_mode, "Sample") && !is.null(subgroup_label_df) && nrow(subgroup_label_df) > 0) {
@@ -1009,11 +1177,42 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         )
       }
       
+      if (show_tree) {
+        p <- p + ggplot2::geom_segment(
+          data = tree_segments,
+          ggplot2::aes(
+            x = .data[[tree_columns[2L]]], xend = .data[[tree_columns[3L]]],
+            y = .data[[tree_columns[4L]]], yend = .data[[tree_columns[5L]]]
+          ),
+          inherit.aes = FALSE, linewidth = 0.4, color = "#404040"
+        )
+      }
+
+      if (show_group_bars) {
+        strip_mapping <- ggplot2::aes(
+          xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax,
+          colour = key, fill = ggplot2::after_scale(colour)
+        )
+        if (interactive) strip_mapping$text <- ggplot2::aes(text = tooltip)$text
+        p <- p +
+          ggplot2::geom_rect(
+            data = group_strips, mapping = strip_mapping, inherit.aes = FALSE, linewidth = 0
+          ) +
+          ggplot2::scale_colour_manual(
+            name = "Groups", values = setNames(group_keys$color, group_keys$key),
+            breaks = group_keys$key, labels = paste(group_keys$variable, group_keys$label, sep = ": "),
+            guide = ggplot2::guide_legend(order = 2)
+          ) +
+          ggplot2::guides(fill = ggplot2::guide_legend(order = 1))
+        attr(p, "group_keys") <- group_keys
+      }
+
       p <- p +
         ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
         plot_axis_label_theme(base_size, 10) +
         ggplot2::scale_y_continuous(
+          breaks = if (show_tree || show_group_bars) seq(0, 1, by = 0.25) else ggplot2::waiver(),
           expand = if (subgroup_headroom > 0) {
             ggplot2::expansion(add = c(0, subgroup_headroom / 2))
           } else {
@@ -1078,6 +1277,15 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         plot, tooltip = "text", dynamicTicks = FALSE,
         width = plot_width, height = effective_plot_height()
       )
+      # Plotly may combine guide names when the plot has both taxa and group colors.
+      widget$x$data <- lapply(widget$x$data, function(trace) {
+        if (identical(trace$type, "bar") && length(trace$key)) {
+          taxon <- as.character(trace$key[[1L]])
+          trace$name <- taxon
+          trace$legendgroup <- taxon
+        }
+        trace
+      })
       layout <- plotly_free_x_domains(plotly_axis_title_spacing(widget$x$layout))
       axis_names <- grep("^xaxis[0-9]*$", names(layout), value = TRUE)
       if (inherits(plot$facet, "FacetGrid") || identical(input$group_var, "__no_facet__")) {
@@ -1153,6 +1361,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         annotation
       })
       widget$x$layout <- layout
+      group_keys <- attr(plot, "group_keys")
+      group_legend <- lapply(unique(group_keys$variable), function(variable) {
+        keys <- group_keys[group_keys$variable == variable, , drop = FALSE]
+        list(title = variable, items = lapply(seq_len(nrow(keys)), function(i) {
+          list(label = keys$label[i], color = keys$color[i])
+        }))
+      })
       htmlwidgets::onRender(widget, "function(el, x, config) {
         el.setAttribute('data-taxa-ready', 'true');
         el.dispatchEvent(new Event('plotlegend:widgetready', {bubbles: true}));
@@ -1210,6 +1425,26 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           items.style.cssText = 'display:grid;grid-auto-flow:column;gap:1px 10px;justify-items:start;';
           items.style.gridTemplateRows = 'repeat(' + Math.ceil(buttons.size / 2) + ', max-content)';
         }
+        config.groups.forEach(function(group) {
+          const section = document.createElement('div');
+          section.style.cssText = 'margin-top:8px;display:grid;gap:2px;';
+          const heading = document.createElement('strong');
+          heading.textContent = group.title;
+          section.appendChild(heading);
+          group.items.forEach(function(item) {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:4px;';
+            const swatch = document.createElement('span');
+            swatch.setAttribute('aria-hidden', 'true');
+            swatch.style.cssText = 'flex:0 0 8px;height:8px;';
+            swatch.style.backgroundColor = item.color;
+            const label = document.createElement('span');
+            label.textContent = item.label;
+            row.append(swatch, label);
+            section.appendChild(row);
+          });
+          legend.appendChild(section);
+        });
         if (el.taxaWidthObserver) el.taxaWidthObserver.disconnect();
         if (el.taxaWidthFrame) {
           cancelAnimationFrame(el.taxaWidthFrame);
@@ -1244,7 +1479,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         el.taxaWidthObserver.observe(panel);
         el.taxaWidthObserver.observe(legend);
         scheduleFit();
-      }", data = list(id = session$ns("barplot_taxa_legend"), title = plot$labels$fill,
+      }", data = list(id = session$ns("barplot_taxa_legend"), title = plot$labels$fill, groups = group_legend,
                       legendTitleSize = legend_fonts[["title"]], legendTextSize = legend_fonts[["labels"]],
                       fontFamily = font_family, autoWidth = is.null(size_overrides()$width)))
     }
@@ -1334,6 +1569,16 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           sort_sentence <- "Sample order follows the Plot Order settings in Preprocessing. "
         } else if (identical(sort_method, "sample_name")) {
           sort_sentence <- "Within each group, sample order is alphabetical by sample name. "
+        } else if (identical(sort_method, "hierarchical")) {
+          clustering_scope <- if (identical(input$group_var, "__no_facet__")) {
+            "across all selected samples"
+          } else {
+            paste0("separately within each primary group defined by ", group_var())
+          }
+          sort_sentence <- paste0(
+            "Hierarchical clustering was performed ", clustering_scope,
+            " using Bray–Curtis distance and average linkage before applying the taxa display limit. "
+          )
         } else if (identical(sort_method, "metadata_var")) {
           secondary_sort <- input$secondary_sort
           if (identical(secondary_sort, "taxa_top1")) {

@@ -67,17 +67,25 @@ The results update automatically when the analysis settings change.
   - Early QC/exploration: `Sample Level`
   - Summary figure for report: `Group Mean`
 
+### Group Display
+
+In `Sample Level`, choose `Facets` to split the chart by primary group, or `Group Color Bars` to show all samples on a shared axis. The primary group's color strip appears above the samples, with a second strip for the secondary group when selected. If only a secondary group is selected, it appears on one strip. The group color keys appear separately from the taxa legend. With hierarchical clustering, the dendrogram appears above the group color strips. PNG exports use the same group colors and layout.
+
 ### Primary Sort Criterion (within Group)
 
 - **Options**:
   - `Top Taxa Abundance`
   - `Sample Name`
   - `Metadata Variable`
+  - `Hierarchical Clustering`
 - **Interpretation impact**:
   - Sorting changes visual pattern readability, not underlying data.
   - `Top Taxa Abundance` emphasizes dominant-taxa gradient.
   - `Sample Name` is best for reproducible fixed ordering.
   - `Metadata Variable` aligns bars with a specific covariate trend.
+  - **Hierarchical Clustering** orders samples within each primary panel using Bray–Curtis distance and average linkage. With no primary grouping variable, it clusters all selected samples together. Clustering uses the complete composition at the selected rank before applying the taxa display limit. Samples with no counts at that rank appear at the end of their panel.
+
+The sample dendrogram appears directly above the bars in each panel. An explicit sample order from **Preprocessing → Plot Order** takes precedence.
 
 ### Secondary Sort (after Metadata)
 

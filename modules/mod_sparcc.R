@@ -134,6 +134,7 @@ mod_sparcc_ui <- function(id) {
         ))
       ),
       mainPanel(
+        width = 10,
         h4("SparCC Network"),
         analysis_run_view(ns, "run_network_btn", loading_label = "SparCC results",
           tags$div(

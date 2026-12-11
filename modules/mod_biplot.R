@@ -217,6 +217,7 @@ mod_biplot_ui <- function(id) {
         ))
       ),
       mainPanel(
+        width = 10,
         h4("Constrained Ordination"),
         analysis_run_view(ns, "run_biplot", loading_label = "constrained ordination results",
           uiOutput(ns("biplot_plot_ui")),

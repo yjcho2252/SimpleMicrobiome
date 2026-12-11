@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.7 Highlights
+
+- Cluster samples within primary groups in Taxa Bar Plot and display group metadata as facets or color strips.
+- See clearer status messages during app startup and while plots refresh after data changes.
+- Plot widths are more consistent across modules, and UpSet plots have improved spacing.
+
 ## v1.3.6 Highlights
 
 - **Preprocessing** supports three contaminant screening methods with preview, apply, and undo.

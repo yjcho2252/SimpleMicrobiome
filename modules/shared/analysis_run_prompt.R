@@ -36,7 +36,8 @@ automatic_analysis_view <- function(ns, ...) {
       "output.result_visibility !== 'ready'", ns = ns,
       shiny::uiOutput(ns("run_prompt"), class = "plot-status-full")
     ),
-    shiny::conditionalPanel("output.result_visibility === 'ready'", ..., ns = ns)
+    shiny::conditionalPanel("output.result_visibility === 'ready'", ..., ns = ns,
+                            id = ns("automatic_analysis_results"))
   )
 }
 
@@ -77,6 +78,14 @@ register_automatic_analysis_status <- function(output, active, result, initial_m
       message("Automatic analysis failed: ", conditionMessage(e))
       list(ready = FALSE, detail = "The analysis could not be generated. Check the analysis settings.", state = "error")
     })
+  })
+  session <- shiny::getDefaultReactiveDomain()
+  shiny::observe({
+    current <- state()
+    session$sendCustomMessage("analysis-queue-result-pending", list(
+      id = session$ns("automatic_analysis_results"),
+      pending = isTRUE(current$ready) && identical(current$state, "loading")
+    ))
   })
   output$result_visibility <- shiny::renderText(if (state()$ready) "ready" else "waiting")
   shiny::outputOptions(output, "result_visibility", suspendWhenHidden = FALSE)

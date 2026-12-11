@@ -27,7 +27,7 @@
 
   document.addEventListener("click", async (event) => {
     const button = event.target.closest(".fileload-session-save, .fileload-session-load");
-    if (!button) return;
+    if (!button || button.matches(":disabled")) return;
 
     const actions = button.closest(".fileload-session-actions");
     if (actions.getAttribute("aria-busy") === "true") return;

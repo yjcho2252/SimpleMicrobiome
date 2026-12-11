@@ -406,6 +406,7 @@ mod_heatmap_ui <- function(id) {
         ))
       ),
       mainPanel(
+        width = 10,
         h4("Association Heatmap"),
         automatic_analysis_view(ns,
           div(

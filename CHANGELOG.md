@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-11] v1.3.7
+
+- Cluster samples within primary groups in Taxa Bar Plot and display group metadata as facets or color strips.
+- See clearer status messages during app startup and while plots refresh after data changes.
+- Plot widths are more consistent across modules, and UpSet plots have improved spacing. See the [release notes](docs/releases/2026-12-11-v1.3.7.md).
+
 ## [2026-12-10] v1.3.6
 
 - Added optional contaminant screening with decontam, the MicrobIEM ratio filter, and microDecon, with preview, apply, and undo.

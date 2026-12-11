@@ -1,4 +1,4 @@
-# 1. What This Module Does
+# What This Module Does
 
 ## Overview
 
@@ -6,7 +6,7 @@ Loads all base inputs required by downstream modules.
 
 ## Quick Start
 
-1. Open **Data Loading**.
+1. Open **Data Loading**. If **Starting SimpleMicrobiome...** appears, wait for the app to enable the data controls.
 2. Upload the feature, taxonomy, and metadata tables, or click **Load Example**. To resume a saved session, click **Load Session** in the same browser profile.
 3. Confirm the load succeeded and open **Preprocessing**.
 

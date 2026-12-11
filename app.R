@@ -80,7 +80,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.6", class = "navbar-app-version")
+      tags$span("v1.3.7", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -188,6 +188,14 @@ ui <- page_navbar(
         overflow-wrap: anywhere;
       }
       .plot-status-message .spinner-border { flex: 0 0 auto; }
+      .plot-refresh-overlay {
+        position: fixed;
+        z-index: 10;
+        background: rgba(255, 255, 255, 0.58);
+        pointer-events: none;
+      }
+      .plot-refresh-overlay[hidden] { display: none; }
+      [data-plot-refresh-visible] { pointer-events: none; }
       .plot-status-note, .plot-status[data-plot-status=error] { color: #b91c1c; }
       .plot-status-full { max-width: 900px; }
       .plot-status-full > .plot-status { min-height: 700px; }
@@ -260,7 +268,8 @@ ui <- page_navbar(
       }
       .analysis-run-queue-wait,
       .analysis-plot-wait { display: none; }
-      :is(.shiny-plot-output, .html-widget-output, .taxa-plot-stage .shiny-html-output).shiny-output-error-analysis-queue-pending,
+      :is(.shiny-plot-output, .html-widget-output, .taxa-plot-stage .shiny-html-output,
+          .shiny-html-output[data-loading-message]).shiny-output-error-analysis-queue-pending,
       .analysis-run-results[data-queue-pending] > .analysis-run-queue-wait {
         display: grid;
         place-content: center;
@@ -344,6 +353,13 @@ ui <- page_navbar(
       .taxa-plot-stage:has(.shiny-output-error-analysis-queue-pending) > .taxa-plot-loading {
         display: flex;
       }
+      .taxa-plot-stage:has([data-plot-refresh-visible]) > .taxa-plot-loading,
+      .heatmap-plot-stage:has([data-plot-refresh-visible]) .heatmap-wait-overlay,
+      .analysis-plot-stage:has([data-plot-refresh-visible]) > .analysis-plot-wait,
+      .analysis-run-results:has([data-plot-refresh-visible]) > .analysis-run-queue-wait {
+        display: none;
+      }
+      [data-shiny-busy-spinners] [data-plot-refresh-visible].recalculating::after { content: none; }
       /* Keep status messages inside the plot area (sizes come from www/analysis-queue-display.js).
          Only the message box is sized: the output keeps its width, which some plots measure. */
       :is([data-plot-area] .shiny-plot-output, .shiny-plot-output[data-plot-area]).shiny-output-error {
@@ -515,7 +531,8 @@ server <- function(input, output, session) {
     updateTabsetPanel(session, inputId = "tab_panel_main", selected = "Top")
   })
   
-  file_data <- mod_fileload_server("mod_fileload")
+  app_ready <- reactiveVal(FALSE)
+  file_data <- mod_fileload_server("mod_fileload", app_ready = app_ready)
   ps_obj_initial <- file_data$ps_initial
   meta_vars <- file_data$meta_vars
   
@@ -564,6 +581,8 @@ server <- function(input, output, session) {
   observeEvent(input[["mod_fileload-reset_all_app"]], {
     session$reload()
   })
+
+  session$onFlushed(function() app_ready(TRUE), once = TRUE)
   
 }
 

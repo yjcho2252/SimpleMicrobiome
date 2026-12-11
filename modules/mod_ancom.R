@@ -146,6 +146,7 @@ mod_ancom_ui <- function(id) {
         )
       ),
       mainPanel(
+        width = 10,
         h4("ANCOM-BC2"),
         analysis_run_view(ns, "run_ancom_btn", loading_label = "ANCOM-BC2 results",
           tags$div(

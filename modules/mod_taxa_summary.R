@@ -67,7 +67,7 @@ mod_taxa_summary_ui <- function(id) {
       )
     ),
     mainPanel(
-      width = 9,
+      width = 10,
       h4("Taxa Bubble Plot"),
       div(
         class = "taxa-plot-stage",
