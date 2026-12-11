@@ -1,4 +1,4 @@
-# MaAsLin2 Manual
+# MaAsLin2
 
 ## Overview
 
@@ -13,7 +13,7 @@ The module supports group contrasts and continuous primary predictors, with opti
 
 ## Inputs and Settings
 
-### Primary explanatory variable
+### Primary Explanatory Variable
 
 - Defines the main metadata variable used for analysis. Selecting a numeric variable opens **Treat as**, with **Continuous** selected by default.
 - **Continuous** estimates the coefficient per one-unit increase. Choose **Categorical** to enable subgroup filtering and group comparisons.
@@ -22,7 +22,7 @@ The module supports group contrasts and continuous primary predictors, with opti
 ### Select subgroup of primary explanatory variable
 
 - Restricts the analysis to a selected primary level before model fitting.
-- When subgroup mode is enabled, choose a categorical secondary grouping variable. Only levels observed in the selected subgroup are offered for comparison.
+- When subgroup mode is enabled, choose a categorical **Secondary Variable**. Only levels observed in the selected subgroup are offered for comparison.
 
 ### Explanatory variable levels to compare
 

@@ -1,4 +1,4 @@
-# 1. What This Module Does
+# Random Forest
 
 ## Overview
 
@@ -28,7 +28,7 @@ Current result tabs:
 
 ## Inputs and Settings
 
-### Primary explanatory variable
+### Primary Explanatory Variable
 
 - Defines the main metadata context for filtering and subgroup workflow.
 - Use a biologically meaningful grouping column.
@@ -44,7 +44,7 @@ Current result tabs:
 - Restricts samples to one level before modeling.
 - Too narrow subset can cause unstable metrics.
 
-### Secondary grouping variable
+### Secondary Variable
 
 - Often used as target context in subgroup scenarios.
 - Check class distribution before training.

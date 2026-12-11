@@ -80,7 +80,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.7", class = "navbar-app-version")
+      tags$span("v1.3.8", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -106,7 +106,7 @@ ui <- page_navbar(
       .display-options-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 8px; }
       .display-options-grid > .shiny-input-container:has(> label) { align-self: end; }
       @container (min-width: 160px) {
-        .display-options-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .display-options-grid { grid-template-columns: var(--display-options-grid-columns, repeat(2, minmax(0, 1fr))); }
       }
       .plot-size-controls { position: relative; margin-bottom: 0.75rem; }
       .plot-size-controls[open] { margin-bottom: 0; }
@@ -268,6 +268,9 @@ ui <- page_navbar(
       }
       .analysis-run-queue-wait,
       .analysis-plot-wait { display: none; }
+      .analysis-run-results > .analysis-run-queue-wait {
+        width: min(var(--plot-area-width, 100%), 100%);
+      }
       :is(.shiny-plot-output, .html-widget-output, .taxa-plot-stage .shiny-html-output,
           .shiny-html-output[data-loading-message]).shiny-output-error-analysis-queue-pending,
       .analysis-run-results[data-queue-pending] > .analysis-run-queue-wait {
@@ -534,7 +537,6 @@ server <- function(input, output, session) {
   app_ready <- reactiveVal(FALSE)
   file_data <- mod_fileload_server("mod_fileload", app_ready = app_ready)
   ps_obj_initial <- file_data$ps_initial
-  meta_vars <- file_data$meta_vars
   
   active_tab <- reactive({
     input$tab_panel_main
@@ -546,21 +548,45 @@ server <- function(input, output, session) {
   output$analysis_queue_status <- queue_panel$details
   outputOptions(output, "analysis_queue_status", suspendWhenHidden = FALSE)
   
-  preprocessing_data <- mod_preprocessing_server("mod_preprocessing", ps_obj_initial, active_tab)
-  
-  ps_obj_filtered_raw <- preprocessing_data$ps_filtered_raw
+  cluster_metadata <- reactiveVal(NULL)
+  observeEvent(ps_obj_initial(), cluster_metadata(NULL), ignoreNULL = FALSE, priority = 100)
+
+  with_cluster_metadata <- function(ps) {
+    update <- cluster_metadata()
+    if (is.null(ps) || is.null(update)) return(ps)
+
+    metadata <- as(phyloseq::sample_data(ps), "data.frame")
+    metadata[[update$column]] <- unname(update$values[rownames(metadata)])
+    phyloseq::sample_data(ps) <- phyloseq::sample_data(metadata)
+    ps
+  }
+
+  full_metadata <- reactive({
+    ps <- req(ps_obj_initial())
+    as(phyloseq::sample_data(with_cluster_metadata(ps)), "data.frame")
+  })
+  meta_vars <- reactive(names(full_metadata()))
+  preprocessing_data <- mod_preprocessing_server("mod_preprocessing", ps_obj_initial, active_tab, full_metadata)
+  ps_obj_filtered_raw <- reactive(with_cluster_metadata(preprocessing_data$ps_filtered_raw()))
+  ps_obj_selected_raw <- reactive(with_cluster_metadata(preprocessing_data$ps_selected_raw()))
   
   plot_order <- preprocessing_data$plot_order
-  mod_barplot_server("mod_barplot", preprocessing_data$ps_selected_raw, meta_vars, plot_order,
+  mod_barplot_server("mod_barplot", ps_obj_selected_raw, meta_vars, plot_order,
                      active = reactive(identical(active_tab(), "Taxa Bar Plot")),
                      ps_full_matrix = ps_obj_filtered_raw)
-  mod_taxa_summary_server("mod_taxa_summary", preprocessing_data$ps_selected_raw, plot_order,
+  mod_taxa_summary_server("mod_taxa_summary", ps_obj_selected_raw, plot_order,
                           active = reactive(identical(active_tab(), "Taxa Bubble Plot")))
   taxa_comparison_input <- mod_taxa_comparison_server(
     "mod_taxa_comparison", ps_obj_filtered_raw, meta_vars, active_tab, plot_order
   )
   mod_alpha_server("mod_alpha", ps_obj_filtered_raw, meta_vars, active_tab, plot_order)
-  mod_beta_server("mod_beta", ps_obj_filtered_raw, meta_vars, plot_order)
+  mod_beta_server(
+    "mod_beta", ps_obj_filtered_raw, meta_vars, plot_order,
+    full_metadata = full_metadata,
+    apply_metadata_column = function(column, values) {
+      cluster_metadata(list(column = column, values = values))
+    }
+  )
   mod_ancom_server("mod_ancom", ps_obj_filtered_raw, plot_order)
   mod_maaslin2_server("mod_maaslin2", ps_obj_filtered_raw, plot_order)
   mod_maaslin3_server("mod_maaslin3", ps_obj_filtered_raw, plot_order)

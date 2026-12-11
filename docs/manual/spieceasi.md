@@ -1,4 +1,4 @@
-# SPIEC-EASI Manual
+# SPIEC-EASI
 
 ## Overview
 
@@ -19,7 +19,7 @@ The module supports:
 
 ## Inputs and Settings
 
-### Primary grouping variable
+### Primary Variable
 
 - Defines the metadata variable used for grouping samples.
 - If subgroup mode is off, selected levels from this variable determine which group networks are estimated.
@@ -27,7 +27,7 @@ The module supports:
 ### Select subgroup / primary level to include
 
 - Restricts samples to a selected primary level before network inference.
-- When subgroup mode is enabled, the secondary grouping variable becomes the grouping variable for network estimation.
+- When subgroup mode is enabled, **Secondary Variable** defines the groups for network estimation.
 
 ### Group levels
 
@@ -79,6 +79,8 @@ The module supports:
 Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
 
 ## Results and Exports
+
+Use **Plot (PNG)** or **Table (TSV)** on the relevant result tab to export its contents.
 
 ### All
 

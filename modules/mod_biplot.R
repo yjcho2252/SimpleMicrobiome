@@ -35,7 +35,7 @@ mod_biplot_ui <- function(id) {
         hr(),
         selectInput(ns("group_var"), "Primary Explanatory Variable", choices = NULL),
         hr(),
-        h4(icon("sliders"), "Analysis Settings"),
+        h4(icon("sliders"), "Module Settings"),
         selectInput(
           ns("analysis_method"),
           "Analysis Method",
@@ -88,7 +88,7 @@ mod_biplot_ui <- function(id) {
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Taxa Settings")),
           br(),
-          checkboxInput(ns("show_taxa_vectors"), "Show Taxa Scores", value = FALSE),
+          checkboxInput(ns("show_taxa_vectors"), "Taxa Scores", value = FALSE),
           numericInput(
             ns("prevalence_filter_pct"),
             "Prevalence Filter (%)",
@@ -128,7 +128,7 @@ mod_biplot_ui <- function(id) {
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Explanatory Vectors")),
           br(),
-          checkboxInput(ns("show_environment_vectors"), "Show Explanatory Vectors", value = TRUE),
+          checkboxInput(ns("show_environment_vectors"), "Explanatory Vectors", value = TRUE),
           selectizeInput(
             ns("environment_vector_vars"),
             "Explanatory Vectors to Display",
@@ -136,9 +136,9 @@ mod_biplot_ui <- function(id) {
             multiple = TRUE,
             options = list(plugins = list("remove_button"))
           ),
-          checkboxInput(ns("environment_only_significant"), "Show Only Significant Variables", value = FALSE),
+          checkboxInput(ns("environment_only_significant"), "Only Significant Variables", value = FALSE),
           numericInput(ns("environment_p_cutoff"), "p-value Cutoff", value = 0.05, min = 0.001, max = 1, step = 0.01),
-          checkboxInput(ns("show_environment_pvalues"), "Show p-values in Labels", value = FALSE),
+          checkboxInput(ns("show_environment_pvalues"), "p-values in Labels", value = FALSE),
           numericInput(ns("max_environment_vectors"), "Maximum Vectors", value = 10, min = 1, max = 50, step = 1)
         ),
         hr(),
@@ -149,25 +149,25 @@ mod_biplot_ui <- function(id) {
         ),
         display_options_grid(
           numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-          numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5)
+          numericInput(ns("dot_size"), "Dot Size", value = 5, min = 0.5, max = 10, step = 0.5)
         ),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Plot Overlays & Annotations")),
           br(),
           display_options_grid(
-            checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
-            checkboxInput(ns("show_marginal_density"), "Show Marginal Density", value = FALSE)
+            checkboxInput(ns("show_dot_outline"), "Dot Outline", value = TRUE),
+            checkboxInput(ns("show_marginal_density"), "Marginal Density", value = FALSE)
           ),
           display_options_grid(
-            checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
-            checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE)
+            checkboxInput(ns("show_ellipses"), "Group Ellipses", value = FALSE),
+            checkboxInput(ns("show_group_hulls"), "Group Hulls", value = FALSE)
           ),
-          checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
-          checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
-          uiOutput(ns("subject_id_selector")),
-          checkboxInput(ns("show_group_centroid"), "Show Primary-Group Centroids", value = TRUE),
-          checkboxInput(ns("show_additional_centroids"), "Show Centroids for Additional Categorical Variables", value = FALSE),
-          checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE)
+          checkboxInput(ns("show_centroid_lines"), "Sample-to-Centroid Lines", value = FALSE),
+          checkboxInput(ns("show_group_centroid"), "Primary-Group Centroids", value = TRUE),
+          checkboxInput(ns("show_additional_centroids"), "Additional Categorical Centroids", value = FALSE),
+          checkboxInput(ns("show_sample_names"), "Sample Names", value = FALSE),
+          checkboxInput(ns("connect_subject_samples"), "Within-Subject Lines", value = FALSE),
+          uiOutput(ns("subject_id_selector"))
         ),
         display_options_end(
           tags$button(
@@ -185,12 +185,12 @@ mod_biplot_ui <- function(id) {
           style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
           downloadButton(
             ns("download_biplot_png"),
-            "Download Plot (PNG)",
+            "Plot (PNG)",
             style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
           ),
           downloadButton(
             ns("download_biplot_scores"),
-            "Download Scores (TSV)",
+            "Scores (TSV)",
             style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
           )
         ),
@@ -240,6 +240,7 @@ mod_biplot_ui <- function(id) {
 mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
   moduleServer(id, function(input, output, session) {
     output$run_prompt <- analysis_run_prompt("Run Ordination")
+    register_analysis_run_width("run_biplot", 700)
     output$subject_id_selector <- renderUI({
       req(isTRUE(input$connect_subject_samples), ps_obj())
       metadata <- phyloseq::sample_data(ps_obj(), errorIfNULL = FALSE)

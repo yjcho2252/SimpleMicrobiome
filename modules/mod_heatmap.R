@@ -234,7 +234,7 @@ mod_heatmap_ui <- function(id) {
         hr(),
         selectInput(
           ns("group_var"),
-          "Primary Grouping Variable",
+          "Primary Variable",
           choices = character(0),
           selected = NULL
         ),
@@ -244,7 +244,7 @@ mod_heatmap_ui <- function(id) {
         ),
         conditionalPanel(
           "input.group_var !== output.all_group_value", ns = ns,
-          selectInput(ns("secondary_var"), "Secondary Grouping Variable", choices = "None"),
+          selectInput(ns("secondary_var"), "Secondary Variable", choices = "None"),
           selectInput(ns("column_view"), "Column View", choices = c(
             "Group Summary" = "group", "Individual Samples" = "samples"
           )),
@@ -256,7 +256,7 @@ mod_heatmap_ui <- function(id) {
           ))
         ),
         hr(),
-        h4(icon("sliders"), "Analysis & Plot Settings"),
+        h4(icon("sliders"), "Module Settings"),
         selectInput(
           ns("tax_level"),
           "Taxonomic Level",
@@ -323,7 +323,7 @@ mod_heatmap_ui <- function(id) {
           ),
           conditionalPanel(
             "input.group_var === output.all_group_value || input.column_view !== 'samples' || !input.taxa_on_x_axis", ns = ns,
-            checkboxInput(ns("show_row_dendrogram"), "Show Row Dendrogram (Cluster Row)", value = TRUE)
+            checkboxInput(ns("show_row_dendrogram"), "Row Clustering & Dendrogram", value = TRUE)
           ),
           conditionalPanel(
             "input.group_var !== output.all_group_value && input.column_view === 'samples'", ns = ns,
@@ -331,15 +331,15 @@ mod_heatmap_ui <- function(id) {
           ),
           conditionalPanel(
             "input.group_var === output.all_group_value || input.column_view !== 'samples' || input.taxa_on_x_axis", ns = ns,
-            checkboxInput(ns("show_col_dendrogram"), "Show Column Dendrogram (Cluster Column)", value = TRUE)
+            checkboxInput(ns("show_col_dendrogram"), "Column Clustering & Dendrogram", value = TRUE)
           ),
           conditionalPanel(
             "input.group_var === output.all_group_value || input.column_view !== 'samples'", ns = ns,
             conditionalPanel("input.group_var === output.all_group_value", ns = ns,
-              checkboxInput(ns("metadata_significance_marks"), "Show Significance Marks (*)", value = TRUE)
+              checkboxInput(ns("metadata_significance_marks"), "Significance Marks (*)", value = TRUE)
             ),
             conditionalPanel("input.group_var !== output.all_group_value", ns = ns,
-              checkboxInput(ns("show_significance_marks"), "Show Significance Marks (*)", value = TRUE)
+              checkboxInput(ns("show_significance_marks"), "Significance Marks (*)", value = TRUE)
             ),
             checkboxInput(ns("apply_sig_filter"), "Mask Non-Significant Cells (FDR)", value = FALSE),
             numericInput(ns("q_cutoff"), "FDR Cutoff (q)", value = 0.05, min = 0.0001, max = 1, step = 0.01)
@@ -354,7 +354,7 @@ mod_heatmap_ui <- function(id) {
         ),
         display_options_grid(
           numericInput(ns("base_size"), "Base Font Size", value = 10, min = 6, max = 30, step = 1),
-          selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+          selectInput(ns("x_label_angle"), "X label angle",
                       choices = plot_x_label_angle_choices, selected = "0")
         ),
         conditionalPanel("input.group_var === output.all_group_value", ns = ns,
@@ -372,8 +372,9 @@ mod_heatmap_ui <- function(id) {
         ),
         display_options_end(
           display_options_grid(
-            checkboxInput(ns("show_cell_values"), "Show Cell Values", value = FALSE),
-            checkboxInput(ns("taxa_on_x_axis"), "Swap X and Y Axes", value = FALSE)
+            checkboxInput(ns("show_cell_values"), "Cell Values", value = FALSE),
+            checkboxInput(ns("taxa_on_x_axis"), "Swap XY Axes", value = FALSE),
+            columns = "minmax(0, 1fr) minmax(0, 1.25fr)"
           )
         ),
         h5(icon("download"), "Download"),
@@ -381,12 +382,12 @@ mod_heatmap_ui <- function(id) {
           style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
           downloadButton(
             ns("download_heatmap_png"),
-            "Download Plot (PNG)",
+            "Plot (PNG)",
             style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
           ),
           downloadButton(
             ns("download_corr_tsv"),
-            "Download Matrix (TSV)",
+            "Matrix (TSV)",
             style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
           )
         ),

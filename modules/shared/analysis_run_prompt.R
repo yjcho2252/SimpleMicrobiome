@@ -22,6 +22,15 @@ analysis_run_view <- function(ns, run_id, ..., loading_label = "results") {
   )
 }
 
+register_analysis_run_width <- function(run_id, default_width, width_input = "plot_width",
+                                        session = shiny::getDefaultReactiveDomain()) {
+  register_plot_area_size(paste0(run_id, "_queue_results"), function() {
+    width <- suppressWarnings(as.numeric(session$input[[width_input]]))
+    if (length(width) != 1L || !is.finite(width) || width <= 0) width <- default_width
+    list(width = width)
+  }, session = session)
+}
+
 analysis_run_prompt <- function(button_label, note = NULL) {
   force(button_label)
   force(note)

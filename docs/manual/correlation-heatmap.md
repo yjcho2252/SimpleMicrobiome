@@ -1,4 +1,4 @@
-# Association Heatmap Manual
+# Association Heatmap
 
 ## Overview
 
@@ -8,21 +8,21 @@ Use the sample-level view to inspect individual samples, or the grouped view to 
 
 ## Quick Start
 
-1. Choose a primary grouping variable and taxonomic level.
-2. Choose an association mode and a sample or group view.
+1. Choose a primary grouping variable and a sample or group view.
+2. Under **Module Settings**, choose a taxonomic level and an association mode.
 3. Inspect the heatmap legend and click a cell for its details.
 
 The results update automatically when the analysis settings change.
 
 ## Inputs and Settings
 
-### Primary grouping variable
+### Primary Variable
 
 - Defines the metadata variable used for group-aware association summaries.
 - All primary levels are included. In Individual Samples, each primary level defines a panel.
 - Choose `All Metadata Variables` to test each selected variable separately against each taxon. All eligible variables start selected in `Metadata Variables`. `SampleID` is excluded.
 
-### Secondary grouping variable
+### Secondary Variable
 
 - Choose `None` to use the primary variable alone. In Individual Samples, a secondary variable divides each primary panel into labeled subpanels.
 - In Group Summary, categorical secondary groups are compared within each primary panel. Panels share a color scale and secondary-column order.
@@ -61,21 +61,25 @@ The results update automatically when the analysis settings change.
 - `Prevalence filter (%)`: removes low-prevalence taxa before heatmap construction.
 - `Max taxa`: limits the number of taxa shown.
 - `Selected taxa (optional)`: if selected, only those taxa are shown.
-- `Show row dendrogram` and `Show column dendrogram`: controls clustering display.
+- **Row Clustering & Dendrogram** and **Column Clustering & Dendrogram** control clustering and the corresponding dendrograms.
 - `Color palette`: selects a diverging palette, including a colorblind-friendly option.
 - `Mask non-significant cells (FDR)`: hides cells that do not pass the selected FDR cutoff.
-- In **Group Summary**, `Show Significance Marks (*)` is on by default. An asterisk marks cells at or below the selected FDR cutoff. With masking enabled, cells above the cutoff or without a valid q-value are shown in gray.
+- In **Group Summary**, **Significance Marks (\*)** is on by default. An asterisk marks cells at or below the selected FDR cutoff. With masking enabled, cells above the cutoff or without a valid q-value are shown in gray.
 
 For signed color scales that use a data-dependent range, the range is symmetric around zero and typically uses the 98th percentile of the absolute values of the displayed cells.
 
 ## Display Options
 
+- **Cell Values** prints the displayed values inside the heatmap cells.
+
 - **Plot Width (px)** and **Plot Height (px)** show the calculated dimensions. Edit either value directly under **Display Options**. Changes to the analysis settings, taxa selection, or axis orientation restore the calculated dimensions. Use **Base Font Size** to adjust text.
-- The heatmap chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current heatmap. Resizing keeps the current angle.
-- `Swap X and Y Axes` puts taxa in columns and row names on the right. Group labels and sample dendrograms move to the side. The plot and PNG follow the selected orientation. The matrix TSV lists taxa as rows.
+- The heatmap chooses an initial X-axis label angle when plot settings change. Use **X label angle** to choose **0°**, **45°**, or **90°** for the current heatmap. Resizing keeps the current angle.
+- `Swap XY Axes` puts taxa in columns and row names on the right. Group labels and sample dendrograms move to the side. The plot and PNG follow the selected orientation. The matrix TSV lists taxa as rows.
 - In dense sample views with swapped axes, the app may show labels for only some sample IDs while displaying every sample row.
 
 ## Results and Exports
+
+Use **Plot (PNG)** to save the heatmap and **Matrix (TSV)** to export the matrix.
 
 ### Abundance-based mode
 

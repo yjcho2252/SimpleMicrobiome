@@ -1,4 +1,4 @@
-# What This Module Does
+# Data Loading
 
 ## Overview
 
@@ -61,18 +61,18 @@ The bundled example datasets are compact, app-ready subsets. They are intended f
 ### QIIME 2 artifacts
 
 - Upload `table.qza` in the feature-table field and `taxonomy.qza` in the taxonomy field. You can mix QZA and TSV files.
-- The app sends QZA files to the configured Converter service and validates the returned TSV tables. You can also use the standalone QZA Converter and upload its TSV outputs.
+- The app sends QZA files to the configured Converter service and validates the returned TSV tables. In the standalone QZA Converter, use **Taxonomy TSV** and **Feature Table TSV** to download the converted files for upload.
 
 ## Results and Exports
 
-After a successful load, move to **Preprocessing**. Use the example download or browser session controls to reuse data.
+When you see **Data ready. Continue to Preprocessing.**, open **Preprocessing**. Use the example download or browser session controls to reuse data.
 
 ### Example data load/download
 
 - Selects and loads a known-valid demo set to validate app state quickly.
 - Available example datasets include the HMP V3-V5 body-site cohort, the SprockettTH multi-age fecal cohort, and Mock Community with Negative Controls.
 - `Load Example` loads the currently selected example dataset into the app.
-- `Download Example` exports the currently selected example dataset as a zip file.
+- **Download Example** exports the currently selected example dataset as a zip file.
 - Useful to isolate whether issues are data-specific.
 - While the data are being parsed and validated, the file-load status area shows a waiting message and a spinner only during active processing.
 

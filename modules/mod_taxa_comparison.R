@@ -92,8 +92,6 @@ mod_taxa_comparison_ui <- function(id) {
       .well .checkbox label { font-size: 12px; }
       .well .form-control { font-size: 12px; }
       .well .btn { font-size: 11px; }
-      .taxa-comparison-display-inputs .shiny-input-container { margin-bottom: 5px; }
-      .taxa-comparison-display-inputs .selectize-control { margin-bottom: 0; }
       /* Loading and wait messages follow the computed plot size (see register_plot_area_size()). */
       .taxa-comparison-stage {
         --taxa-plot-loading-width: var(--plot-area-width, 900px);
@@ -112,10 +110,10 @@ mod_taxa_comparison_ui <- function(id) {
         width = 2,
         h4(icon("square-poll-vertical"), "Taxa Comparison"),
         hr(),
-        profile_group_selectors(ns, "group_var", "Primary Group (Facet)",
-                                "secondary_group_var", "Secondary Group (Optional)"),
+        profile_group_selectors(ns, "group_var", "Primary Variable",
+                                "secondary_group_var", "Secondary Variable"),
         hr(),
-        h4(icon("sliders"), "Analysis & Plot Settings"),
+        h4(icon("sliders"), "Module Settings"),
         selectInput(
           ns("tax_level"),
           "Taxonomic Level",
@@ -172,7 +170,7 @@ mod_taxa_comparison_ui <- function(id) {
             selected = NULL
           )
         ),
-        checkboxInput(ns("show_trend_line"), "Show Regression Line", value = FALSE),
+        checkboxInput(ns("show_trend_line"), "Regression Line", value = FALSE),
         conditionalPanel(
           condition = sprintf("input['%s'] == true", ns("show_trend_line")),
           tagList(
@@ -202,11 +200,11 @@ mod_taxa_comparison_ui <- function(id) {
             h4(icon("sliders"), "Statistical Testing", style = "display: inline; margin: 0;")
           ),
           br(),
-          checkboxInput(ns("show_p_val"), "Show p-value Bars", value = TRUE),
+          checkboxInput(ns("show_p_val"), "p-value Bars", value = TRUE),
           conditionalPanel(
             condition = sprintf("input['%s'] == true", ns("show_p_val")),
-            checkboxInput(ns("show_sig_only"), "Show only p-value < 0.05", value = TRUE),
-            checkboxInput(ns("show_sig_as_marks"), "Show as Significant Marks", value = TRUE)
+            checkboxInput(ns("show_sig_only"), "Only p-values < 0.05", value = TRUE),
+            checkboxInput(ns("show_sig_as_marks"), "Significance Marks", value = TRUE)
           ),
           selectInput(
             ns("stat_method"),
@@ -234,7 +232,10 @@ mod_taxa_comparison_ui <- function(id) {
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
-        checkboxInput(ns("manual_facet_layout"), "Manual Facet Rows/Cols", value = FALSE),
+        htmltools::tagAppendAttributes(
+          checkboxInput(ns("manual_facet_layout"), "Manual Facet Rows/Cols", value = FALSE),
+          style = "margin-bottom: 2px;"
+        ),
         conditionalPanel(
           condition = sprintf("input['%s'] == true", ns("manual_facet_layout")),
           display_options_grid(
@@ -248,17 +249,19 @@ mod_taxa_comparison_ui <- function(id) {
           numericInput(ns("plot_width"), "Plot Width (px)", value = 400, min = 300, step = 50),
           numericInput(ns("plot_height"), "Plot Height (px)", value = 500, min = 300, step = 50)
         ),
-        tags$div(
-          class = "taxa-comparison-display-inputs",
-          display_options_grid(
-            numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-            numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
-            selectInput(ns("x_label_angle"), "X-Axis Label Angle",
-                        choices = plot_x_label_angle_choices, selected = "0"),
-            selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2")
-          )
+        display_options_grid(
+          numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
+          numericInput(ns("dot_size"), "Dot Size", value = 4, min = 0.5, max = 10, step = 0.5)
         ),
-        checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
+        display_options_grid(
+          selectInput(ns("x_label_angle"), "X label angle",
+                      choices = plot_x_label_angle_choices, selected = "0"),
+          selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2")
+        ),
+        htmltools::tagAppendAttributes(
+          checkboxInput(ns("use_ggpattern"), "Use ggpattern (Bar Plot)", value = FALSE),
+          style = "margin-bottom: 2px;"
+        ),
         display_options_end(
           checkboxInput(ns("exclude_plot_outliers"), "Exclude Outliers from Plot", value = FALSE)
         ),

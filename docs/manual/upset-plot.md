@@ -6,8 +6,8 @@
 
 ## Quick Start
 
-1. Choose **Core Taxa** to inspect group intersections or **Indicator Taxa (IndVal)** to test group patterns.
-2. Choose the grouping variable, groups, taxonomic level, and thresholds.
+1. Choose the **Grouping Variable** and **Groups to Include**.
+2. Under **Module Settings**, choose **Core Taxa** or **Indicator Taxa (IndVal)**, then set the taxonomic level and thresholds.
 3. Select a pattern in the plot to review its taxa in the Results Table.
 
 The results update automatically when the analysis settings change.

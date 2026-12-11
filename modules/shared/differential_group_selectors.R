@@ -65,7 +65,7 @@ register_differential_group_selectors <- function( # nolint: object_length_linte
       shiny::selectInput(session$ns("primary_level"), "Primary Explanatory Level to Include",
                          choices = choices$levels,
                          selected = selected_or_first(shiny::isolate(input$primary_level), choices$levels)),
-      shiny::selectInput(session$ns(ids[["secondary"]]), "Secondary Grouping Variable",
+      shiny::selectInput(session$ns(ids[["secondary"]]), "Secondary Variable",
                          choices = choices$secondary,
                          selected = selected_or_first(shiny::isolate(input[[ids[["secondary"]]]]), choices$secondary))
     )

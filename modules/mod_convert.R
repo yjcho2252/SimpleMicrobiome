@@ -19,9 +19,9 @@ ui <- fluidPage(
         textOutput("progress_hint")
       ),
       br(), br(),
-      downloadButton("download_tax", "Download Taxonomy TSV"),
+      downloadButton("download_tax", "Taxonomy TSV"),
       br(), br(),
-      downloadButton("download_feat", "Download Feature Table TSV"),
+      downloadButton("download_feat", "Feature Table TSV"),
       br(), br(),
       verbatimTextOutput("status")
       ,

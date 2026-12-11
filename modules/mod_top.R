@@ -5,6 +5,7 @@ mod_top_ui <- function(id) {
 
   recent_count <- 5L
   version_history <- c(
+    "261212: v1.3.8 - Added reusable Beta Diversity cluster assignments and clearer Global BEST results. Refined plot and analysis controls, and labeled method references by feature.",
     "261211: v1.3.7 - Added sample clustering and group color bars to Taxa Bar Plot. Improved startup and plot refresh messages, standardized plot widths, and refined UpSet plots.",
     "261210: v1.3.6 - Added contaminant screening, sample read-count plots, and a mock example with negative controls. Standardized module guides.",
     "261209: v1.3.5 - Added browser session storage, refined plot sizing, and expanded Alpha Diversity and taxa exports.",

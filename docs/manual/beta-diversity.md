@@ -1,4 +1,4 @@
-# 1. What This Module Does
+# Beta Diversity
 
 ## Overview
 
@@ -7,7 +7,7 @@ It is used to assess whether groups differ in community composition.
 
 ## Quick Start
 
-1. Choose an ordination method, distance, and taxonomic level in **Analysis Settings**.
+1. Choose an ordination method, distance, and taxonomic level in **Module Settings**.
 2. Choose grouping variables for the plot.
 3. Inspect the ordination and open the relevant statistical or exploratory analysis section.
 
@@ -82,17 +82,20 @@ The distance choice is the most important modeling decision in this module.
 
 ## Display Options
 
+- **Preset** appears beside **Color Palette**. Choose **Default** to restore the initial display settings, including the Set2 palette, automatic axis limits, and default group colors.
+- **Preset-1** sets **Base Font Size** to 16 and **Dot Size** to 1, turns off **Dot Outline**, and enables **Centroids**, **Sample-to-Centroid Lines**, **Group Hulls**, and **Marginal Density**. Other display settings keep their current values.
+- **Custom** appears as the selection when you edit a setting controlled by the active preset. You can then reapply either preset.
 - The default plot is 700 × 500 px with a 14 pt base font and dot size 5.
-- **Dot Size**: larger points improve visibility but can hide overlap.
-- **Show Dot Outline**: improves separation between overlapping groups.
-- **Show Centroids** displays group names at their centers.
-- **Connect Samples Within Subjects** draws a line for subjects with exactly two plotted samples. Choose the metadata column under **Subject ID Variable**. This display option works independently of PERMANOVA pairing.
+- **Dot Size** ranges from 0.5 to 10. Larger points improve visibility but can hide overlap.
+- **Dot Outline** improves separation between overlapping groups.
+- **Centroids** displays group names at their centers.
 - **Sample Color Overlay** shades points by alpha diversity or by the relative abundance of one taxon.
-- **Show Group Ellipses**: adds centroid/spread cues; helpful for group-level pattern reading.
-- **Show Group Hulls**: draws a convex hull (`chull`) polygon per group in ordination space.
+- **Group Ellipses** shows each group's spread around its center.
+- **Group Hulls** draws a convex hull (`chull`) polygon per group in ordination space.
   - Hulls require at least 3 samples per group.
   - Hulls are useful for quick group footprint comparison, but are sensitive to outliers.
-- **Show Sample Names**: useful for QC/outlier identification; can clutter dense plots.
+- **Sample Names** labels individual samples.
+- **Within-Subject Lines** draws a line for subjects with exactly two plotted samples. Choose the metadata column under **Subject ID Variable**. This display option works independently of PERMANOVA pairing.
 
 ### Axis Limits
 
@@ -104,10 +107,10 @@ The distance choice is the most important modeling decision in this module.
 
 ### Ordination
 
-- **Analysis Settings** contains the ordination method, distance metric, and taxonomic level.
+- **Module Settings** contains the ordination method, distance metric, and taxonomic level.
 - **Advanced Analysis** contains PERMANOVA, PERMDISP, EnvFit, BIOENV, and Clustering.
-- Use **Analysis Method** at the top of **Analysis Settings** to switch between PCoA (the default) and NMDS.
-- Use **Show Marginal Density** to display sample distributions along the ordination axes.
+- Use **Analysis Method** at the top of **Module Settings** to switch between PCoA (the default) and NMDS.
+- Use **Marginal Density** to display sample distributions along the ordination axes.
 - Use **Plot (PNG)** at the bottom of the left panel to download the selected ordination.
 - Selecting NMDS runs the ordination. Use **Re-run NMDS** below the plot to run it again. **NMDS Run Details** appears when an NMDS plot and its run details are available.
 - **Clustering Results**, **EnvFit Results**, and **BIOENV Results** appear independently after you click their respective Run buttons.
@@ -163,10 +166,11 @@ Used to segment samples in ordination-derived space.
 - Adds a `Cluster` legend category for visual cluster membership tracing.
 - Useful for checking how algorithmic clusters align with metadata-colored structure.
 
-#### Run Clustering / Download Cluster Assignment
+#### Run Clustering and reuse assignments
 
-- Executes clustering with current settings.
-- Export table should be used to trace sample-to-cluster mapping in downstream interpretation.
+1. Click **Run Clustering** with the current settings. In **Auto k (Silhouette)** mode, the results include a plot of mean silhouette width by k with the selected k highlighted.
+2. Click **Add Clusters Metadata** to make the `PAM_Cluster` column available in the session's metadata selectors. Confirm replacement if the column already exists. Samples excluded from clustering have missing assignments.
+3. Use **Download Metadata** to export the full sample metadata as a TSV with `SampleID` and the current `PAM_Cluster` assignments. The download is available without applying the assignments to the session.
 
 #### Interpretation notes for clustering
 
@@ -221,7 +225,7 @@ Open the collapsed **BIOENV** section below **EnvFit** and select up to 10 numer
 
 BIOENV excludes variables without variation and uses the same complete samples for every combination. It requires at least three complete samples and limits the search to 20 million pair-by-combination comparisons per run. To reduce a large search, select fewer variables, lower the maximum combination size, or analyze fewer samples.
 
-The results show the overall best combination, the best combination for each size, a plot of Spearman rank correlations, and sample inclusion counts. Higher Spearman rho indicates closer agreement between the two distance patterns. The TSV includes the results, candidates, exclusions, and analysis settings. Treat the reported correlations as exploratory.
+The results show the overall best combination, the best combination for each size, a plot of Spearman rank correlations, and sample inclusion counts. Higher Spearman rho indicates closer agreement between the two distance patterns. **BIOENV TSV** includes the results, candidates, exclusions, and analysis settings. Treat the reported correlations as exploratory.
 
 #### Global BEST permutation test
 
@@ -229,7 +233,7 @@ For independent samples, **Run BIOENV** includes a Global BEST test with a fixed
 
 Each permutation shuffles the community sample labels and finds the highest Spearman rho across the same combinations and complete samples used in BIOENV. The global p-value is one plus the number of permuted maxima at least as large as the observed maximum, divided by one plus the number of permutations performed.
 
-The test automatically reduces the number of permutations to fit the 3 billion comparison limit. The number of comparisons is the product of sample pairs, combinations, and permutations. Small sample sets may further limit the number of available permutations. The **Global BEST Permutation Details** section reports the requested and performed counts and the reason for any reduction. It also includes a histogram and a TSV with the test results and settings.
+The test automatically reduces the number of permutations to fit the 3 billion comparison limit. The number of comparisons is the product of sample pairs, combinations, and permutations. Small sample sets may further limit the number of available permutations. The **Global BEST Permutation Details** section reports the requested and performed counts and the reason for any reduction. It also includes a histogram and a **Global BEST TSV** download with the test results and settings.
 
 ## Presets
 
@@ -258,7 +262,7 @@ The test automatically reduces the number of permutations to fit the 3 billion c
 
 - Clustering mode: `Auto k (Silhouette)`
 - k range: moderate (e.g., 2-10)
-- Export cluster assignment table
+- Use **Download Metadata** to export cluster assignments
 
 ### Preset C: EnvFit-focused
 

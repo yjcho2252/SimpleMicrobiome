@@ -172,7 +172,7 @@ mod_preprocessing_ui <- function(id) {
         width = 9,
         tags$details(
           class = "well plot-order-settings",
-          tags$summary("Plot Order"),
+          tags$summary(icon("list-ol"), "Plot Order"),
           fluidRow(
             column(
               width = 6,
@@ -215,7 +215,7 @@ mod_preprocessing_ui <- function(id) {
 }
 
 ## Server
-mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
+mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metadata) {
   moduleServer(id, function(input, output, session) {
     resolve_meta_colname <- function(requested, available) {
       if (is.null(requested) || is.null(available) || length(available) == 0) {
@@ -238,10 +238,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
     applied_contaminant_filter <- reactiveVal(NULL)
     default_min_reads <- 2000
 
-    order_metadata <- reactive({
-      req(ps_obj_initial())
-      as(phyloseq::sample_data(ps_obj_initial()), "data.frame")
-    })
+    order_metadata <- full_metadata
     sample_order <- reactiveVal(NULL)
     group_orders <- reactiveVal(list())
 
@@ -249,12 +246,21 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       sample_order(NULL)
       group_orders(list())
       updateSelectInput(session, "sample_order_mode", selected = "default")
-      if (is.null(ps_obj_initial())) return()
-      columns <- setdiff(names(order_metadata()), "SampleID")
-      updateSelectInput(session, "sample_order_first", choices = columns)
-      updateSelectInput(session, "sample_order_second", choices = c("None" = "", columns), selected = "")
-      updateSelectInput(session, "group_order_var", choices = columns)
+      updateSelectInput(session, "sample_order_second", selected = "")
     }, ignoreNULL = FALSE)
+
+    observeEvent(if (is.null(ps_obj_initial())) character() else names(order_metadata()), {
+      columns <- if (is.null(ps_obj_initial())) character() else
+        setdiff(names(order_metadata()), "SampleID")
+      updateSelectInput(session, "sample_order_first", choices = columns,
+                        selected = intersect(input$sample_order_first, columns))
+      updateSelectInput(session, "sample_order_second", choices = c("None" = "", columns),
+                        selected = intersect(input$sample_order_second, c("", columns)))
+      updateSelectInput(session, "group_order_var", choices = columns,
+                        selected = intersect(input$group_order_var, columns))
+      updateSelectInput(session, "negative_control_column", choices = c("Choose a column" = "", columns),
+                        selected = intersect(input$negative_control_column, c("", columns)))
+    }, priority = 15)
 
     group_order_levels <- reactive({
       metadata <- order_metadata()
@@ -345,7 +351,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       req(ps_obj_initial())
       ps <- ps_obj_initial()
       
-      meta_df <- data.frame(phyloseq::sample_data(ps))
+      meta_df <- order_metadata()
       
       if ("SampleID" %in% colnames(meta_df)) {
         meta_df <- meta_df %>% dplyr::select(-SampleID)
@@ -362,19 +368,24 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       return(df_for_dt)
     })
     
+    rendered_sample_source <- NULL
     output$sample_table <- renderDT({
-      df <- meta_df_for_dt()
-      req(df)
-      min_reads <- input$min_read_count
-      if (is.null(min_reads)) min_reads <- default_min_reads
-      initial_selected_rows <- which(df$`Read Count` >= min_reads)
+      ps <- ps_obj_initial()
+      df <- req(meta_df_for_dt())
+      selected_rows <- if (identical(ps, rendered_sample_source)) isolate(input$sample_table_rows_selected)
+      if (is.null(selected_rows)) {
+        min_reads <- isolate(input$min_read_count)
+        if (is.null(min_reads)) min_reads <- default_min_reads
+        selected_rows <- which(df$`Read Count` >= min_reads)
+      }
+      rendered_sample_source <<- ps
       
       datatable(
         df,
         rownames = FALSE, 
         selection = list(
           mode = "multiple",
-          selected = initial_selected_rows,
+          selected = selected_rows,
           target = "row"
         ), 
         options = list(
@@ -406,9 +417,8 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
     proxy <- DT::dataTableProxy("sample_table")
     
     output$read_count_filter_ui <- renderUI({
-      req(meta_df_for_dt())
-      df <- meta_df_for_dt()
-      max_reads <- max(df$`Read Count`, na.rm = TRUE)
+      ps <- req(ps_obj_initial())
+      max_reads <- max(phyloseq::sample_sums(ps), na.rm = TRUE)
       if (!is.finite(max_reads)) max_reads <- default_min_reads
       sliderInput(
         session$ns("min_read_count"),
@@ -423,10 +433,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
     observeEvent(ps_obj_initial(), {
       contaminant_result(NULL)
       applied_contaminant_filter(NULL)
-      columns <- if (is.null(ps_obj_initial())) character() else
-        setdiff(names(order_metadata()), "SampleID")
-      updateSelectInput(session, "negative_control_column",
-                        choices = c("Choose a column" = "", columns), selected = "")
+      updateSelectInput(session, "negative_control_column", selected = "")
       last_applied_selection(NULL)
       ps_filtered(ps_obj_initial())
       ps_selected_raw(ps_obj_initial())
@@ -439,8 +446,12 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       as.character(order_metadata()[[column]])
     })
 
+    previous_control <- NULL
     observeEvent(control_column_values(), {
       values <- control_column_values()
+      control <- list(column = input$negative_control_column, values = values)
+      if (identical(control, previous_control)) return()
+      previous_control <<- control
       choices <- sort(unique(values[!is.na(values) & nzchar(values)]))
       updateSelectizeInput(session, "negative_control_values", choices = choices,
                            selected = character())
@@ -555,8 +566,8 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
           DTOutput(session$ns("contaminant_samples")),
           uiOutput(session$ns("contaminant_sample_detail"))
         ),
-        downloadButton(session$ns("download_contaminants"), "Download Feature TSV", class = "btn-sm"),
-        downloadButton(session$ns("download_contaminant_samples"), "Download Sample TSV", class = "btn-sm"),
+        downloadButton(session$ns("download_contaminants"), "Feature TSV", class = "btn-sm"),
+        downloadButton(session$ns("download_contaminant_samples"), "Sample TSV", class = "btn-sm"),
         if (current && !is.null(result$ps) && !applied) {
           actionButton(session$ns("apply_contaminant_filter"), "Apply Filter", class = "btn-primary btn-sm")
         },
@@ -657,7 +668,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab) {
       tagList(
         h5(sprintf("Features affected in %s", detail$sample_id)),
         DTOutput(session$ns("contaminant_sample_features")),
-        downloadButton(session$ns("download_contaminant_sample_detail"), "Download Sample Detail TSV",
+        downloadButton(session$ns("download_contaminant_sample_detail"), "Sample Detail TSV",
                        class = "btn-sm")
       )
     })

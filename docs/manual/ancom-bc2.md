@@ -1,4 +1,4 @@
-# ANCOM-BC2 Manual
+# ANCOM-BC2
 
 ## Overview
 
@@ -13,7 +13,7 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 
 ## Inputs and Settings
 
-### Primary explanatory variable
+### Primary Explanatory Variable
 
 - Defines the main metadata variable used for comparison.
 - If subgroup mode is off, this variable is also the comparison variable.
@@ -21,7 +21,7 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 ### Select subgroup of primary explanatory variable
 
 - Restricts the analysis to one selected primary level before fitting ANCOM-BC2.
-- When subgroup mode is enabled, choose a categorical secondary grouping variable. Only levels observed in the selected subgroup are offered for comparison.
+- When subgroup mode is enabled, choose a categorical **Secondary Variable**. Only levels observed in the selected subgroup are offered for comparison.
 - Narrow subsets reduce sample count and can destabilize model estimates.
 
 ### Explanatory variable levels to compare

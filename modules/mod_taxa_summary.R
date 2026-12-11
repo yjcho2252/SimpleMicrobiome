@@ -5,10 +5,10 @@ mod_taxa_summary_ui <- function(id) {
       width = 2,
       h4(icon("circle"), "Taxa Bubble Plot"),
       hr(),
-      profile_group_selectors(ns, "primary", "Primary Group (Facet)",
-                              "secondary", "Secondary Group (Optional)"),
+      profile_group_selectors(ns, "primary", "Primary Variable",
+                              "secondary", "Secondary Variable"),
       hr(),
-      h4(icon("sliders"), "Analysis & Plot Settings"),
+      h4(icon("sliders"), "Module Settings"),
       selectInput(ns("rank"), "Taxonomic Level", choices = c("Genus", "ASV"), selected = "Genus"),
       numericInput(ns("top_n"), "Top Taxa by Mean Relative Abundance", 20, min = 1, max = 100, step = 1),
       hr(),
@@ -32,12 +32,12 @@ mod_taxa_summary_ui <- function(id) {
       ),
       display_options_grid(
         numericInput(ns("base_size"), "Base Font Size", 12, min = 6, max = 30, step = 1),
-        selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+        selectInput(ns("x_label_angle"), "X label angle",
                     choices = plot_x_label_angle_choices, selected = "0")
       ),
       selectInput(ns("color_palette"), "Color Palette", bubble_plot_palettes, selected = "blues"),
       display_options_grid(
-        checkboxInput(ns("show_bubble_outline"), "Show Bubble Outline", value = FALSE),
+        checkboxInput(ns("show_bubble_outline"), "Bubble Outline", value = FALSE),
         checkboxInput(ns("hide_bubble_grid"), "Hide Vertical Grid Lines", value = FALSE)
       ),
       display_options_end(

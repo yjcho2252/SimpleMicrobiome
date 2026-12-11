@@ -75,7 +75,8 @@ mod_citation_server <- function(id) {
         "Clarke, K. R., & Ainsworth, M. (1993). A method of linking multivariate community structure to environmental variables. Marine Ecology Progress Series, 92, 205-219. https://doi.org/10.3354/meps092205",
         "Clarke, K. R., Somerfield, P. J., & Gorley, R. N. (2008). Testing of null hypotheses in exploratory community analyses: Similarity profiles and biota-environment linkage. Journal of Experimental Marine Biology and Ecology, 366(1-2), 56-69. https://doi.org/10.1016/j.jembe.2008.07.009",
         "Oksanen, J., Simpson, G. L., Blanchet, F. G., Kindt, R., Legendre, P., Minchin, P. R., O'Hara, R. B., Solymos, P., Stevens, M. H. H., Szoecs, E., & Wagner, H. (2024). vegan: Community Ecology Package (R package). https://CRAN.R-project.org/package=vegan",
-        "Wickham, H. (2016). ggplot2: Elegant graphics for data analysis. Springer. https://ggplot2.tidyverse.org"
+        "Wickham, H. (2016). ggplot2: Elegant graphics for data analysis. Springer. https://ggplot2.tidyverse.org",
+        "McMurdie, P. J., & Holmes, S. (2013). phyloseq: An R package for reproducible interactive analysis and graphics of microbiome census data. PLOS ONE, 8(4), e61217. https://doi.org/10.1371/journal.pone.0061217"
       ),
       "ANCOM-BC2" = c(
         "Lin, H., & Peddada, S. D. (2020). Analysis of compositions of microbiomes with bias correction. Nature Communications, 11, Article 3514. https://doi.org/10.1038/s41467-020-17041-7"
@@ -119,11 +120,30 @@ mod_citation_server <- function(id) {
       )
     )
 
+    citation_guides <- c(
+      "Data Loading / Preprocessing" = "Data loading and preprocessing [1]",
+      "Taxa Bar Plot" = "Bar plots [1]",
+      "Taxa Comparison" = "Comparison plots [1]",
+      "Alpha Diversity" = "Diversity metrics [1] · Clustering [2]",
+      "Beta Diversity" = "PCoA [5] · NMDS [3] · BIOENV [1] · Global BEST [1, 2] · EnvFit [3] · Visualization [4]",
+      "ANCOM-BC2" = "ANCOM-BC2 differential abundance analysis [1]",
+      "MaAsLin2" = "MaAsLin2 association analysis [1]",
+      "MaAsLin3" = "MaAsLin3 association analysis [1]",
+      "Random Forest" = "Random Forest [1, 2] · SHAP [3, 4] · Heatmaps [5]",
+      "SPIEC-EASI" = "SPIEC-EASI network inference [1] · NetCoMi [2]",
+      "SparCC" = "SparCC correlation inference [1] · NetCoMi [2]",
+      "Association Heatmap" = "Compositional data analysis [1] · Heatmap visualization [2]",
+      "Constrained Ordination (dbRDA / CCA)" = "dbRDA [1, 2] · CCA [2] · Visualization [3]",
+      "Core & Indicator Taxa" = "Indicator taxa analysis [1, 2]",
+      "General Visualization / Reporting" = "Plotting [1]"
+    )
+
     output$citation_list <- renderUI({
       tags$div(
         lapply(names(citations_by_module), function(module_name) {
           tags$div(
             tags$div(module_name, class = "citation-section-title"),
+            tags$p(citation_guides[[module_name]]),
             tags$ol(
               class = "citation-list",
               lapply(citations_by_module[[module_name]], tags$li)

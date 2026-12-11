@@ -1,4 +1,4 @@
-# MaAsLin3 Manual
+# MaAsLin3
 
 ## Overview
 
@@ -12,8 +12,8 @@ MaAsLin3 tests microbial abundance and prevalence associations with metadata. Ab
 
 ## Inputs and Settings
 
-- **Primary explanatory variable**. Choose the metadata variable of interest. For a numeric variable, **Treat as** defaults to **Continuous**. Choose **Categorical** for numeric group codes such as 0 and 5.
-   - Enable **Select subgroup of primary explanatory variable** to restrict the analysis to one primary-variable level. Then choose the **Primary explanatory level to include** and a categorical **Secondary grouping variable**. The primary variable is used only as a sample filter, and the secondary variable becomes the variable tested by MaAsLin3.
+- **Primary Explanatory Variable**. Choose the metadata variable of interest. For a numeric variable, **Treat as** defaults to **Continuous**. Choose **Categorical** for numeric group codes such as 0 and 5.
+   - Enable **Select subgroup of primary explanatory variable** to restrict the analysis to one primary-variable level. Then choose the **Primary explanatory level to include** and a categorical **Secondary Variable**. The primary variable is used only as a sample filter, and the secondary variable becomes the variable tested by MaAsLin3.
 - **Explanatory variable levels to compare**. For categorical predictors, all observed levels start selected. Keep at least two. A warning appears above 10 observed levels, and you can still select and analyze the variable.
 - **Reference level**. Choose a baseline from the included levels for ordinary categorical contrasts. Group tests and ordered contrasts use their own comparison rules.
 - **Taxonomic level**. Choose a taxonomic rank or **Feature level** to analyze individual input features.

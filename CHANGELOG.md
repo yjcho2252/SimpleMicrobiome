@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-12] v1.3.8
+
+- Reuse or export Beta Diversity cluster assignments as sample metadata, and review Global BEST permutation results.
+- Refined plot controls, analysis settings, and status messages across modules.
+- Added feature names and reference numbers to the Citation tab. See the [release notes](docs/releases/2026-12-12-v1.3.8.md).
+
 ## [2026-12-11] v1.3.7
 
 - Cluster samples within primary groups in Taxa Bar Plot and display group metadata as facets or color strips.

@@ -5,13 +5,13 @@ mod_taxa_correlogram_ui <- function(id) {
       width = 2,
       h4(icon("braille"), "Taxa Correlogram"),
       hr(),
-      selectInput(ns("group_var"), "Primary Grouping Variable", choices = c("None" = "")),
+      selectInput(ns("group_var"), "Primary Variable", choices = c("None" = "")),
       conditionalPanel(
         "input.group_var && input.group_var !== ''", ns = ns,
         selectInput(ns("group_level"), "Group Level to Include", choices = c("All samples" = ""))
       ),
       hr(),
-      h4(icon("sliders"), "Analysis & Plot Settings"),
+      h4(icon("sliders"), "Module Settings"),
       selectInput(ns("rank"), "Taxonomic Level", choices = c("Genus", "ASV"), selected = "Genus"),
       selectInput(ns("mode"), "Association Mode", choices = c(
         "Abundance-based" = "abundance", "Prevalence-based (binary)" = "prevalence"
@@ -42,12 +42,12 @@ mod_taxa_correlogram_ui <- function(id) {
       ),
       display_options_grid(
         numericInput(ns("base_size"), "Base Font Size", 11, min = 6, max = 30),
-        selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+        selectInput(ns("x_label_angle"), "X label angle",
                     choices = plot_x_label_angle_choices, selected = "0")
       ),
       selectInput(ns("color_palette"), "Color Palette", diverging_plot_palettes, selected = "blue_red"),
       checkboxInput(ns("cluster"), "Cluster Taxa", TRUE),
-      checkboxInput(ns("show_significance_marks"), "Show Significance Marks (*)", FALSE),
+      checkboxInput(ns("show_significance_marks"), "Significance Marks (*)", FALSE),
       display_options_end(
         numericInput(ns("max_circle_size"), "Maximum Circle Size", 8, min = 1, max = 20, step = 0.5)
       ),

@@ -62,7 +62,9 @@ mod_barplot_ui <- function(id) {
       .well .form-control { font-size: 12px; }
       .well .btn { font-size: 11px; }
       .taxa-barplot-view { width: max-content; max-width: 100%; }
-      .taxa-barplot-stage { display: flex; align-items: flex-start; gap: 12px; }
+      .taxa-barplot-stage { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; }
+      .taxa-barplot-taxon-legend { min-width: 220px; }
+      .taxa-barplot-view:has(> .taxa-barplot-stage[data-auto-width] [data-taxa-ready]) { width: 100%; }
       .taxa-barplot-view:has(.taxa-plot-container:is(:empty, .shiny-output-error-taxa-plot-wait)),
       .taxa-barplot-view:has(.plotly.html-widget-output:not(.shiny-output-error, [data-taxa-ready])) {
         width: min(var(--taxa-plot-loading-width), 100%);
@@ -74,6 +76,11 @@ mod_barplot_ui <- function(id) {
         display: flex;
       }
       .taxa-barplot-stage > .taxa-plot-container { flex: 0 0 auto; }
+      .taxa-barplot-stage > .taxa-plot-container:has(.plotly.html-widget-output) {
+        position: relative;
+        width: var(--taxa-barplot-width, max-content);
+        overflow: clip;
+      }
       .taxa-barplot-stage:has(> .taxa-plot-container.shiny-output-error-taxa-plot-wait) {
         display: block;
       }
@@ -99,14 +106,14 @@ mod_barplot_ui <- function(id) {
         h4(icon("chart-bar"), "Taxa Bar Plot"),
         hr(),
         
-        profile_group_selectors(ns, "group_var", "Primary Group",
-                                "secondary_var", "Secondary Group (Optional)"),
+        profile_group_selectors(ns, "group_var", "Primary Variable",
+                                "secondary_var", "Secondary Variable"),
 
         uiOutput(ns("shared_sort_notice")),
         conditionalPanel(
           condition = paste0("input['", ns("plot_mode"), "'] == 'Sample'"),
 
-          selectInput(ns("sort_method"), "Primary Sort Criterion (within Group)",
+          selectInput(ns("sort_method"), "Primary Sort",
                       choices = c(
                         "Top Taxa Abundance" = "taxa_top1",
                         "Sample Name" = "sample_name",
@@ -119,7 +126,7 @@ mod_barplot_ui <- function(id) {
             condition = paste0("input['", ns("sort_method"), "'] == 'metadata_var'"),
             hr(),
             uiOutput(ns("sort_by_metadata_ui")),
-            selectInput(ns("secondary_sort"), "Secondary Sort (after Metadata)",
+            selectInput(ns("secondary_sort"), "Secondary Sort",
                         choices = c(
                           "None" = "none",
                           "Top Taxa Abundance" = "taxa_top1",
@@ -129,7 +136,7 @@ mod_barplot_ui <- function(id) {
           )
         ),
         hr(),
-        h4(icon("sliders"), "Analysis & Plot Settings"),
+        h4(icon("sliders"), "Module Settings"),
         selectInput(ns("plot_mode"), "Plot Display Mode",
                     choices = c("Sample Level" = "Sample",
                                 "Group Mean" = "Group_Mean"),
@@ -214,11 +221,12 @@ mod_barplot_ui <- function(id) {
           uiOutput(ns("barplot_title")),
           div(
             class = "taxa-plot-stage taxa-barplot-stage",
+            tabindex = "0", role = "region", "aria-label" = "Bar plot and legend",
             uiOutput(ns("barplot_container"), class = "taxa-plot-container"),
             div(
               id = ns("barplot_taxa_legend"),
               class = "taxa-barplot-taxon-legend",
-              style = "flex: 0 0 auto; align-self: center; min-width: 220px; margin: 4px 0; white-space: nowrap;"
+              style = "flex: 0 0 auto; align-self: center; margin: 4px 0; white-space: nowrap;"
             ),
             taxa_plot_loading("taxa bar plot")
           )
@@ -1022,6 +1030,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       bar_mapping <- NULL
       tree_segments <- data$clusters$segments
       show_tree <- !is.null(tree_segments) && nrow(tree_segments) > 0L
+      show_upper_annotations <- show_tree || show_group_bars
       if (show_tree || show_group_bars) {
         axis_samples <- unique(df_plot[, unique(c("Sample", primary_var, group_columns)), drop = FALSE])
         if (show_group_bars) {
@@ -1227,7 +1236,11 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
             vjust = 0.5
           ),
           axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1),
-          panel.border = ggplot2::element_rect(colour = "#595959", fill = NA, linewidth = 0.5),
+          panel.border = if (show_upper_annotations) {
+            ggplot2::element_blank()
+          } else {
+            ggplot2::element_rect(colour = "#595959", fill = NA, linewidth = 0.5)
+          },
           strip.background = ggplot2::element_rect(colour = "#595959", fill = "grey85", linewidth = 0.5),
           strip.text = ggplot2::element_text(face = "bold"),
           panel.grid.major = ggplot2::element_line(color = "white", linewidth = 0.1),
@@ -1247,8 +1260,15 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           legend.key.spacing.y = grid::unit(0, "pt"),
           legend.text = ggplot2::element_text(margin = ggplot2::margin(l = 3))
         )
+        if (show_upper_annotations) {
+          p <- p + ggplot2::annotate(
+            "rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = 1,
+            colour = "#595959", fill = NA, linewidth = 0.5
+          )
+        }
       }
-      
+
+      attr(p, "show_upper_annotations") <- show_upper_annotations
       return(p)
     }
 
@@ -1317,10 +1337,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         axis <- layout[[axis_name]]
         y_axis_name <- sub("^y", "yaxis", axis$anchor)
         y_domain <- layout[[y_axis_name]]$domain
+        show_upper_annotations <- isTRUE(attr(plot, "show_upper_annotations"))
         list(
-          type = "rect", xref = "paper", yref = "paper",
+          type = "rect", xref = "paper",
+          yref = if (show_upper_annotations) axis$anchor else "paper",
           x0 = axis$domain[1L], x1 = axis$domain[2L],
-          y0 = y_domain[1L], y1 = y_domain[2L],
+          y0 = if (show_upper_annotations) 0 else y_domain[1L],
+          y1 = if (show_upper_annotations) 1 else y_domain[2L],
           line = list(color = "#595959", width = 1), layer = "above"
         )
       })
@@ -1369,12 +1392,18 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         }))
       })
       htmlwidgets::onRender(widget, "function(el, x, config) {
-        el.setAttribute('data-taxa-ready', 'true');
-        el.dispatchEvent(new Event('plotlegend:widgetready', {bubbles: true}));
-        el.style.width = x.layout.width + 'px';
-        el.style.flex = '0 0 auto';
         const legend = document.getElementById(config.id);
-        if (!legend) return;
+        const container = el.closest('.taxa-plot-container');
+        if (!legend || !container) return;
+        const canvas = container.parentElement;
+        const panel = canvas.parentElement.parentElement;
+        const preferredWidth = x.layout.width;
+        canvas.toggleAttribute('data-auto-width', config.autoWidth);
+        function setPlotWidth(width) {
+          container.style.setProperty('--taxa-barplot-width', width + 'px');
+          el.style.width = width + 'px';
+        }
+        setPlotWidth(preferredWidth);
         legend.replaceChildren();
         legend.style.fontFamily = config.fontFamily;
         legend.style.fontSize = config.legendTextSize + 'pt';
@@ -1450,22 +1479,19 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           cancelAnimationFrame(el.taxaWidthFrame);
           el.taxaWidthFrame = null;
         }
-        if (!config.autoWidth) return;
-        const canvas = el.closest('.taxa-barplot-stage');
-        const panel = canvas.parentElement.parentElement;
-        const preferredWidth = x.layout.width;
         let appliedWidth = preferredWidth;
         function fitWidth() {
           el.taxaWidthFrame = null;
           if (!el.isConnected || !panel.clientWidth) return;
           const panelStyle = getComputedStyle(panel);
           const gap = parseFloat(getComputedStyle(canvas).columnGap) || 0;
-          const availableWidth = Math.floor(panel.clientWidth - parseFloat(panelStyle.paddingLeft) -
-            parseFloat(panelStyle.paddingRight) - legend.getBoundingClientRect().width - gap);
-          const width = Math.min(preferredWidth, Math.max(150, availableWidth));
+          const panelWidth = panel.clientWidth - parseFloat(panelStyle.paddingLeft) - parseFloat(panelStyle.paddingRight);
+          const besideLegend = Math.floor(panelWidth - legend.getBoundingClientRect().width - gap);
+          // Keep the legend beside the plot and let the row scroll at the minimum plot width.
+          const width = Math.min(preferredWidth, Math.max(150, besideLegend));
           if (width === appliedWidth) return;
           appliedWidth = width;
-          el.style.width = width + 'px';
+          setPlotWidth(width);
           Plotly.relayout(el, {width: width});
         }
         function scheduleFit() {
@@ -1475,10 +1501,14 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           }
           if (!el.taxaWidthFrame) el.taxaWidthFrame = requestAnimationFrame(fitWidth);
         }
-        el.taxaWidthObserver = new ResizeObserver(scheduleFit);
-        el.taxaWidthObserver.observe(panel);
-        el.taxaWidthObserver.observe(legend);
-        scheduleFit();
+        if (config.autoWidth) {
+          fitWidth();
+          el.taxaWidthObserver = new ResizeObserver(scheduleFit);
+          el.taxaWidthObserver.observe(panel);
+          el.taxaWidthObserver.observe(legend);
+        }
+        el.setAttribute('data-taxa-ready', 'true');
+        el.dispatchEvent(new Event('plotlegend:widgetready', {bubbles: true}));
       }", data = list(id = session$ns("barplot_taxa_legend"), title = plot$labels$fill, groups = group_legend,
                       legendTitleSize = legend_fonts[["title"]], legendTextSize = legend_fonts[["labels"]],
                       fontFamily = font_family, autoWidth = is.null(size_overrides()$width)))

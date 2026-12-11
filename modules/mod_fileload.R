@@ -724,7 +724,7 @@ mod_fileload_server <- function(id, app_ready = function() TRUE) {
         )
       } else if (load_completed()) {
         h5(
-          span("Data ready. Continue to Preprocessing.", style = "color: green; font-weight: bold;"),
+          span(icon("circle-check"), "Data ready. Continue to Preprocessing.", style = "color: green; font-weight: bold;"),
           style = "margin-top: 2px; margin-bottom: 0;"
         )
       } else if (!is.null(load_error())) {

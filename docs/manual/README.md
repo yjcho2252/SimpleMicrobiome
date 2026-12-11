@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.3.8 Highlights
+
+- In **Beta Diversity**, add cluster assignments to session metadata or download them. Review permutation details under **Global BEST**.
+- Plot controls, analysis settings, and progress messages are more consistent across modules.
+- In **Citation**, use the reference numbers beside each feature name to find the corresponding entries.
+
 ## v1.3.7 Highlights
 
 - Cluster samples within primary groups in Taxa Bar Plot and display group metadata as facets or color strips.
@@ -48,7 +54,7 @@
 ## v1.2.4 Highlights
 
 - Use **All Metadata Variables** in Association Heatmap to compare selected variables with taxa. Use **Swap X and Y Axes** to change the orientation of any heatmap view.
-- Beta Diversity adds pairwise PERMDISP. Beta Diversity and Constrained Ordination offer **Show Marginal Density**.
+- Beta Diversity adds pairwise PERMDISP. Beta Diversity and Constrained Ordination offer **Marginal Density**.
 - ANCOM-BC2 and MaAsLin2 show model results in a **Summary Plot** heatmap.
 
 ## v1.2.3 Highlights

@@ -1,4 +1,4 @@
-# 1. What This Module Does
+# Alpha Diversity
 
 ## Overview
 
@@ -15,7 +15,7 @@ If `Within-Subject Pairing` is enabled and the selected subject ID has repeated 
 
 ## Quick Start
 
-1. Choose a primary group and taxonomic level.
+1. Choose the **Primary Variable**, then set the taxonomic level under **Module Settings**.
 2. Select the diversity indices you want to compare.
 3. Review the plot and rarefaction depth. Choose the appropriate test or pairing settings if needed.
 
@@ -23,9 +23,9 @@ The results update automatically when the analysis settings change.
 
 ## Inputs and Settings
 
-### Primary Group
+### Primary Variable
 
-- **What it controls**: Main metadata variable used for comparison and x-axis grouping.
+- **What it controls**: Uses the selected variable on the X-axis when **Secondary Variable** is set to **(None)**. Otherwise, its levels define separate panels.
 - **Effect of setting**:
   - Few levels (2-4): easier pairwise interpretation.
   - Many levels: more pairwise tests and denser p-value annotations.
@@ -33,9 +33,9 @@ The results update automatically when the analysis settings change.
   - Use the biologically primary variable (e.g., treatment, disease class).
   - Avoid ID-like columns.
 
-### Secondary Group
+### Secondary Variable
 
-- **What it controls**: Additional stratification/facet context.
+- **What it controls**: Uses the selected variable on the X-axis within each primary-variable panel.
 - **Effect of setting**:
   - Helps separate subgroup patterns.
   - Reduces effective sample count per panel; significance can drop.
@@ -142,21 +142,21 @@ The figure legend reports the applied rarefaction depth in reads per sample. If 
   - Improves grayscale/print accessibility.
   - Can increase rendering complexity.
 
-### Show p-value bars
+### p-value Bars
 
 - **What it controls**: Whether pairwise comparison bars are drawn.
 - **Effect of setting**:
   - Enabled: direct statistical overlay on plot.
   - Disabled: cleaner figure, no inline significance context.
 
-### Show only p-value < 0.05
+### Only p-values < 0.05
 
 - Active when p-value bars are enabled.
 - **Effect of setting**:
   - Enabled: only significant comparisons displayed.
   - Disabled: all pairwise comparisons shown (can clutter plot).
 
-### Show as significant marks
+### Significance Marks
 
 - Active when p-value bars are enabled.
 - **Effect of setting**:
@@ -166,7 +166,7 @@ The figure legend reports the applied rarefaction depth in reads per sample. If 
 ### Plot Width / Plot Height / Base Font Size
 
 - **What it controls**: readability of multi-group/multi-index output.
-- The plot defaults to 500 × 700 px, with a base font size of 14 and dot size of 4. The plot chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current plot. Resizing keeps the current angle.
+- The plot defaults to 500 × 700 px with a base font size of 14. **Dot Size** defaults to 4 and ranges from 0.5 to 10. The plot chooses an initial X-axis label angle when plot settings change. Use **X label angle** to choose **0°**, **45°**, or **90°** for the current plot. Resizing keeps the current angle.
 - **Practical guidance**:
   - Many groups or long labels -> increase width.
   - Many selected indices -> increase height.

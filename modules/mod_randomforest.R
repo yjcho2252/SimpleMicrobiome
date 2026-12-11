@@ -39,7 +39,7 @@ mod_randomforest_ui <- function(id) {
           condition = "input.use_subgroup",
           ns = ns,
           selectInput(ns("primary_level"), "Primary Explanatory Level to Include", choices = NULL),
-          selectInput(ns("outcome_var"), "Secondary Grouping Variable", choices = NULL)
+          selectInput(ns("outcome_var"), "Secondary Variable", choices = NULL)
         ),
         selectInput(
           ns("outcome_type"),
@@ -116,12 +116,6 @@ mod_randomforest_ui <- function(id) {
               btn.classList.toggle('is-running', !!msg.running);
               var label = btn.querySelector('.rf-run-label');
               if (label && msg.label) label.textContent = msg.label;
-            });
-           Shiny.addCustomMessageHandler('set-tab-container-width', function(msg) {
-             var el = document.getElementById(msg.id);
-             if (!el) return;
-             el.style.width = msg.width;
-             el.style.maxWidth = '100%';
            });"
         )),
         differential_download_section(
@@ -139,7 +133,7 @@ mod_randomforest_ui <- function(id) {
         analysis_run_view(ns, "run_rf", loading_label = "Random Forest results",
           tags$div(
             id = ns("rf_tab_container"),
-            style = "max-width: 100%;",
+            style = "width: var(--plot-area-width, 1160px); max-width: 100%;",
             tabsetPanel(
               id = ns("rf_active_tab"),
               tabPanel(
@@ -209,14 +203,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       updateSelectInput(session, "tax_level", choices = rank_choices, selected = selected_rank)
     }, ignoreInit = FALSE)
 
-    observe({
-      width_px <- suppressWarnings(as.integer(input$plot_width))
-      if (length(width_px) != 1L || !is.finite(width_px) || width_px <= 0) width_px <- 1160L
-      session$sendCustomMessage(
-        "set-tab-container-width",
-        list(id = session$ns("rf_tab_container"), width = paste0(width_px, "px"))
-      )
-    })
+    register_analysis_run_width("run_rf", 1160)
 
     apply_disambiguated_taxrank <- function(ps, tax_level) {
       if (is.null(ps) || identical(tax_level, "ASV")) {

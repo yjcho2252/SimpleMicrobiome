@@ -99,10 +99,8 @@ mod_maaslin3_ui <- function(id) {
       width = 10,
       h4("MaAsLin3"),
       analysis_run_view(ns, "run", loading_label = "MaAsLin3 results",
-        uiOutput(ns("results_width_style")),
         div(
-          id = ns("results_content"),
-          style = "width: var(--results-width, 700px); max-width: 100%;",
+          style = "width: var(--plot-area-width, 700px); max-width: 100%;",
           tabsetPanel(
             id = ns("result_tab"),
             tabPanel("Summary Plot", uiOutput(ns("summary"))),
@@ -200,6 +198,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       reference_available = function(group_var) !group_var %in% c(input$group, input$ordered)
     )
     output$run_prompt <- analysis_run_prompt("Run MaAsLin3", note = groups$run_note)
+    register_analysis_run_width("run", 700, width_input = "summary_width")
     subgroup_active <- groups$subgroup_active
 
     analysis_primary <- reactive({
@@ -827,12 +826,6 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       q_col <- if (identical(input$test, "Joint")) "qval_joint" else "qval_individual"
       if (isTRUE(input$significant)) tab <- tab[which(tab[[q_col]] <= run$settings$q), , drop = FALSE]
       tab[order(tab[[q_col]], na.last = TRUE), , drop = FALSE]
-    })
-
-    output$results_width_style <- renderUI({
-      width <- input$summary_width
-      req(length(width) == 1L, is.finite(width), width >= 400, width <= 4000)
-      tags$style(sprintf("#%s { --results-width: %dpx; }", session$ns("results_content"), as.integer(width)))
     })
 
     output$results <- DT::renderDT({

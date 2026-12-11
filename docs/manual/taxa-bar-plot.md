@@ -1,4 +1,4 @@
-# Taxa Bar Plot Manual
+# Taxa Bar Plot
 
 ## Overview
 
@@ -8,17 +8,17 @@ Taxa Bar Plot subsamples samples above 2,000 reads to that depth. Samples at or 
 
 ## Quick Start
 
-1. Choose a primary group and a **Taxonomic Level**.
-2. Choose a display mode and a limit or threshold for the taxa shown.
+1. Choose a **Primary Variable** and a **Taxonomic Level**.
+2. Under **Module Settings**, choose a display mode and a limit or threshold for the taxa shown.
 3. Inspect the stacked bars and use **Download Full Matrix** if you need the underlying matrix.
 
 The results update automatically when the analysis settings change.
 
 ## Inputs and Settings
 
-### Primary Group (Facet)
+### Primary Variable
 
-- **What it controls**: Main metadata grouping used to split panels.
+- The primary variable defines the main groups. In **Sample Level** mode, **Group Display** shows them as separate panels or color strips.
 - **If changed**:
   - Group with many levels -> more facets, smaller panel area.
   - Group with 2-3 levels -> clearer side-by-side interpretation.
@@ -30,7 +30,7 @@ The results update automatically when the analysis settings change.
   - Use biologically primary factor (e.g., treatment, disease status).
   - Avoid IDs or high-cardinality columns.
 
-### Secondary Group
+### Secondary Variable
 
 - **What it controls**: Additional stratification layer (typically color/order context).
 - **If changed**:
@@ -71,7 +71,9 @@ The results update automatically when the analysis settings change.
 
 In `Sample Level`, choose `Facets` to split the chart by primary group, or `Group Color Bars` to show all samples on a shared axis. The primary group's color strip appears above the samples, with a second strip for the secondary group when selected. If only a secondary group is selected, it appears on one strip. The group color keys appear separately from the taxa legend. With hierarchical clustering, the dendrogram appears above the group color strips. PNG exports use the same group colors and layout.
 
-### Primary Sort Criterion (within Group)
+### Primary Sort
+
+Sorting applies within each primary group.
 
 - **Options**:
   - `Top Taxa Abundance`
@@ -87,7 +89,7 @@ In `Sample Level`, choose `Facets` to split the chart by primary group, or `Grou
 
 The sample dendrogram appears directly above the bars in each panel. An explicit sample order from **Preprocessing → Plot Order** takes precedence.
 
-### Secondary Sort (after Metadata)
+### Secondary Sort
 
 - **Options**:
   - `None`
@@ -144,6 +146,7 @@ The sample dendrogram appears directly above the bars in each panel. An explicit
 
 - **What it controls**: Figure readability.
 - The plot starts with an automatically calculated width and a height of 400 px. Under **Display Options**, edit **Plot Width (px)** or **Plot Height (px)** directly. Changes to the plot data or layout settings restore the default dimensions. The base font defaults to 10 pt.
+- The legend stays to the right. Automatic sizing reduces the plot width to make room for the legend. If the plot and legend still exceed the available width, scroll horizontally to see the rest.
 - Hover over a bar segment to see its taxon and relative abundance. Click a legend item to highlight it across panels.
 - **Guideline**:
   - Many taxa or facets -> increase width/height.

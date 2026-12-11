@@ -1,5 +1,5 @@
 plot_x_label_angle_choices <- c(
-  "0\u00b0 Horizontal" = "0", "45\u00b0 Diagonal" = "45", "90\u00b0 Vertical" = "90"
+  "0\u00b0" = "0", "45\u00b0" = "45", "90\u00b0" = "90"
 )
 
 plot_label_width_px <- function(labels, font_size, dpi = 96) {

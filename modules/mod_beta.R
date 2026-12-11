@@ -1,6 +1,22 @@
+beta_display_defaults <- list(
+  plot_width_px = 700, plot_height_px = 500, base_size = 14, dot_size = 5,
+  primary_color_palette = "set2",
+  show_dot_outline = TRUE, show_marginal_density = FALSE, density_group = "primary",
+  show_ellipses = FALSE, show_group_hulls = FALSE, show_centroid_lines = FALSE,
+  connect_subject_samples = FALSE, show_centroids = FALSE, show_sample_names = FALSE,
+  sample_color_by = "none", sample_alpha_metric = "Shannon",
+  x_min = NA_real_, x_max = NA_real_, y_min = NA_real_, y_max = NA_real_
+)
+
+beta_display_preset_1 <- list(
+  base_size = 16, show_centroids = TRUE, dot_size = 1, show_dot_outline = FALSE,
+  show_centroid_lines = TRUE, show_group_hulls = TRUE, show_marginal_density = TRUE
+)
+
 ## UI
 mod_beta_ui <- function(id) {
   ns <- NS(id)
+  defaults <- beta_display_defaults
   tagList(
     tags$style(HTML("
       .well h4 { font-size: 16px; }
@@ -19,7 +35,7 @@ mod_beta_ui <- function(id) {
         selectInput(ns("primary_group_var"), "Primary Variable (Color)", choices = character(0), selected = NULL),
         selectInput(ns("secondary_group_var"), "Secondary Variable (Shape)", choices = c("None"), selected = "None"),
         hr(),
-        h4(icon("sliders"), "Analysis Settings"),
+        h4(icon("sliders"), "Module Settings"),
         selectInput(ns("analysis_method"), "Analysis Method",
                     choices = c("PCoA", "NMDS"), selected = "PCoA"),
         selectInput(
@@ -141,7 +157,10 @@ mod_beta_ui <- function(id) {
           tags$div(
             style = "display: flex; gap: 8px; align-items: center; flex-wrap: wrap;",
             actionButton(ns("run_clustering"), "Run Clustering", class = "btn-secondary btn-sm", style = "font-size: 12px;"),
-            downloadButton(ns("download_clustering_table"), "Download Cluster Assignment", class = "btn-secondary btn-sm", style = "font-size: 12px;")
+            actionButton(ns("apply_cluster_metadata"), "Add Clusters Metadata",
+                         class = "btn-secondary btn-sm", style = "font-size: 12px;"),
+            downloadButton(ns("download_updated_metadata"), "Download Metadata",
+                           class = "btn-secondary btn-sm", style = "font-size: 12px;")
           ),
           tags$script(HTML(
             "Shiny.addCustomMessageHandler('toggle-cluster-run-btn', function(msg) {
@@ -156,34 +175,42 @@ mod_beta_ui <- function(id) {
 
         h4(icon("sliders"), "Display Options"),
         display_options_grid(
-          numericInput(ns("plot_width_px"), "Plot Width (px)", value = 700, min = 300, max = 1500, step = 50),
-          numericInput(ns("plot_height_px"), "Plot Height (px)", value = 500, min = 300, max = 1500, step = 50)
+          numericInput(ns("plot_width_px"), "Plot Width (px)", value = defaults$plot_width_px, min = 300, max = 1500, step = 50),
+          numericInput(ns("plot_height_px"), "Plot Height (px)", value = defaults$plot_height_px, min = 300, max = 1500, step = 50)
         ),
         display_options_grid(
-          numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-          numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 5, min = 0.5, max = 10, step = 0.5)
+          numericInput(ns("base_size"), "Base Font Size", value = defaults$base_size, min = 6, max = 30, step = 1),
+          numericInput(ns("dot_size"), "Dot Size", value = defaults$dot_size, min = 0.5, max = 10, step = 0.5)
         ),
-        selectInput(ns("primary_color_palette"), "Color Palette", group_plot_palettes, selected = "set2"),
+        display_options_grid(
+          selectInput(ns("primary_color_palette"), "Color Palette", group_plot_palettes,
+                      selected = defaults$primary_color_palette),
+          selectInput(ns("display_preset"), "Preset",
+                      choices = c("Default" = "default", "Preset-1" = "preset-1", "Custom" = "custom"))
+        ),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Plot Overlays & Annotations")),
           br(),
-          checkboxInput(ns("show_dot_outline"), "Show Dot Outline", value = TRUE),
-          checkboxInput(ns("show_marginal_density"), "Show Marginal Density", value = FALSE),
+          checkboxInput(ns("show_dot_outline"), "Dot Outline", value = defaults$show_dot_outline),
+          checkboxInput(ns("show_marginal_density"), "Marginal Density", value = defaults$show_marginal_density),
           conditionalPanel(
             "input.show_marginal_density", ns = ns,
             selectInput(ns("density_group"), "Density Group",
-                        choices = c("Primary" = "primary", "Secondary" = "secondary"))
+                        choices = c("Primary" = "primary", "Secondary" = "secondary"),
+                        selected = defaults$density_group)
           ),
           display_options_grid(
-            checkboxInput(ns("show_ellipses"), "Show Group Ellipses", value = FALSE),
-            checkboxInput(ns("show_group_hulls"), "Show Group Hulls", value = FALSE)
+            checkboxInput(ns("show_ellipses"), "Group Ellipses", value = defaults$show_ellipses),
+            checkboxInput(ns("show_group_hulls"), "Group Hulls", value = defaults$show_group_hulls),
+            columns = "minmax(0, 1.15fr) minmax(0, 1fr)"
           ),
-          checkboxInput(ns("show_centroid_lines"), "Show Sample-to-Centroid Lines", value = FALSE),
-          checkboxInput(ns("connect_subject_samples"), "Connect Samples within Subjects", value = FALSE),
+          checkboxInput(ns("show_centroid_lines"), "Sample-to-Centroid Lines", value = defaults$show_centroid_lines),
           display_options_grid(
-            checkboxInput(ns("show_centroids"), "Show Centroids", value = FALSE),
-            checkboxInput(ns("show_sample_names"), "Show Sample Names", value = FALSE)
-          )
+            checkboxInput(ns("show_centroids"), "Centroids", value = defaults$show_centroids),
+            checkboxInput(ns("show_sample_names"), "Sample Names", value = defaults$show_sample_names),
+            columns = "minmax(0, 1fr) minmax(0, 1.15fr)"
+          ),
+          checkboxInput(ns("connect_subject_samples"), "Within-Subject Lines", value = defaults$connect_subject_samples)
         ),
         tags$details(
           tags$summary(strong("Sample Color Overlay")),
@@ -191,13 +218,15 @@ mod_beta_ui <- function(id) {
           selectInput(
             ns("sample_color_by"), "Color by",
             choices = c("None" = "none", "Alpha Diversity" = "alpha",
-                        "Taxon Relative Abundance" = "taxon")
+                        "Taxon Relative Abundance" = "taxon"),
+            selected = defaults$sample_color_by
           ),
           conditionalPanel(
             condition = sprintf("input['%s'] == 'alpha'", ns("sample_color_by")),
             selectInput(
               ns("sample_alpha_metric"), "Alpha Metric",
-              choices = c("Shannon", "Observed", "Chao1", "Simpson (1-D)" = "Simpson")
+              choices = c("Shannon", "Observed", "Chao1", "Simpson (1-D)" = "Simpson"),
+              selected = defaults$sample_alpha_metric
             )
           ),
           conditionalPanel(
@@ -209,18 +238,18 @@ mod_beta_ui <- function(id) {
             )
           )
         ),
-        uiOutput(ns("primary_color_controls")),
+        uiOutput(ns("primary_color_controls"), style = "display: flow-root;"),
         display_options_end(
           tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
             tags$summary(strong("Axis Limits")),
             br(),
             display_options_grid(
-              numericInput(ns("x_min"), "X-Axis Minimum", value = NA),
-              numericInput(ns("x_max"), "X-Axis Maximum", value = NA)
+              numericInput(ns("x_min"), "X-Axis Min", value = defaults$x_min),
+              numericInput(ns("x_max"), "X-Axis Max", value = defaults$x_max)
             ),
             display_options_grid(
-              numericInput(ns("y_min"), "Y-Axis Minimum", value = NA),
-              numericInput(ns("y_max"), "Y-Axis Maximum", value = NA)
+              numericInput(ns("y_min"), "Y-Axis Min", value = defaults$y_min),
+              numericInput(ns("y_max"), "Y-Axis Max", value = defaults$y_max)
             )
           )
         ),
@@ -271,9 +300,33 @@ mod_beta_ui <- function(id) {
 }
 
 ## Server
-mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL) {
+mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
+                            full_metadata, apply_metadata_column) {
   moduleServer(id, function(input, output, session) {
     register_plot_data_wait(output, ps_obj, "beta diversity plot")
+    group_color_revision <- reactiveVal(0L)
+    pending_display_preset <- reactiveVal(NULL)
+    presets <- list(default = beta_display_defaults, `preset-1` = beta_display_preset_1)
+    observeEvent(input$display_preset, {
+      settings <- presets[[input$display_preset]]
+      pending_display_preset(if (is.null(settings)) NULL else input$display_preset)
+      req(!is.null(settings))
+      for (id in names(settings)) {
+        value <- settings[[id]]
+        if (is.logical(value)) {
+          updateCheckboxInput(session, id, value = value)
+        } else if (is.numeric(value)) {
+          updateNumericInput(session, id, value = if (is.na(value)) "" else value)
+        } else {
+          updateSelectInput(session, id, selected = value)
+        }
+      }
+      if (identical(input$display_preset, "default")) {
+        updateSelectInput(session, "sample_color_tax_rank", selected = "ASV")
+        updateSelectizeInput(session, "sample_color_taxon", selected = character(0))
+        group_color_revision(group_color_revision() + 1L)
+      }
+    }, ignoreInit = TRUE)
     observe({
       width_px <- suppressWarnings(as.integer(input$plot_width_px))
       if (length(width_px) != 1L || !is.finite(width_px) || width_px <= 0) width_px <- 700L
@@ -532,10 +585,14 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
 
     primary_color_id <- function(index) {
       palette <- input$primary_color_palette
-      if (length(palette) == 1L && palette %in% group_plot_palettes && palette != "set2") {
-        return(paste0("primary_color_", palette, "_", index))
+      prefix <- "primary_color_"
+      if (group_color_revision() > 0L) {
+        prefix <- paste0(prefix, group_color_revision(), "_")
       }
-      paste0("primary_color_", index)
+      if (length(palette) == 1L && palette %in% group_plot_palettes && palette != "set2") {
+        return(paste0(prefix, palette, "_", index))
+      }
+      paste0(prefix, index)
     }
     
     output$primary_color_controls <- renderUI({
@@ -565,13 +622,10 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
         )
       })
       
-      tags$div(        
-        tags$details(
-          style = "margin-top: 6px; margin-bottom: 6px;",
-          tags$summary(strong("Primary Group Colors")),
-          br(),
-          do.call(tagList, controls)
-        )        
+      tags$details(
+        tags$summary(strong("Primary Group Colors")),
+        br(),
+        tagList(controls)
       )
     })
     
@@ -589,6 +643,36 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       names(color_values) <- group_info$levels
       color_values
     })
+
+    display_values <- reactive({
+      keys <- names(beta_display_defaults)
+      setNames(lapply(keys, function(id) input[[id]]), keys)
+    })
+    custom_group_colors <- reactive({
+      tryCatch(
+        !identical(tolower(primary_color_map()), tolower(default_group_colors()$colors)),
+        shiny.silent.error = function(e) FALSE
+      )
+    })
+    observeEvent(list(display_values(), custom_group_colors(), pending_display_preset()), {
+      selected <- input$display_preset
+      req(selected, selected != "custom")
+      settings <- presets[[selected]]
+      current <- display_values()
+      matches <- vapply(names(settings), function(id) {
+        expected <- settings[[id]]
+        actual <- current[[id]]
+        if (is.null(actual)) return(TRUE)
+        isTRUE(all.equal(actual, expected))
+      }, logical(1))
+      matches_preset <- all(matches) && (selected != "default" || !custom_group_colors())
+      # Input updates are sent to the browser before the new values return to Shiny.
+      if (identical(pending_display_preset(), selected)) {
+        if (matches_preset) pending_display_preset(NULL)
+      } else if (!matches_preset) {
+        updateSelectInput(session, "display_preset", selected = "custom")
+      }
+    }, ignoreInit = TRUE)
     
     plot_shape_var <- reactive({
       if (secondary_group_var() == "None") NULL else secondary_group_var()
@@ -1005,7 +1089,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           },
           with_plot_loading_message(plotOutput(session$ns("bioenv_plot"), height = "230px"),
                                     "BIOENV plot"),
-          downloadButton(session$ns("download_bioenv"), "Download BIOENV TSV"),
+          downloadButton(session$ns("download_bioenv"), "BIOENV TSV"),
           if (!is.null(test)) {
             tagList(
               tags$hr(),
@@ -1031,7 +1115,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
               )),
               with_plot_loading_message(plotOutput(session$ns("bioenv_best_plot"), height = "230px"),
                                         "Global BEST plot"),
-              downloadButton(session$ns("download_bioenv_best"), "Download Global BEST TSV")
+              downloadButton(session$ns("download_bioenv_best"), "Global BEST TSV")
             )
           }
         )
@@ -1149,11 +1233,14 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       if (identical(method, "jaccard")) beta_distance() else method
     })
 
-    phyloseq_signature <- function(ps) {
+    cluster_metadata_column <- "PAM_Cluster"
+
+    phyloseq_signature <- function(ps, exclude_metadata = character()) {
       otu <- as(phyloseq::otu_table(ps), "matrix")
       if (!phyloseq::taxa_are_rows(ps)) otu <- t(otu)
       values <- as.numeric(otu)
       metadata <- as.data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
+      metadata <- metadata[, setdiff(names(metadata), exclude_metadata), drop = FALSE]
       metadata[] <- lapply(metadata, as.character)
       tax_obj <- phyloseq::tax_table(ps, errorIfNULL = FALSE)
       taxonomy <- if (is.null(tax_obj)) NULL else as.data.frame(tax_obj, stringsAsFactors = FALSE)
@@ -1176,7 +1263,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       req(data_prepared())
       mode <- input$cluster_mode
       list(
-        data = phyloseq_signature(data_prepared()$ps),
+        data = phyloseq_signature(data_prepared()$ps, cluster_metadata_column),
         distance_metric = input$distance_metric,
         cluster_mode = mode,
         cluster_k = if (identical(mode, "manual")) as.integer(input$cluster_k) else NULL,
@@ -1236,6 +1323,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       normalization <- beta_normalization_request()
       cluster_next_allowed_at(now_ts + 10)
       cluster_request(list(run = input$run_clustering, normalization = normalization, method = dist_method(),
+                           metadata_column = cluster_metadata_column,
                            primary = primary_group_var(), secondary = secondary_group_var(),
                            settings = list(
                              cluster_mode = input$cluster_mode,
@@ -1283,6 +1371,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           mode = "auto",
           k = best_k,
           silhouette = best$mean_sil,
+          silhouette_by_k = data.frame(k = candidate_k, mean_silhouette = sil_values),
           cluster = as.integer(best$fit$clustering),
           sample_ids = names(best$fit$clustering),
           k_min = k_min,
@@ -1306,7 +1395,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       settings$cluster_k_min <- if (identical(mode, "auto")) as.integer(settings$cluster_k_min) else NULL
       settings$cluster_k_max <- if (identical(mode, "auto")) as.integer(settings$cluster_k_max) else NULL
       result$run_settings <- list(
-        data = phyloseq_signature(grouped), distance_metric = request$normalization$metric,
+        data = phyloseq_signature(grouped, request$metadata_column),
+        distance_metric = request$normalization$metric,
         cluster_mode = mode, cluster_k = settings$cluster_k,
         cluster_k_min = settings$cluster_k_min, cluster_k_max = settings$cluster_k_max
       )
@@ -1686,33 +1776,72 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
       res
     })
 
-    output$download_clustering_table <- downloadHandler(
-      filename = function() {
-        paste0("beta_clustering_assignments_", Sys.Date(), ".tsv")
-      },
+    current_cluster_result <- function() {
+      res <- cluster_result_val()$result
+      if (is.null(res) || cluster_results_stale()) return(NULL)
+      res
+    }
+
+    cluster_assignments <- function(res) {
+      stats::setNames(paste0("C", res$cluster), res$sample_ids)
+    }
+
+    apply_cluster_result <- function(res) {
+      apply_metadata_column(cluster_metadata_column, cluster_assignments(res))
+      showNotification("PAM_Cluster is available as a metadata variable.", type = "message")
+    }
+
+    pending_cluster_metadata <- reactiveVal(NULL)
+    observeEvent(input$apply_cluster_metadata, {
+      res <- current_cluster_result()
+      if (is.null(res)) {
+        showNotification("Run Clustering with the current settings before applying metadata.", type = "warning")
+        return()
+      }
+      if (!cluster_metadata_column %in% names(full_metadata())) {
+        apply_cluster_result(res)
+        return()
+      }
+
+      pending_cluster_metadata(list(result = res, metadata = full_metadata()))
+      showModal(modalDialog(
+        title = "Replace PAM_Cluster?",
+        "The session metadata already contains PAM_Cluster. Replace it with the current cluster assignments?",
+        footer = tagList(
+          modalButton("Cancel"),
+          actionButton(session$ns("confirm_cluster_metadata"), "Replace", class = "btn-primary")
+        )
+      ))
+    })
+
+    observeEvent(input$confirm_cluster_metadata, {
+      pending <- pending_cluster_metadata()
+      pending_cluster_metadata(NULL)
+      removeModal()
+      res <- current_cluster_result()
+      if (is.null(res) || !identical(res, pending$result) ||
+          !identical(full_metadata(), pending$metadata)) {
+        showNotification("The clustering result or metadata changed. Apply the current result again.", type = "warning")
+        return()
+      }
+      apply_cluster_result(res)
+    })
+
+    output$download_updated_metadata <- downloadHandler(
+      filename = function() paste0("updated_metadata_", Sys.Date(), ".tsv"),
       content = function(file) {
-        cluster_obj <- cluster_result_val()
-        req(cluster_obj$result)
-        res <- cluster_obj$result
-        validate(
-          need(
-            !cluster_results_stale(),
-            "Beta-diversity settings changed after clustering. Click 'Run Clustering' again."
-          )
-        )
-        assignment_df <- data.frame(
-          SampleID = as.character(res$sample_ids),
-          Cluster = as.integer(res$cluster),
-          stringsAsFactors = FALSE
-        )
-        assignment_df <- assignment_df[order(assignment_df$Cluster, assignment_df$SampleID), , drop = FALSE]
-        assignment_df$Mode <- res$mode
-        assignment_df$Selected_k <- res$k
-        assignment_df$Average_Silhouette <- round(res$silhouette, 6)
-        readr::write_tsv(assignment_df, file)
+        res <- current_cluster_result()
+        validate(need(!is.null(res), "Run Clustering with the current settings before downloading metadata."))
+
+        metadata <- full_metadata()
+        sample_ids <- rownames(metadata)
+        metadata$SampleID <- sample_ids
+        metadata[[cluster_metadata_column]] <- unname(cluster_assignments(res)[sample_ids])
+        metadata <- metadata[, c("SampleID", setdiff(names(metadata), "SampleID")), drop = FALSE]
+        readr::write_tsv(metadata, file, na = "")
       }
     )
-    
+
     ps_plot_obj <- reactive({
       req(data_prepared())
       
@@ -3297,7 +3426,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
             tags$h5(icon("object-group"), "Clustering Results"),
             tags$div(
               class = "app-result-card app-status-card",
-              verbatimTextOutput(session$ns("clustering_results_out"))
+              verbatimTextOutput(session$ns("clustering_results_out")),
+              if (!cluster_results_stale() && identical(cluster_result_val()$result$mode, "auto")) {
+                tags$div(
+                  style = "max-width: 360px;",
+                  plotOutput(session$ns("clustering_silhouette_plot"), height = "160px")
+                )
+              }
             )
           )
         },
@@ -3311,6 +3446,22 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL)
           )
         }
       )
+    })
+
+    output$clustering_silhouette_plot <- renderPlot({
+      res <- cluster_result_val()$result
+      req(!cluster_results_stale(), identical(res$mode, "auto"))
+      scores <- res$silhouette_by_k
+      breaks <- scores$k[seq(1L, nrow(scores), by = ceiling(nrow(scores) / 8))]
+
+      ggplot2::ggplot(scores, ggplot2::aes(x = k, y = mean_silhouette)) +
+        (if (nrow(scores) > 1L) ggplot2::geom_line(colour = "grey55")) +
+        ggplot2::geom_point(colour = "grey45", size = 1.8) +
+        ggplot2::geom_point(data = scores[scores$k == res$k, , drop = FALSE],
+                            colour = "#176B54", size = 3) +
+        ggplot2::scale_x_continuous(breaks = breaks) +
+        ggplot2::labs(x = "k", y = "Mean silhouette width") +
+        ggplot2::theme_bw(base_size = 10)
     })
 
     output$clustering_results_out <- renderText({

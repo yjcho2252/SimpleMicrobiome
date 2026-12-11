@@ -40,7 +40,7 @@ mod_alpha_ui <- function(id) {
           )
         ),
         hr(),
-        h4(icon("sliders"), "Plot Settings"),
+        h4(icon("sliders"), "Module Settings"),
         selectInput(
           ns("plot_type"),
           "Plot Type",
@@ -66,12 +66,12 @@ mod_alpha_ui <- function(id) {
             "#%s { margin-bottom: 2px; } #%s, #%s { margin-top: 0; margin-bottom: 4px; }",
             ns("show_p_val"), ns("show_sig_only"), ns("show_sig_as_marks")
           ))),
-          checkboxInput(ns("show_p_val"), "Show p-value Bars", value = TRUE),
+          checkboxInput(ns("show_p_val"), "p-value Bars", value = TRUE),
 
           conditionalPanel(
             condition = sprintf("input['%s'] == true", ns("show_p_val")),
-            checkboxInput(ns("show_sig_only"), "Show only p-value < 0.05", value = TRUE),
-            checkboxInput(ns("show_sig_as_marks"), "Show as Significant Marks", value = TRUE)
+            checkboxInput(ns("show_sig_only"), "Only p-values < 0.05", value = TRUE),
+            checkboxInput(ns("show_sig_as_marks"), "Significance Marks", value = TRUE)
           ),
 
           selectInput(ns("stat_method"), "Statistical Method",
@@ -98,8 +98,8 @@ mod_alpha_ui <- function(id) {
           numericInput(ns("plot_width"), "Plot Width (px)", value = 500, min = 300, step = 50),
           numericInput(ns("plot_height"), "Plot Height (px)", value = 700, min = 300, step = 50),
           numericInput(ns("base_size"), "Base Font Size", value = 14, min = 6, max = 30, step = 1),
-          numericInput(ns("dot_size"), "Dot Size (Point Size)", value = 4, min = 0.5, max = 10, step = 0.5),
-          selectInput(ns("x_label_angle"), "X-Axis Label Angle",
+          numericInput(ns("dot_size"), "Dot Size", value = 4, min = 0.5, max = 10, step = 0.5),
+          selectInput(ns("x_label_angle"), "X label angle",
                       choices = plot_x_label_angle_choices, selected = "0"),
           selectInput(ns("color_palette"), "Color Palette", group_plot_palettes, selected = "set2")
         ),
@@ -260,7 +260,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
     output$local_group_selector <- renderUI({
       req(meta_cols())
       group_choices <- setdiff(meta_cols(), "SampleID")
-      selectInput(session$ns("group_var"), "Primary Group (Facet)",
+      selectInput(session$ns("group_var"), "Primary Variable",
                   choices = group_choices, selected = group_choices[1]) 
     })
     
@@ -273,7 +273,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       }
       resolved_primary <- resolve_meta_colname(primary_input, meta_cols())
       group_choices <- setdiff(meta_cols(), c("SampleID", primary_input, resolved_primary))
-      selectInput(session$ns("secondary_group_var"), "Secondary Group (Optional)",
+      selectInput(session$ns("secondary_group_var"), "Secondary Variable",
                   choices = c("(None)" = "none", group_choices), selected = "none")
     })
 

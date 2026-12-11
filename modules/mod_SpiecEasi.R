@@ -56,13 +56,13 @@ mod_spieceasi_ui <- function(id) {
         width = 2,
         h4(icon("diagram-project"), "SPIEC-EASI"),
         hr(),
-        selectInput(ns("group_var"), "1. Primary Grouping Variable", choices = NULL),
+        selectInput(ns("group_var"), "1. Primary Variable", choices = NULL),
         checkboxInput(ns("use_subgroup"), "Select Subgroup", value = FALSE),
         conditionalPanel(
           condition = "input.use_subgroup",
           ns = ns,
           selectInput(ns("primary_level"), "Primary Level to Include", choices = NULL),
-          selectInput(ns("secondary_var"), "Secondary Grouping Variable", choices = c("None"), selected = "None")
+          selectInput(ns("secondary_var"), "Secondary Variable", choices = c("None"), selected = "None")
         ),
         selectizeInput(
           ns("group_levels"),
@@ -124,12 +124,6 @@ mod_spieceasi_ui <- function(id) {
            });
            $(document).on('click.spieceasi', '.spieceasi-run-btn', function() {
              setSpiecEasiRunButton(this, { disabled: true, running: true, label: 'Running...' });
-           });
-           Shiny.addCustomMessageHandler('set-tab-container-width', function(msg) {
-             var el = document.getElementById(msg.id);
-             if (!el) return;
-             el.style.width = msg.width;
-             el.style.maxWidth = '100%';
            });"
         ))
       ),
@@ -139,12 +133,12 @@ mod_spieceasi_ui <- function(id) {
         analysis_run_view(ns, "run_network_btn", loading_label = "SPIEC-EASI results",
           tags$div(
             id = ns("spieceasi_tab_container"),
-            style = "max-width: 100%;",
+            style = "width: var(--plot-area-width, 800px); max-width: 100%;",
             tabsetPanel(
               id = ns("spieceasi_active_tab"),
               tabPanel(
                 "All",
-                downloadButton(ns("download_network_plot_all"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_network_plot_all"), "Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   style = "margin-top: 8px;",
                   uiOutput(ns("network_plot_all_ui"))
@@ -152,7 +146,7 @@ mod_spieceasi_ui <- function(id) {
               ),
               tabPanel(
                 "Connected",
-                downloadButton(ns("download_network_plot_connected"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_network_plot_connected"), "Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   style = "margin-top: 8px;",
                   uiOutput(ns("network_plot_connected_ui"))
@@ -160,7 +154,7 @@ mod_spieceasi_ui <- function(id) {
               ),
               tabPanel(
                 "Table",
-                downloadButton(ns("download_edge_table_all"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_edge_table_all"), "Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   class = "spieceasi-dt-panel",
                   DTOutput(ns("edge_table_all"))
@@ -169,7 +163,7 @@ mod_spieceasi_ui <- function(id) {
               tabPanel("Summary", verbatimTextOutput(ns("network_summary"))),
               tabPanel(
                 "Comparison Network",
-                downloadButton(ns("download_comparison_network_plot"), "Download Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_comparison_network_plot"), "Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   style = "margin-top: 8px;",
                   uiOutput(ns("comparison_network_plot_ui"))
@@ -177,7 +171,7 @@ mod_spieceasi_ui <- function(id) {
               ),
               tabPanel(
                 "Differential Edges",
-                downloadButton(ns("download_comparison_edge_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_comparison_edge_table"), "Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   class = "spieceasi-dt-panel",
                   DTOutput(ns("comparison_edge_table"))
@@ -186,7 +180,7 @@ mod_spieceasi_ui <- function(id) {
               tabPanel("Comparison Summary", verbatimTextOutput(ns("comparison_summary"))),
               tabPanel(
                 "Hub Table",
-                downloadButton(ns("download_hub_table"), "Download Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_hub_table"), "Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   class = "spieceasi-dt-panel",
                   DTOutput(ns("hub_table"))
@@ -226,14 +220,7 @@ mod_spieceasi_server <- function(id, ps_obj) {
     }, ignoreInit = FALSE)
 
 
-    observe({
-      width_px <- suppressWarnings(as.integer(input$plot_width))
-      if (length(width_px) != 1L || !is.finite(width_px) || width_px <= 0) width_px <- 800L
-      session$sendCustomMessage(
-        "set-tab-container-width",
-        list(id = session$ns("spieceasi_tab_container"), width = paste0(width_px, "px"))
-      )
-    })
+    register_analysis_run_width("run_network_btn", 800)
 
     apply_disambiguated_taxrank <- function(ps, tax_level) {
       if (is.null(ps) || identical(tax_level, "ASV")) {

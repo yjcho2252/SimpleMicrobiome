@@ -1,4 +1,4 @@
-# Taxa Comparison Manual
+# Taxa Comparison
 
 ## Overview
 
@@ -7,23 +7,23 @@ Use Taxa Comparison to compare selected taxa across groups or explore trends alo
 ## Quick Start
 
 1. Choose the primary grouping variable and taxonomic level.
-2. Select taxa and choose an appropriate transformation and statistical method.
+2. Under **Module Settings**, select taxa and choose a transformation. Choose the statistical method under **Statistical Testing**.
 3. Review the plot, detection summary, and statistical annotations.
 
 The results update automatically when the analysis settings change.
 
 ## Inputs and Settings
 
-### Primary grouping variable
+### Primary Variable
 
-- **What it controls**: Main comparison axis for statistical tests.
+- The primary variable defines the comparison axis when used alone. With a secondary variable, its levels define separate panels.
 - **Interpretation impact**:
   - Defines all p-value contexts.
   - Wrong grouping variable = invalid biological interpretation.
 
-### Secondary grouping variable
+### Secondary Variable
 
-- **What it controls**: Additional subgroup context.
+- The secondary variable defines the comparison axis within each primary-variable panel.
 - **Interpretation impact**:
   - Helps stratified interpretation.
   - Can reduce per-cell sample size and lower power.
@@ -47,11 +47,11 @@ Use a separate metadata column such as `SubjectID`. Give every sample a unique `
 | S02_Pre | P02 | Pre |
 | S02_Post | P02 | Post |
 
-For this example, set **Primary grouping variable** to `Timepoint`, leave **Secondary grouping variable** unset, enable **Within-Subject Pairing**, and select `SubjectID` under **Subject Identifier**.
+For this example, set **Primary Variable** to `Timepoint`, leave **Secondary Variable** unset, enable **Within-Subject Pairing**, and select `SubjectID` under **Subject Identifier**.
 
-### Show Regression Line / Group variable type / Regression method
+### Regression Line / Group variable type / Regression method
 
-- **Show Regression Line**:
+- **Regression Line**:
   - When enabled, the plot automatically switches to `Scatter plot`.
   - Pairwise p-value bars are turned off while trend-line mode is active.
   - Facet-level trend q-values are shown as `q-value = ...`.
@@ -63,7 +63,7 @@ For this example, set **Primary grouping variable** to `Timepoint`, leave **Seco
   - `Pearson`: uses linear-model smoothing.
 - **When disabled**:
   - The previously selected plot type is restored.
-  - `Show p-value bars` is re-enabled.
+  - **p-value Bars** is re-enabled.
   - When pairing is enabled, the repeated-measures logic follows the same x-axis grouping used by the plot, and the overall test switches to `Friedman test` when there are 3 or more x-axis groups.
 
 ### Taxonomic Level
@@ -139,7 +139,7 @@ The plot applies the selected scale after calculating group summaries and regres
 ### Plot Type
 
 - **Options**: `Violin plot` (default), `Box plot`, `Jitter plot`, `Bar plot`, and `Scatter plot`.
-- Dot Size defaults to 4 and Base Font Size defaults to 14. The plot chooses an initial X-axis label angle when plot settings change. Choose horizontal, diagonal, or vertical labels to override it for the current plot. Resizing keeps the current angle.
+- **Dot Size** defaults to 4 and ranges from 0.5 to 10. **Base Font Size** defaults to 14. The plot chooses an initial X-axis label angle when plot settings change. Use **X label angle** to choose **0°**, **45°**, or **90°** for the current plot. Resizing keeps the current angle.
 - **Interpretation impact**:
   - `Box plot`: shows distribution/spread/outliers.
   - `Bar plot`: emphasizes mean-level differences.
@@ -155,11 +155,11 @@ The plot applies the selected scale after calculating group summaries and regres
   - Adds pattern cues for accessibility/print contexts.
   - Slightly heavier rendering.
 
-### Show p-value bars / significance display
+### p-value Bars and Significance Marks
 
-- **Show p-value bars**: toggles bracket annotations.
-- **Show only p-value < 0.05**: hides non-significant brackets after applying the selected pairwise multiple-testing correction.
-- **Show as significant marks**: converts numeric labels to symbolic marks.
+- **p-value Bars**: toggles bracket annotations.
+- **Only p-values < 0.05**: hides non-significant brackets after applying the selected pairwise multiple-testing correction.
+- **Significance Marks**: converts numeric labels to symbolic marks.
 - **Interpretation note**:
   - Numeric p-value labels use scientific notation with three significant digits for nonzero values.
   - Significance marks are better for compact slides.

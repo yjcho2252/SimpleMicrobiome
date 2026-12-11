@@ -1,7 +1,11 @@
-display_options_grid <- function(...) {
+display_options_grid <- function(..., columns = NULL) {
   shiny::tags$div(
     class = "display-options-columns",
-    shiny::tags$div(class = "display-options-grid", ...)
+    shiny::tags$div(
+      class = "display-options-grid",
+      style = if (!is.null(columns)) paste0("--display-options-grid-columns: ", columns),
+      ...
+    )
   )
 }
 

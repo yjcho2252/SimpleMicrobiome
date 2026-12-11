@@ -129,12 +129,6 @@ mod_maaslin2_ui <- function(id) {
            });
            $(document).on('click.maaslin2', '.maaslin2-run-btn', function() {
              setmaaslin2RunButton(this, { disabled: true, running: true, label: 'Running...' });
-           });
-           Shiny.addCustomMessageHandler('set-tab-container-width', function(msg) {
-             var el = document.getElementById(msg.id);
-             if (!el) return;
-             el.style.width = msg.width;
-             el.style.maxWidth = '100%';
            });"
         )),
         differential_download_section(
@@ -151,7 +145,7 @@ mod_maaslin2_ui <- function(id) {
         analysis_run_view(ns, "run_maaslin2_btn", loading_label = "MaAsLin2 results",
           tags$div(
             id = ns("maaslin2_tab_container"),
-            style = "max-width: 100%;",
+            style = "width: var(--plot-area-width, 700px); max-width: 100%;",
             tabsetPanel(
               id = ns("maaslin2_active_tab"),
               selected = "Summary Plot",
@@ -214,14 +208,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
     }, ignoreInit = FALSE)
 
 
-    observe({
-      width_px <- suppressWarnings(as.integer(input$plot_width))
-      if (length(width_px) != 1L || !is.finite(width_px) || width_px <= 0) width_px <- 900L
-      session$sendCustomMessage(
-        "set-tab-container-width",
-        list(id = session$ns("maaslin2_tab_container"), width = paste0(width_px, "px"))
-      )
-    })
+    register_analysis_run_width("run_maaslin2_btn", 700)
 
     taxa_counts <- reactiveVal(list(before = NA_integer_, after = NA_integer_))
     apply_disambiguated_taxrank <- function(ps, tax_level) {

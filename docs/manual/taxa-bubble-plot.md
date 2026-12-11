@@ -1,4 +1,4 @@
-# Taxa Bubble Plot Manual
+# Taxa Bubble Plot
 
 ## Overview
 
@@ -6,13 +6,15 @@ Taxa Bubble Plot compares how often taxa are detected and how abundant they are 
 
 ## Quick Start
 
-1. Choose a grouping variable and taxonomic level.
-2. Set **Top Taxa by Mean Relative Abundance**.
+1. Choose a **Primary Variable**, optionally choose a **Secondary Variable**, and select a taxonomic level.
+2. Under **Module Settings**, set **Top Taxa by Mean Relative Abundance**.
 3. Check the size and color legends, then export the plot or summary as needed.
 
 The results update automatically when the analysis settings change.
 
 ## Inputs and Settings
+
+- **Primary Variable** defines the X-axis groups when used alone. If you select a **Secondary Variable**, the primary levels define the panels and the secondary levels appear on the X-axis.
 
 - **Taxonomic Level**. Choose **ASV** or an available rank. The initial selection is **Genus** when available and **ASV** otherwise.
 - **Top Taxa by Mean Relative Abundance**. Controls how many taxa are included. The default is 20.
@@ -21,6 +23,8 @@ The results update automatically when the analysis settings change.
 
 - **Bubble Size** and **Bubble Color** control what each visual feature represents. Size represents prevalence by default. The default color palette is **Blues**, with **Auto** color mapping. Choose **Fixed color** to give all bubbles the same color.
 - Edit **Plot Width (px)** and **Plot Height (px)** directly. Changing the grouping, taxonomic level, or number of taxa restores the automatically calculated dimensions.
+- **Bubble Outline** draws a border around each bubble.
+- Use **X label angle** to choose **0°**, **45°**, or **90°**.
 
 ## Results and Exports
 
