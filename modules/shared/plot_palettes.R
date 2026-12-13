@@ -35,6 +35,50 @@ group_plot_colors <- function(n, palette) {
   grDevices::hcl.colors(n, palette = hcl_palette[[palette]])
 }
 
+taxa_plot_palettes <- c(
+  "Paired" = "Paired",
+  "Polychrome 36" = "Polychrome_36",
+  "Custom (HCL 30+ Colors)" = "Custom_HCL",
+  "Set1" = "Set1",
+  "Set2" = "Set2",
+  "Set3" = "Set3",
+  "Dark2" = "Dark2",
+  "Accent" = "Accent",
+  additional_plot_palettes[additional_plot_palettes == "okabe_ito"]
+)
+
+taxa_plot_colors <- function(ordered_taxa_levels, palette_choice = "Paired") {
+  generate_taxa_colors <- function(n) {
+    if (n <= 0L) return(character(0))
+    hues <- seq(15, 375, length.out = n + 1L)[seq_len(n)]
+    grDevices::hcl(h = hues, c = 100, l = 65)
+  }
+
+  num_top_taxa <- length(setdiff(ordered_taxa_levels, "Others"))
+  top_taxa_names <- setdiff(ordered_taxa_levels, "Others")
+
+  if (palette_choice == "Polychrome_36") {
+    # Reserve light gray for Others.
+    colors <- setdiff(grDevices::palette.colors(palette = "Polychrome 36"), "#E4E1E3")
+    taxa_base_colors <- c(head(colors, num_top_taxa),
+                          generate_taxa_colors(num_top_taxa - length(colors)))
+  } else if (palette_choice %in% additional_plot_palettes) {
+    taxa_base_colors <- group_plot_colors(num_top_taxa, palette_choice)
+  } else if (palette_choice == "Custom_HCL") {
+    taxa_base_colors <- generate_taxa_colors(num_top_taxa)
+  } else {
+    tryCatch({
+      taxa_base_colors <- brewer_plot_colors(num_top_taxa, palette_choice)
+    }, error = function(e) {
+      showNotification(paste0("Warning: RColorBrewer function failed (", e$message, "). Using HCL fallback."), type = "warning", duration = 3)
+      taxa_base_colors <- generate_taxa_colors(num_top_taxa)
+    })
+  }
+
+  names(taxa_base_colors) <- top_taxa_names
+  c(taxa_base_colors, "Others" = "gray80")
+}
+
 diverging_plot_palettes <- c(
   "Blue - White - Red" = "blue_red",
   "Blue - White - Orange (colorblind friendly)" = "blue_orange",

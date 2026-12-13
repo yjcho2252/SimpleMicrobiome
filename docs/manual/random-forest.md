@@ -133,11 +133,13 @@ Current result tabs:
 
 ### Plot Width / Height / Base Font Size
 
-- Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
+- Expand **Plot Size** under **Display Options** to adjust **Plot Width (px)** and **Plot Height (px)**.
 - Defaults: 1160 × 500 px and a base font size of 11.
 - Controls readability of SHAP/importance figures and labels.
 
 ## Results and Exports
+
+Under **Download**, choose **RF table (TSV)** for feature importance or **RF bar plot (PNG)** for its visualization. **ROC plot (PNG)** is available for classification results with an ROC curve. When SHAP results are available, use **SHAP summary (TSV)** for feature summaries or **SHAP bar plot (PNG)** for the figure.
 
 ### Validation and Metrics Interpretation
 

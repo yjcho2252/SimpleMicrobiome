@@ -50,10 +50,10 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 
 ### Prevalence filter
 
-- Default: `5%`.
+- The default is `10%`.
 - Allowed UI range: `0-20%`.
-- Taxa are retained only when prevalence is greater than the selected threshold in the currently included sample subset.
-- Prevalence filtering is applied before ANCOM-BC2 fitting.
+- Taxa pass this filter when their prevalence in the included samples meets or exceeds the selected threshold.
+- ANCOM-BC2 uses the same threshold as a fraction (`prv_cut = 0.1` by default).
 
 ### Zero-variance taxa removal
 
@@ -62,9 +62,8 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 
 ### Structural zero handling
 
-- Enabled in ANCOM-BC2 through `struc_zero = TRUE`.
-- The module also uses `neg_lb = TRUE`.
-- Structural zero handling addresses group-specific all-zero patterns during ANCOM-BC2 fitting.
+- **Detect structural zeros** (`struc_zero`) and **Apply lower-bound criterion** (`neg_lb`) both default to off.
+- The lower-bound option is available only when detection is enabled.
 
 ### Advanced options
 
@@ -76,9 +75,11 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 
 ## Display Options
 
-Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
+Expand **Plot Size** to adjust **Plot Width (px)** and **Plot Height (px)**. The initial size is 700 × 400 px. **Base Font Size** defaults to 11.
 
 ## Results and Exports
+
+Under **Download**, choose **Heatmap (PNG)**, **Volcano plot (PNG)**, **Bar plot (PNG)**, or **Forest plot (PNG)** to save the corresponding figure. **Results table (TSV)** exports the processed results with p-values and q-values at their original precision. Other numeric columns are rounded to two decimal places.
 
 ### Summary Plot
 

@@ -5,6 +5,7 @@ library(ANCOMBC)
 library(DT)
 library(bslib)
 library(ggplot2)
+library(ggiraph)
 library(ggpubr)
 library(shinyWidgets)
 library(Maaslin2)
@@ -80,7 +81,7 @@ ui <- page_navbar(
         alt = "SimpleMicrobiome",
         style = "height: 30px; width: auto; display: block;"
       ),
-      tags$span("v1.3.8", class = "navbar-app-version")
+      tags$span("v1.4.0", class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -447,6 +448,12 @@ ui <- page_navbar(
         margin-bottom: 2px;
       }
       .display-options-end { display: flow-root; }
+      .display-options-stack { display: grid; gap: 8px; }
+      .display-options-stack > .shiny-html-output:empty { display: none; }
+      .sidebar .display-options-end .display-options-stack > details,
+      .sidebar .display-options-stack > .shiny-html-output > details {
+        margin-block: 0 !important;
+      }
       .display-options-end > .btn { display: block; width: fit-content; }
       .display-options-end > .shiny-input-container,
       .display-options-end > [data-display-if] > .shiny-input-container,
@@ -487,6 +494,7 @@ ui <- page_navbar(
     icon = icon("chart-line"),
     nav_panel("Taxa Bar Plot", icon = icon("chart-bar"), mod_barplot_ui("mod_barplot")),
     nav_panel("Taxa Bubble Plot", icon = icon("circle"), mod_taxa_summary_ui("mod_taxa_summary")),
+    nav_panel("Taxonomic Tree", icon = icon("sitemap"), mod_taxonomic_tree_ui("mod_taxonomic_tree")),
     nav_panel("Taxa Comparison", icon = icon("square-poll-vertical"), mod_taxa_comparison_ui("mod_taxa_comparison"))
   ),
   
@@ -548,33 +556,31 @@ server <- function(input, output, session) {
   output$analysis_queue_status <- queue_panel$details
   outputOptions(output, "analysis_queue_status", suspendWhenHidden = FALSE)
   
-  cluster_metadata <- reactiveVal(NULL)
-  observeEvent(ps_obj_initial(), cluster_metadata(NULL), ignoreNULL = FALSE, priority = 100)
+  session_metadata <- reactiveVal(NULL)
+  observeEvent(ps_obj_initial(), session_metadata(NULL), ignoreNULL = FALSE, priority = 100)
 
-  with_cluster_metadata <- function(ps) {
-    update <- cluster_metadata()
-    if (is.null(ps) || is.null(update)) return(ps)
-
-    metadata <- as(phyloseq::sample_data(ps), "data.frame")
-    metadata[[update$column]] <- unname(update$values[rownames(metadata)])
-    phyloseq::sample_data(ps) <- phyloseq::sample_data(metadata)
+  with_session_metadata <- function(ps) {
+    metadata <- session_metadata()
+    if (is.null(ps) || is.null(metadata)) return(ps)
+    ids <- phyloseq::sample_names(ps)
+    phyloseq::sample_data(ps) <- phyloseq::sample_data(metadata[ids, , drop = FALSE])
     ps
   }
 
   full_metadata <- reactive({
     ps <- req(ps_obj_initial())
-    as(phyloseq::sample_data(with_cluster_metadata(ps)), "data.frame")
+    if (!is.null(session_metadata())) return(session_metadata())
+    as(phyloseq::sample_data(ps), "data.frame")
   })
   meta_vars <- reactive(names(full_metadata()))
-  preprocessing_data <- mod_preprocessing_server("mod_preprocessing", ps_obj_initial, active_tab, full_metadata)
-  ps_obj_filtered_raw <- reactive(with_cluster_metadata(preprocessing_data$ps_filtered_raw()))
-  ps_obj_selected_raw <- reactive(with_cluster_metadata(preprocessing_data$ps_selected_raw()))
+  preprocessing_data <- mod_preprocessing_server("mod_preprocessing", ps_obj_initial, active_tab,
+                                                full_metadata, session_metadata)
+  ps_obj_filtered_raw <- reactive(with_session_metadata(preprocessing_data$ps_filtered_raw()))
   
   plot_order <- preprocessing_data$plot_order
-  mod_barplot_server("mod_barplot", ps_obj_selected_raw, meta_vars, plot_order,
-                     active = reactive(identical(active_tab(), "Taxa Bar Plot")),
-                     ps_full_matrix = ps_obj_filtered_raw)
-  mod_taxa_summary_server("mod_taxa_summary", ps_obj_selected_raw, plot_order,
+  mod_barplot_server("mod_barplot", ps_obj_filtered_raw, meta_vars, plot_order,
+                     active = reactive(identical(active_tab(), "Taxa Bar Plot")))
+  mod_taxa_summary_server("mod_taxa_summary", ps_obj_filtered_raw, plot_order,
                           active = reactive(identical(active_tab(), "Taxa Bubble Plot")))
   taxa_comparison_input <- mod_taxa_comparison_server(
     "mod_taxa_comparison", ps_obj_filtered_raw, meta_vars, active_tab, plot_order
@@ -584,12 +590,19 @@ server <- function(input, output, session) {
     "mod_beta", ps_obj_filtered_raw, meta_vars, plot_order,
     full_metadata = full_metadata,
     apply_metadata_column = function(column, values) {
-      cluster_metadata(list(column = column, values = values))
+      metadata <- full_metadata()
+      metadata[[column]] <- unname(values[rownames(metadata)])
+      session_metadata(metadata)
     }
   )
-  mod_ancom_server("mod_ancom", ps_obj_filtered_raw, plot_order)
-  mod_maaslin2_server("mod_maaslin2", ps_obj_filtered_raw, plot_order)
-  mod_maaslin3_server("mod_maaslin3", ps_obj_filtered_raw, plot_order)
+  da_sources <- list(
+    "ANCOM-BC2" = mod_ancom_server("mod_ancom", ps_obj_filtered_raw, plot_order),
+    "MaAsLin2" = mod_maaslin2_server("mod_maaslin2", ps_obj_filtered_raw, plot_order),
+    "MaAsLin3" = mod_maaslin3_server("mod_maaslin3", ps_obj_filtered_raw, plot_order)
+  )
+  mod_taxonomic_tree_server("mod_taxonomic_tree", ps_obj_filtered_raw,
+                            active = reactive(identical(active_tab(), "Taxonomic Tree")),
+                            da_sources = da_sources)
   mod_randomforest_server("mod_randomforest", ps_obj_filtered_raw)
   mod_spieceasi_server("mod_spieceasi", ps_obj_filtered_raw)
   mod_sparcc_server("mod_sparcc", ps_obj_filtered_raw)

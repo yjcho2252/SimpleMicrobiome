@@ -16,7 +16,7 @@ The module supports group contrasts and continuous primary predictors, with opti
 ### Primary Explanatory Variable
 
 - Defines the main metadata variable used for analysis. Selecting a numeric variable opens **Treat as**, with **Continuous** selected by default.
-- **Continuous** estimates the coefficient per one-unit increase. Choose **Categorical** to enable subgroup filtering and group comparisons.
+- **Continuous** estimates the coefficient per unit or per standard deviation when standardization is enabled. Choose **Categorical** to enable subgroup filtering and group comparisons.
 - **Categorical** treats numeric values such as `0` and `5` as group labels. Text variables are treated as categorical.
 
 ### Select subgroup of primary explanatory variable
@@ -43,15 +43,21 @@ The module supports group contrasts and continuous primary predictors, with opti
 
 ### Statistical metric
 
-- Options: `q-value (FDR)` and `p-value`.
+- Choose **Adjusted p-value (q)** or **p-value**.
 - This controls the volcano plot y-axis and the numeric labels shown on the bar plot.
 
 ### Prevalence filter
 
-- Default: `5%`.
+- The default is `10%`.
 - Allowed UI range: `0-20%`.
 - Taxa are retained only when prevalence is greater than the selected threshold in the included sample subset.
-- Zero-variance taxa are removed after prevalence filtering.
+- The app removes zero-variance taxa first and passes the selected cutoff to MaAsLin2 as a fraction (`min_prevalence = 0.1` by default).
+- **Minimum Abundance (Reads)** defaults to 0. Only read counts above this value count toward prevalence. For example, a threshold of 2 requires at least 3 reads. Retained taxa keep their original counts.
+
+### Advanced model settings
+
+- **Multiple Testing Correction** defaults to BH. BY, Holm and Bonferroni are also available. Holm and Bonferroni control the family-wise error rate.
+- **Standardize Continuous Variables** is off by default. Enable it to scale numeric predictors by their standard deviations before fitting. Run the analysis again after changing model settings.
 
 ### Analysis method and automatic normalization/transform
 
@@ -75,9 +81,11 @@ The module supports group contrasts and continuous primary predictors, with opti
 
 ## Display Options
 
-Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
+Expand **Plot Size** to adjust **Plot Width (px)** and **Plot Height (px)**. The initial size is 700 × 400 px. **Base Font Size** defaults to 11.
 
 ## Results and Exports
+
+Under **Download**, use **Heatmap (PNG)**, **Volcano plot (PNG)**, or **Bar plot (PNG)** to save a figure. **Results table (TSV)** exports the results table with p-values and q-values at their original precision. Other numeric columns are rounded to two decimal places.
 
 ### Summary Plot
 
@@ -89,7 +97,9 @@ Expand **Plot Size** under **Display Options** to edit the plot width and height
 - x-axis: log2FC for the selected comparison level against the reference level.
 - y-axis: `-log10(q-value)` or `-log10(p-value)`, depending on the selected statistical metric.
 - Positive log2FC means increased in the comparison level versus the reference level.
-- For a continuous primary variable, the x-axis shows the model coefficient per one-unit increase in the predictor.
+- Continuous predictors use the fitted coefficient scale. The minimum absolute effect defaults to 0 for continuous predictors and 0.5 for categorical comparisons.
+- The volcano and bar plots use the selected metric below the display threshold (default 0.05). Volcano colors also require a nonzero effect meeting the absolute effect cutoff. These display settings do not require refitting.
+- Both axes include all finite estimates. A caption identifies the display height for exact zero p-values or adjusted p-values.
 
 ### Bar plot
 
@@ -118,7 +128,7 @@ Expand **Plot Size** under **Display Options** to edit the plot width and height
 
 #### Coefficient / log2FC-style effect
 
-- Direction is relative to the reference level for group contrasts. For continuous predictors, the coefficient describes a one-unit increase.
+- Direction is relative to the reference level for group contrasts. For continuous predictors, check the standardization setting before interpreting a coefficient.
 - Magnitude depends on the automatic normalization/transform and selected analysis method.
 
 #### p-value

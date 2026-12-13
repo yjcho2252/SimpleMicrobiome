@@ -19,15 +19,33 @@ The results update automatically when the analysis settings change.
 ### Primary Variable
 
 - Defines the metadata variable used for group-aware association summaries.
-- All primary levels are included. In Individual Samples, each primary level defines a panel.
+- All primary levels are included. In **Individual Samples**, use **Group Display** to choose how to show them.
 - Choose `All Metadata Variables` to test each selected variable separately against each taxon. All eligible variables start selected in `Metadata Variables`. `SampleID` is excluded.
 
 ### Secondary Variable
 
-- Choose `None` to use the primary variable alone. In Individual Samples, a secondary variable divides each primary panel into labeled subpanels.
+- Choose `None` to use the primary variable alone. In **Individual Samples**, a secondary variable adds labeled subpanels or a second color strip.
 - In Group Summary, categorical secondary groups are compared within each primary panel. Panels share a color scale and secondary-column order.
 - For a continuous secondary variable in Group Summary, the correlation pools samples with a recorded primary level.
 - Small subgroup sample sizes can make associations unstable.
+
+### Group Display
+
+Set **Column View** to **Individual Samples** to use the **Group Display** dropdown.
+
+- **Facets** (default) gives each primary group its own panel. A secondary variable divides each panel into labeled subpanels.
+- **Group Color Bars** puts all samples on one axis. The primary strip appears above the heatmap, followed by the optional secondary strip. Each strip is 2.5 mm thick. The variable names appear in bold on the right, aligned with the taxon labels. They use the full **Base Font Size**. The spacing between strips adjusts with the font size. The legend identifies the group colors. Gray on a strip indicates missing metadata.
+
+With **Swap XY Axes**, the strips move to the left and their names rotate 90° below them, alongside the taxon labels. The PNG uses the same layout.
+
+Sample clustering is off by default. When enabled, the selected display and grouping variables determine which samples share a dendrogram.
+
+| Group Display | Primary only | Primary and secondary |
+| --- | --- | --- |
+| Facets | Within each primary panel | Within each secondary subpanel of each primary panel |
+| Group Color Bars | Across all samples | Within each primary group, allowing secondary levels to mix |
+
+In **Facets**, select **Cluster Samples Within Groups**. In **Group Color Bars**, the checkbox reads **Cluster All Samples** or **Cluster Samples Within Primary Groups**, depending on whether you selected a secondary variable. The trees appear above the strips or to their left after swapping axes.
 
 ### Group type
 
@@ -61,9 +79,9 @@ The results update automatically when the analysis settings change.
 - `Prevalence filter (%)`: removes low-prevalence taxa before heatmap construction.
 - `Max taxa`: limits the number of taxa shown.
 - `Selected taxa (optional)`: if selected, only those taxa are shown.
-- **Row Clustering & Dendrogram** and **Column Clustering & Dendrogram** control clustering and the corresponding dendrograms.
+- **Row Clustering** and **Column Clustering** control clustering and the corresponding dendrograms. In **Individual Samples**, the control on the taxon axis clusters taxa. Use the separate sample clustering checkbox for the sample axis.
 - `Color palette`: selects a diverging palette, including a colorblind-friendly option.
-- `Mask non-significant cells (FDR)`: hides cells that do not pass the selected FDR cutoff.
+- **FDR Cutoff (q)** defaults to 0.05 in **Group Summary** and **All Metadata Variables**. It controls both **Significance Marks (\*)** and **Mask Non-Significant Cells (FDR)**. These options are unavailable in **Individual Samples**.
 - In **Group Summary**, **Significance Marks (\*)** is on by default. An asterisk marks cells at or below the selected FDR cutoff. With masking enabled, cells above the cutoff or without a valid q-value are shown in gray.
 
 For signed color scales that use a data-dependent range, the range is symmetric around zero and typically uses the 98th percentile of the absolute values of the displayed cells.
@@ -79,7 +97,7 @@ For signed color scales that use a data-dependent range, the range is symmetric 
 
 ## Results and Exports
 
-Use **Plot (PNG)** to save the heatmap and **Matrix (TSV)** to export the matrix.
+Use **Plot (PNG)** to preserve the displayed order, color strips, and dendrograms. **Matrix (TSV)** exports the underlying values before display clustering and masking. Match rows and columns by their names when comparing the file with a clustered plot.
 
 ### Abundance-based mode
 

@@ -23,7 +23,8 @@ The results update automatically when the analysis settings change.
 
 - **Bubble Size** and **Bubble Color** control what each visual feature represents. Size represents prevalence by default. The default color palette is **Blues**, with **Auto** color mapping. Choose **Fixed color** to give all bubbles the same color.
 - Edit **Plot Width (px)** and **Plot Height (px)** directly. Changing the grouping, taxonomic level, or number of taxa restores the automatically calculated dimensions.
-- **Bubble Outline** draws a border around each bubble.
+- Choose **Fixed** under **Bubble Size** to set one **Fixed Bubble Size** for all points. For **Prevalence** or **Mean Relative Abundance**, **Maximum Bubble Size** sets the upper end of the size scale. Both controls default to 7.
+- **Bubble Outline** adds a border to each bubble. **Hide Vertical Grid Lines** removes the vertical guides. Both options start off. **Base Font Size** defaults to 12.
 - Use **X label angle** to choose **0°**, **45°**, or **90°**.
 
 ## Results and Exports

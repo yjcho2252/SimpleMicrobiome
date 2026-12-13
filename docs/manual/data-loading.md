@@ -84,7 +84,13 @@ When you see **Data ready. Continue to Preprocessing.**, open **Preprocessing**.
 2. Click **Save Session** to store the loaded ASV/OTU abundance matrix, taxonomy table, and metadata in this browser.
 3. On a later visit to the same app address in the same browser profile, click **Load Session** to restore the tables directly from browser storage and continue in **Preprocessing**.
 
+**Save Session** stores the originally loaded metadata. To keep edits or columns added during analysis, open [Preprocessing](/manual/preprocessing.html), click **Edit Metadata**, and choose **Download Draft**. On a later visit, upload the exported `sample_metadata.tsv` with the matching feature and taxonomy tables.
+
 Each save replaces the previous saved session for that app address. Clearing the site's browser data removes the saved session. A saved session starts you at the data-loading stage. Apply your preprocessing filters and analysis settings again after restoring it.
+
+### Reset the current session
+
+**Reset All** reloads the app. Download any drafts and results you want to keep before resetting. To resume from a previously saved set of input tables, use **Load Session**.
 
 ## Troubleshooting
 

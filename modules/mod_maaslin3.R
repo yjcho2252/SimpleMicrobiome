@@ -1,3 +1,26 @@
+# Count features separately for each primary contrast, before display filters.
+maaslin3_test_counts <- function(run) {
+  features <- names(run$filtered)
+  tab <- run$table
+  tab <- tab[tab$metadata %in% run$model$primary, , drop = FALSE]
+  lines <- c(paste("Taxa after model filtering:", length(features)),
+             "Primary variable tests (individual q-values)")
+  if (!nrow(tab)) return(c(lines, "No primary variable results available."))
+  for (term in unique(tab$value)) {
+    rows <- tab[tab$value %in% term, , drop = FALSE]
+    if (!is.na(term) && nzchar(term)) lines <- c(lines, paste("Term:", term))
+    for (model in c("Abundance", "Prevalence")) {
+      fit <- rows[tolower(rows$model) %in% tolower(model), , drop = FALSE]
+      valid <- is.finite(fit$qval_individual)
+      tested <- length(unique(fit$feature[valid]))
+      significant <- length(unique(fit$feature[valid & fit$qval_individual <= run$settings$q]))
+      lines <- c(lines, sprintf("  %s | Valid: %d | Unavailable: %d | Significant: %d",
+                                model, tested, length(features) - tested, significant))
+    }
+  }
+  lines
+}
+
 mod_maaslin3_ui <- function(id) {
   ns <- NS(id)
   plot_scroll_layout(
@@ -8,24 +31,30 @@ mod_maaslin3_ui <- function(id) {
       differential_group_selectors_ui(ns, primary_id = "primary", show_primary_type = TRUE),
       selectInput(ns("rank"), "4. Taxonomic Level", choices = NULL),
       numericInput(ns("q"), "5. Significance Threshold (q)", 0.1, min = 0.001, max = 1, step = 0.01),
-      numericInput(ns("prevalence"), "6. Prevalence Filter (%)", 5, min = 0, max = 100, step = 1),
+      numericInput(ns("prevalence"), "6. Prevalence Filter (%)", 10, min = 0, max = 100, step = 1),
+      numericInput(ns("zero_threshold"), "7. Zero Threshold (%)", 0, min = 0, max = 99.999, step = 0.001),
       tags$details(
         class = "maaslin3-model-options",
         style = "margin-bottom: 12px;",
         tags$summary(strong("Advanced Options")),
         br(),
-        selectizeInput(ns("covariates"), "7. Additional Covariates (Optional)", choices = NULL,
+        selectizeInput(ns("covariates"), "8. Additional Covariates (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectizeInput(ns("interactions"), "8. Interaction Terms (Optional)", choices = NULL,
+        selectizeInput(ns("interactions"), "9. Interaction Terms (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectizeInput(ns("subject"), "9. Random Intercepts (Optional)", choices = NULL,
+        selectizeInput(ns("subject"), "10. Random Intercepts (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        checkboxInput(ns("depth"), "10. Adjust for Input Read Depth", TRUE),
-        selectizeInput(ns("group"), "11. Group Tests (Optional)", choices = NULL,
+        checkboxInput(ns("depth"), "11. Adjust for Input Read Depth", TRUE),
+        selectizeInput(ns("group"), "12. Group Tests (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectInput(ns("ordered"), "12. Ordered Contrasts (Optional)", choices = c("None" = "")),
+        selectInput(ns("ordered"), "13. Ordered Contrasts (Optional)", choices = c("None" = "")),
         uiOutput(ns("ordered_levels_ui")),
-        selectInput(ns("strata"), "13. Matched Strata (Optional)", choices = c("None" = "")),
+        selectInput(ns("strata"), "14. Matched Strata (Optional)", choices = c("None" = "")),
+        selectInput(ns("correction"), "Multiple Testing Correction",
+                    c("BH", "BY", "Holm" = "holm", "Bonferroni" = "bonferroni")),
+        checkboxInput(ns("median_abundance"), "Median Comparison for Abundance", TRUE),
+        checkboxInput(ns("median_prevalence"), "Median Comparison for Prevalence", FALSE),
+        checkboxInput(ns("augment"), "Augment Prevalence Model", TRUE),
         uiOutput(ns("model"))
       ),
       hr(),
@@ -296,7 +325,11 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         subject = input$subject, depth = input$depth, q = input$q,
         group = input$group, ordered = input$ordered, ordered_levels = input$ordered_levels,
         strata = input$strata,
-        prevalence = if (is.null(input$prevalence)) 5 else input$prevalence
+        prevalence = if (is.null(input$prevalence)) 10 else input$prevalence,
+        zero_threshold = input$zero_threshold, correction = input$correction,
+        median_abundance = isTRUE(input$median_abundance),
+        median_prevalence = isTRUE(input$median_prevalence),
+        augment = isTRUE(input$augment)
       )
     })
 
@@ -473,6 +506,10 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
               config$prevalence < 0 || config$prevalence > 100) {
           stop("Enter a prevalence filter between 0% and 100%.")
         }
+        if (length(config$zero_threshold) != 1L || !is.finite(config$zero_threshold) ||
+            config$zero_threshold < 0 || config$zero_threshold >= 100) {
+          stop("Enter a zero threshold from 0% to below 100%.")
+        }
         if (!requireNamespace("maaslin3", quietly = TRUE)) {
           stop("The maaslin3 package is unavailable. Restore the project dependencies and restart the app.")
         }
@@ -497,21 +534,32 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       counts <- as(phyloseq::otu_table(ps), "matrix")
       if (phyloseq::taxa_are_rows(ps)) counts <- t(counts)
       counts <- counts[rownames(spec$metadata), colSums(counts) > 0, drop = FALSE]
+      model_taxonomy <- phyloseq::tax_table(ps, errorIfNULL = FALSE)
+      if (!is.null(model_taxonomy)) {
+        model_taxonomy <- as(model_taxonomy, "matrix")[colnames(counts), , drop = FALSE]
+      }
       if (!ncol(counts) || any(rowSums(counts) <= 0)) stop("No usable count table at this rank.")
       if (!identical(config$rank, "__feature_level__")) {
-        labels <- as(phyloseq::tax_table(ps), "matrix")[colnames(counts), config$rank]
+        labels <- model_taxonomy[, config$rank]
         missing <- is.na(labels) | !nzchar(labels)
         labels[missing] <- colnames(counts)[missing]
         colnames(counts) <- make.unique(labels)
       }
 
+      # TSSnorm checks the input against zero_threshold before scaling.
+      # Supply fractions so both this check and prevalence filtering use the same units.
+      zero_threshold <- config$zero_threshold / 100
+      if (zero_threshold > 0) counts <- sweep(counts, 1, rowSums(counts), "/")
       out <- tempfile("maaslin3-")
       on.exit(unlink(out, recursive = TRUE), add = TRUE)
       maaslin3::maaslin3(
         input_data = as.data.frame(counts, check.names = FALSE),
         input_metadata = spec$metadata, output = out, formula = spec$formula,
         normalization = "TSS", transform = "LOG", standardize = TRUE,
-        median_comparison_abundance = TRUE, median_comparison_prevalence = FALSE,
+        median_comparison_abundance = config$median_abundance,
+        median_comparison_prevalence = config$median_prevalence,
+        correction = config$correction, augment = config$augment,
+        zero_threshold = zero_threshold,
         min_prevalence = config$prevalence / 100,
         max_significance = config$q, plot_summary_plot = TRUE,
         plot_associations = FALSE, save_plots_rds = TRUE, cores = 1
@@ -525,6 +573,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
       list(
         settings = config, model = spec,
+        taxonomy = model_taxonomy, features = colnames(counts),
         table = utils::read.delim(tsv, check.names = FALSE, comment.char = ""),
         filtered = read_features("filtered_data.tsv"),
         transformed = read_features("data_transformed.tsv"),
@@ -580,8 +629,13 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         },
         paste("Samples used:", nrow(run$model$metadata)),
         paste("Taxonomic level:", rank),
-        sprintf("Prevalence filter: %g%%", run$settings$prevalence),
-        sprintf("Significance threshold (q): %g", run$settings$q)
+        sprintf("Prevalence filter: > %g%% | Zero threshold: %g%%", run$settings$prevalence, run$settings$zero_threshold),
+        paste("Multiple testing correction:", run$settings$correction),
+        paste("Median comparison | Abundance:", run$settings$median_abundance,
+              "| Prevalence:", run$settings$median_prevalence),
+        paste("Augment prevalence model:", run$settings$augment),
+        sprintf("Significance threshold (q): %g", run$settings$q),
+        maaslin3_test_counts(run)
       )
       paste(lines, collapse = "\n")
     })
@@ -992,6 +1046,25 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
           ggplot2::labs(x = "Detection status", y = detail$variable)
       }
       plot + detail_theme()
+    })
+
+    reactive({
+      run <- current()
+      cfg <- run$settings
+      spec <- run$model
+      req(nzchar(spec$reference), length(cfg$comparison_groups) >= 2L)
+      tab <- run$table
+      tab <- tab[tab$metadata %in% spec$primary, , drop = FALSE]
+      req(nrow(tab))
+      taxonomy <- run$taxonomy
+      req(!is.null(taxonomy), nrow(taxonomy) == length(run$features))
+      rownames(taxonomy) <- run$features
+      rank <- if (cfg$rank == "__feature_level__") "ASV" else cfg$rank
+      rows <- da_rows(tab$feature, tab$value, tab$coef - tab$null_hypothesis,
+                      tab$pval_individual, tab$qval_individual, tolower(tab$model))
+      rows$Joint <- tab$qval_joint
+      da_result(cfg$ps, rank, cfg$primary, spec$reference, rownames(spec$metadata),
+                taxonomy, rows, "Effect")
     })
   })
 }

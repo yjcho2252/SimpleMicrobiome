@@ -76,11 +76,11 @@ The module supports:
 - Edges are shown in plots/tables only when `abs(weight) >= threshold`.
 - This is an effect-size threshold for displayed edges, not a p-value threshold.
 
-Expand **Plot Size** under **Display Options** to edit the plot width and height in pixels.
+Expand **Plot Size** to set **Plot Width (px)** and **Plot Height (px)**. The default is 800 × 550 px. Increase the width if labels overlap in a network with many taxa.
 
 ## Results and Exports
 
-Use **Plot (PNG)** or **Table (TSV)** on the relevant result tab to export its contents.
+Use **Plot (PNG)** on **All**, **Connected**, or **Comparison Network** to save that view. Use **Table (TSV)** on **Table** for the filtered edges, **Differential Edges** for the two-group comparison, or **Hub Table** for hub statistics. Record the **Minimum Absolute Edge Weight** with the export so you can reproduce the displayed network.
 
 ### All
 

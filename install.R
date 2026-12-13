@@ -115,14 +115,12 @@ if (!identical(current_r_version, locked_r_version)) {
   )
 }
 
-# ggtext is load-tested immediately after installation by renv. Restore its
-# compiled gridtext dependency first so parallel restore ordering cannot leave
-# ggtext temporarily unloadable.
+# Restore compiled dependencies before renv load-tests ggtext and showtext.
 renv::restore(
   project = project_dir,
   lockfile = lockfile,
   library = install_library,
-  packages = "gridtext",
+  packages = c("gridtext", "sysfonts"),
   repos = restore_repositories,
   clean = FALSE,
   prompt = FALSE
@@ -230,6 +228,8 @@ required_packages <- c(
   "digest",
   "filelock",
   "ggpattern",
+  "ggtree",
+  "ggtreeExtra",
   "ggtext",
   "gridtext",
   "microDecon",
@@ -237,6 +237,10 @@ required_packages <- c(
   "phyloseq",
   "RSQLite",
   "shiny",
+  "sysfonts",
+  "showtextdb",
+  "showtext",
+  "systemfonts",
   "SPRING",
   "SpiecEasi"
 )

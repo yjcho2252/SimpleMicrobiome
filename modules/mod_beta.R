@@ -188,68 +188,71 @@ mod_beta_ui <- function(id) {
           selectInput(ns("display_preset"), "Preset",
                       choices = c("Default" = "default", "Preset-1" = "preset-1", "Custom" = "custom"))
         ),
-        tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
-          tags$summary(strong("Plot Overlays & Annotations")),
-          br(),
-          checkboxInput(ns("show_dot_outline"), "Dot Outline", value = defaults$show_dot_outline),
-          checkboxInput(ns("show_marginal_density"), "Marginal Density", value = defaults$show_marginal_density),
-          conditionalPanel(
-            "input.show_marginal_density", ns = ns,
-            selectInput(ns("density_group"), "Density Group",
-                        choices = c("Primary" = "primary", "Secondary" = "secondary"),
-                        selected = defaults$density_group)
-          ),
-          display_options_grid(
-            checkboxInput(ns("show_ellipses"), "Group Ellipses", value = defaults$show_ellipses),
-            checkboxInput(ns("show_group_hulls"), "Group Hulls", value = defaults$show_group_hulls),
-            columns = "minmax(0, 1.15fr) minmax(0, 1fr)"
-          ),
-          checkboxInput(ns("show_centroid_lines"), "Sample-to-Centroid Lines", value = defaults$show_centroid_lines),
-          display_options_grid(
-            checkboxInput(ns("show_centroids"), "Centroids", value = defaults$show_centroids),
-            checkboxInput(ns("show_sample_names"), "Sample Names", value = defaults$show_sample_names),
-            columns = "minmax(0, 1fr) minmax(0, 1.15fr)"
-          ),
-          checkboxInput(ns("connect_subject_samples"), "Within-Subject Lines", value = defaults$connect_subject_samples)
-        ),
-        tags$details(
-          tags$summary(strong("Sample Color Overlay")),
-          br(),
-          selectInput(
-            ns("sample_color_by"), "Color by",
-            choices = c("None" = "none", "Alpha Diversity" = "alpha",
-                        "Taxon Relative Abundance" = "taxon"),
-            selected = defaults$sample_color_by
-          ),
-          conditionalPanel(
-            condition = sprintf("input['%s'] == 'alpha'", ns("sample_color_by")),
-            selectInput(
-              ns("sample_alpha_metric"), "Alpha Metric",
-              choices = c("Shannon", "Observed", "Chao1", "Simpson (1-D)" = "Simpson"),
-              selected = defaults$sample_alpha_metric
-            )
-          ),
-          conditionalPanel(
-            condition = sprintf("input['%s'] == 'taxon'", ns("sample_color_by")),
-            uiOutput(ns("sample_color_tax_rank_ui")),
-            selectizeInput(
-              ns("sample_color_taxon"), "Taxon", choices = NULL,
-              options = list(dropdownParent = "body", plugins = list("auto_position"))
-            )
-          )
-        ),
-        uiOutput(ns("primary_color_controls"), style = "display: flow-root;"),
         display_options_end(
-          tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
-            tags$summary(strong("Axis Limits")),
-            br(),
-            display_options_grid(
-              numericInput(ns("x_min"), "X-Axis Min", value = defaults$x_min),
-              numericInput(ns("x_max"), "X-Axis Max", value = defaults$x_max)
+          tags$div(
+            class = "display-options-stack",
+            tags$details(
+              tags$summary(strong("Plot Overlays & Annotations")),
+              br(),
+              checkboxInput(ns("show_dot_outline"), "Dot Outline", value = defaults$show_dot_outline),
+              checkboxInput(ns("show_marginal_density"), "Marginal Density", value = defaults$show_marginal_density),
+              conditionalPanel(
+                "input.show_marginal_density", ns = ns,
+                selectInput(ns("density_group"), "Density Group",
+                            choices = c("Primary" = "primary", "Secondary" = "secondary"),
+                            selected = defaults$density_group)
+              ),
+              display_options_grid(
+                checkboxInput(ns("show_ellipses"), "Group Ellipses", value = defaults$show_ellipses),
+                checkboxInput(ns("show_group_hulls"), "Group Hulls", value = defaults$show_group_hulls),
+                columns = "minmax(0, 1.15fr) minmax(0, 1fr)"
+              ),
+              checkboxInput(ns("show_centroid_lines"), "Sample-to-Centroid Lines", value = defaults$show_centroid_lines),
+              display_options_grid(
+                checkboxInput(ns("show_centroids"), "Centroids", value = defaults$show_centroids),
+                checkboxInput(ns("show_sample_names"), "Sample Names", value = defaults$show_sample_names),
+                columns = "minmax(0, 1fr) minmax(0, 1.15fr)"
+              ),
+              checkboxInput(ns("connect_subject_samples"), "Within-Subject Lines", value = defaults$connect_subject_samples)
             ),
-            display_options_grid(
-              numericInput(ns("y_min"), "Y-Axis Min", value = defaults$y_min),
-              numericInput(ns("y_max"), "Y-Axis Max", value = defaults$y_max)
+            tags$details(
+              tags$summary(strong("Sample Color Overlay")),
+              br(),
+              selectInput(
+                ns("sample_color_by"), "Color by",
+                choices = c("None" = "none", "Alpha Diversity" = "alpha",
+                            "Taxon Relative Abundance" = "taxon"),
+                selected = defaults$sample_color_by
+              ),
+              conditionalPanel(
+                condition = sprintf("input['%s'] == 'alpha'", ns("sample_color_by")),
+                selectInput(
+                  ns("sample_alpha_metric"), "Alpha Metric",
+                  choices = c("Shannon", "Observed", "Chao1", "Simpson (1-D)" = "Simpson"),
+                  selected = defaults$sample_alpha_metric
+                )
+              ),
+              conditionalPanel(
+                condition = sprintf("input['%s'] == 'taxon'", ns("sample_color_by")),
+                uiOutput(ns("sample_color_tax_rank_ui")),
+                selectizeInput(
+                  ns("sample_color_taxon"), "Taxon", choices = NULL,
+                  options = list(dropdownParent = "body", plugins = list("auto_position"))
+                )
+              )
+            ),
+            uiOutput(ns("primary_color_controls")),
+            tags$details(
+              tags$summary(strong("Axis Limits")),
+              br(),
+              display_options_grid(
+                numericInput(ns("x_min"), "X-Axis Min", value = defaults$x_min),
+                numericInput(ns("x_max"), "X-Axis Max", value = defaults$x_max)
+              ),
+              display_options_grid(
+                numericInput(ns("y_min"), "Y-Axis Min", value = defaults$y_min),
+                numericInput(ns("y_max"), "Y-Axis Max", value = defaults$y_max)
+              )
             )
           )
         ),

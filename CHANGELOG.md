@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-13] v1.4.0
+
+- Added **Taxonomic Tree** to compare abundance across groups and highlight significant taxa using Wilcoxon, ANCOM-BC2, MaAsLin2 or MaAsLin3 results.
+- Added sample metadata editing in Preprocessing and expanded differential abundance filters and model settings. See the [release notes](docs/releases/2026-12-13-v1.4.0.md).
+
 ## [2026-12-12] v1.3.8
 
 - Reuse or export Beta Diversity cluster assignments as sample metadata, and review Global BEST permutation results.

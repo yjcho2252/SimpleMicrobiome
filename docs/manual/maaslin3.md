@@ -18,7 +18,8 @@ MaAsLin3 tests microbial abundance and prevalence associations with metadata. Ab
 - **Reference level**. Choose a baseline from the included levels for ordinary categorical contrasts. Group tests and ordered contrasts use their own comparison rules.
 - **Taxonomic level**. Choose a taxonomic rank or **Feature level** to analyze individual input features.
 - **Significance threshold (q)**. Sets the significance threshold for the summary plot and the table's significance filter. The default is 0.1.
-- **Prevalence filter (%)**. Sets the minimum detection frequency for features entering the models. The default is 5%.
+- **Prevalence Filter (%)** defaults to 10%. Features must be detected in more than the selected percentage of samples.
+- **Zero Threshold (%)** defaults to 0%. Relative abundances at or below this percentage are treated as undetected. For example, enter 0.01 for 0.01% relative abundance.
 
 ### Advanced Options
 
@@ -30,21 +31,29 @@ MaAsLin3 tests microbial abundance and prevalence associations with metadata. Ab
 - **Ordered contrasts**. Select a categorical fixed effect and supply its levels from lowest to highest. The model compares adjacent levels.
 - **Matched strata**. Select one matching variable. The primary predictor must vary within at least one retained stratum. This setting cannot be combined with random intercepts.
 
-The preview lists any primary-variable subgroup filter, the explanatory variable being tested, selected terms, read depth adjustment, and the sample count used for analysis. The module uses TSS normalization, log transformation, and standardized numeric covariates. Abundance tests use a median coefficient comparison, and prevalence tests use zero as the null.
+The preview lists any primary-variable subgroup filter, the explanatory variable being tested, selected terms, read depth adjustment, and the sample count used for analysis. The module uses TSS normalization, log transformation, and standardized numeric covariates.
+
+- **Multiple Testing Correction** defaults to BH. BY, Holm and Bonferroni are also available.
+- **Median Comparison for Abundance** is on by default. **Median Comparison for Prevalence** is off. Each option tests coefficients against the median across features for that term when enabled, or against zero when disabled.
+- **Augment Prevalence Model** is on by default to stabilize logistic fits when detection separates groups.
+
+After a run, the status panel counts filtered taxa separately for each primary term and model. **Valid** counts taxa with a finite individual q-value. **Unavailable** includes missing or unestimable results. **Significant** counts valid results at or below the run's q threshold. Table filters and joint tests do not change these counts.
 
 ## Display Options
 
-Expand **Plot Size** under **Display Options** to set the width and height for Summary Plot and Volcano Plot. Plot width also sets the maximum width of the Results Table and Association Detail. The base font defaults to 10 pt.
+Under **Display Options**, expand **Plot Size** to set **Plot Width (px)** and **Plot Height (px)** for both figures. Plot width also sets the maximum width of the Results Table and Association Detail. **Base Font Size (pt)** defaults to 10.
 
 ## Results and Exports
 
 ### Summary Plot
 
-The package-generated summary shows coefficient plots for up to two leading comparison terms by default and a heatmap for remaining terms where available. Heatmap stars indicate small individual q-values. The preview is PNG, and exports are available as PNG or vector PDF using the current plot settings.
+The package-generated summary shows coefficient plots for up to two leading comparison terms by default and a heatmap for remaining terms where available. Heatmap stars indicate small individual q-values. Choose **Summary plot (PNG)** for a raster image or **Summary plot (PDF)** for a vector figure. Both use the current plot settings.
 
 ### Results Table
 
-Switch among **Abundance**, **Prevalence**, and **All results**. Filter by the primary variable or by significance using individual or joint q-values. Individual q-values apply to a specific model, while joint q-values combine evidence across both models. The full package result is available as a TSV download.
+Switch among **Abundance**, **Prevalence**, and **All results**. **Show only the primary variable** is on by default. Clear it to review other model terms. The volcano plot has its own independent checkbox.
+
+Enable **Significant results only** to filter rows at the selected q threshold. Under **Significance test**, **Individual** uses the q-value for the specific model and **Joint** uses evidence across both models. **Full results (TSV)** downloads the complete package output regardless of these display filters.
 
 The status panel is below the result tabs. Numeric table values are displayed to two decimal places.
 
@@ -63,6 +72,6 @@ Interaction estimates, group tests, and ordered contrasts are available in the r
 
 ### Volcano Plot
 
-Abundance and prevalence are shown in separate panels. The X-axis is the coefficient minus its tested null value, and the Y-axis is the negative base-10 logarithm of the individual q-value. The plot can be downloaded as PNG.
+Abundance and prevalence are shown in separate panels. The X-axis is the coefficient minus its tested null value, and the Y-axis is the negative base-10 logarithm of the individual q-value. Use **Volcano plot (PNG)** to save the figure.
 
 See the [MaAsLin3 1.2.0 documentation](https://bioconductor.posit.co/packages/3.22/bioc/vignettes/maaslin3/inst/doc/maaslin3_manual.html) for additional model and output details.

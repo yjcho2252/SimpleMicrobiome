@@ -78,6 +78,11 @@ RUN rm -rf /srv/shiny-server/*
 
 WORKDIR /srv/shiny-server
 
+# Check the runtime library outside the build cache and without root's R library.
+USER shiny
+RUN Rscript --vanilla -e 'for (pkg in c("sysfonts", "showtextdb", "showtext", "systemfonts")) loadNamespace(pkg)'
+USER root
+
 COPY --chown=shiny:shiny app.R ./app.R
 COPY --chown=shiny:shiny modules ./modules
 COPY --chown=shiny:shiny sample ./sample

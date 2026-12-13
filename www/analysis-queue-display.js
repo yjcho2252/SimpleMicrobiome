@@ -1,7 +1,7 @@
 (() => {
-  const plotOutput = ".shiny-plot-output, .plotly.html-widget-output, .shiny-image-output, .taxa-plot-stage .shiny-html-output, .shiny-html-output[data-loading-message]";
-  const renderedPlot = "img[src], canvas, .main-svg, [data-taxa-ready]";
-  const refreshOutput = ".shiny-plot-output, .shiny-image-output, .plotly.html-widget-output";
+  const refreshOutput = ".shiny-plot-output, .shiny-image-output, .plotly.html-widget-output, .girafe.html-widget-output";
+  const plotOutput = `${refreshOutput}, .taxa-plot-stage .shiny-html-output, .shiny-html-output[data-loading-message]`;
+  const renderedPlot = "img[src], canvas, .main-svg, .ggiraph-svg, [data-taxa-ready]";
   const refreshInput = `${refreshOutput}, .shiny-html-output`;
   const refreshing = new Map();
   let refreshFrame = null;
@@ -163,6 +163,8 @@
       if (event.value?.src) {
         state.expectedImage = event.value.src;
         requestAnimationFrame(() => checkImage(this));
+      } else if (this.matches(".girafe.html-widget-output") && event.value) {
+        state.awaitingWidget = true;
       } else if (this.matches(".plotly.html-widget-output") && event.value && this.on && this.removeListener) {
         state.awaitingWidget = true;
         const ready = () => {
@@ -182,7 +184,7 @@
       else this.querySelectorAll(refreshOutput).forEach(finishRefresh);
     });
 
-  // Plotly can replace its event emitter when a hidden widget is drawn again.
+  // girafe signals completion here, as does Plotly when it replaces its event emitter.
   document.addEventListener("plotlegend:widgetready", (event) => {
     const output = event.target;
     const state = refreshing.get(output);

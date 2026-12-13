@@ -46,31 +46,32 @@ mod_maaslin2_ui <- function(id) {
                     choices = c("ASV", "Genus", "Species", "Strain"), selected = "Genus"),
 
         selectInput(ns("volcano_y_axis"), "5. Statistical Metric",
-                    choices = c("q-value (FDR)" = "q_val",
+                    choices = c("Adjusted p-value (q)" = "q_val",
                                 "p-value" = "p_val"),
                     selected = "q_val"),
 
         numericInput(
           ns("prevalence_filter_pct"),
           "6. Prevalence Filter (0-20%)",
-          value = 5,
+          value = 10,
           min = 0,
           max = 20,
           step = 1
         ),
 
+        numericInput(ns("min_abundance"), "7. Minimum Abundance (Reads)", 0, min = 0, step = 1),
         tags$details(style = "margin-bottom: 12px;",
           tags$summary(strong("Advanced Options")),
           br(),
           selectInput(
             ns("analysis_method"),
-            "7. Analysis Method",
+            "8. Analysis Method",
             choices = c("LM" = "LM", "ZINB" = "ZINB"),
             selected = "LM"
           ),
           selectizeInput(
             ns("fix_covariates"),
-            "8. Additional Covariates for Fixed Effects (Optional)",
+            "9. Additional Covariates for Fixed Effects (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -80,7 +81,7 @@ mod_maaslin2_ui <- function(id) {
           ),
           selectizeInput(
             ns("fix_interactions"),
-            "9. Interaction Terms for Fixed Effects (Optional)",
+            "10. Interaction Terms for Fixed Effects (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -90,7 +91,7 @@ mod_maaslin2_ui <- function(id) {
           ),
           selectizeInput(
             ns("random_effects"),
-            "10. Random Effects (Optional)",
+            "11. Random Effects (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -98,10 +99,16 @@ mod_maaslin2_ui <- function(id) {
               plugins = list("remove_button")
             )
           ),
+          selectInput(ns("correction"), "Multiple Testing Correction",
+                      c("BH", "BY", "Holm" = "holm", "Bonferroni" = "bonferroni")),
+          checkboxInput(ns("standardize"), "Standardize Continuous Variables", FALSE),
           uiOutput(ns("model_formula_preview"))
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
+        numericInput(ns("plot_alpha"), "Volcano and Bar Plot Significance Threshold", 0.05,
+                     min = 0.001, max = 1, step = 0.001),
+        numericInput(ns("effect_cutoff"), "Volcano Minimum Absolute Effect", 0.5, min = 0, step = 0.1),
         plot_size_controls(
           numericInput(ns("plot_width"), "Plot Width (px)", value = 700, min = 400, max = 2000, step = 50),
           numericInput(ns("plot_height"), "Plot Height (px)", value = 400, min = 300, max = 2000, step = 50)
@@ -280,6 +287,16 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
     )
     output$run_prompt <- analysis_run_prompt("Run MaAsLin2", note = groups$run_note)
     continuous_primary <- reactive(!groups$categorical())
+    observeEvent(continuous_primary(), {
+      updateNumericInput(session, "effect_cutoff", value = if (continuous_primary()) 0 else 0.5)
+    })
+    plot_alpha <- reactive({
+      alpha <- input$plot_alpha
+      validate(need(length(alpha) == 1L && is.finite(alpha) && alpha > 0 && alpha <= 1,
+                    "Choose a significance threshold above 0 and at most 1."))
+      alpha
+    })
+    effect_unit <- reactive(if (isTRUE(input$standardize)) "standard deviation" else "unit")
     subgroup_active <- groups$subgroup_active
     secondary_var_resolved <- groups$secondary
     
@@ -426,6 +443,9 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         if (!continuous_primary()) paste0("Explanatory variable levels to compare: ", paste(info$selected_levels, collapse = ", ")),
         paste0("Total selected samples: ", length(info$selected_ids)),
         paste0("Prevalence filter: > ", input$prevalence_filter_pct, "%"),
+        paste("Detection requires more than", input$min_abundance, "reads"),
+        paste("Multiple testing correction:", input$correction),
+        paste("Standardize continuous variables:", if (isTRUE(input$standardize)) "Yes" else "No"),
         "Zero-variance taxa: removed before MaAsLin2 fitting"
       )
 
@@ -544,6 +564,8 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         fix_covariates = as.character(input$fix_covariates),
         fix_interactions = as.character(input$fix_interactions),
         random_effects = as.character(input$random_effects),
+        min_abundance = input$min_abundance, correction = input$correction,
+        standardize = isTRUE(input$standardize),
         analysis_method = input$analysis_method
       )
     })
@@ -678,26 +700,22 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
 
       prevalence_cutoff <- config$prevalence_filter_pct
       if (is.null(prevalence_cutoff) || length(prevalence_cutoff) == 0 || is.na(prevalence_cutoff)) {
-        prevalence_cutoff <- 5
+        prevalence_cutoff <- 10
       }
       prevalence_cutoff <- max(0, min(20, as.numeric(prevalence_cutoff)))
 
+      model_taxonomy <- as(phyloseq::tax_table(ps_current), "matrix")
       taxa_before_filter <- phyloseq::ntaxa(ps_current)
 
-      otu_mat <- as.matrix(phyloseq::otu_table(ps_current))
-      if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_current))) {
-        otu_mat <- t(otu_mat)
-      }
-
-      taxa_prevalence_pct <- rowMeans(otu_mat > 0) * 100
-      keep_taxa <- taxa_prevalence_pct > prevalence_cutoff
-      ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
-
-      taxa_after_filter <- phyloseq::ntaxa(ps_current)
-
+      # Match MaAsLin2's strict detection-count threshold on the model samples.
+      min_prevalence <- prevalence_cutoff / 100
+      minimum <- config$min_abundance
+      validate(need(length(minimum) == 1L && is.finite(minimum) && minimum >= 0 && minimum == floor(minimum),
+                    "Minimum abundance must be a nonnegative whole number of reads."))
+      keep_taxa <- colSums(input_data > minimum, na.rm = TRUE) > nrow(input_data) * min_prevalence
       validate(
         need(
-          phyloseq::ntaxa(ps_current) > 0,
+          any(keep_taxa),
           paste0(
             "ERROR: No taxa remain after prevalence filtering (cutoff = ",
             prevalence_cutoff,
@@ -705,6 +723,10 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
           )
         )
       )
+
+      input_data <- input_data[, keep_taxa, drop = FALSE]
+      ps_current <- phyloseq::prune_taxa(colnames(input_data), ps_current)
+      taxa_after_filter <- ncol(input_data)
 
       if (length(interaction_terms) > 0 && length(interaction_effects) == 0) {
         notices <- c(notices, "Selected interaction terms could not be encoded and were skipped.")
@@ -763,7 +785,10 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         normalization = normalization_selected,
         transform = transform_selected,
         analysis_method = analysis_method_selected,
-        standardize = FALSE,
+        min_prevalence = min_prevalence,
+        min_abundance = minimum,
+        correction = config$correction,
+        standardize = config$standardize,
         cores = 1,
         max_significance = 1,
         plot_heatmap = FALSE,
@@ -889,6 +914,8 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       row_key <- make.unique(row_key)
       res$feature_id <- row_key
       rownames(res) <- row_key
+      attr(res, "da_input") <- list(ids = rownames(input_metadata), group = current_group_var,
+                                    taxonomy = model_taxonomy, features = source_id)
       attr(res, "association_results") <- association_results
       transformed_path <- file.path(out_dir, "features", "filtered_data_norm_transformed.tsv")
       if (file.exists(transformed_path)) {
@@ -1104,7 +1131,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         coef_num <- coef_num_raw
         res$coef <- coef_num
         res$exp_coef <- exp(coef_num)
-        res$lfc <- log2(res$exp_coef)
+        res$lfc <- coef_num / log(2)
       } else if (!continuous_primary()) {
         res$exp_coef <- NA_real_
         res$lfc <- NA_real_
@@ -1127,10 +1154,10 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
 
       coef_values_raw <- suppressWarnings(as.numeric(res$coef))
       coef_values <- coef_values_raw
-      lfc_values <- log2(exp(coef_values))
+      lfc_values <- coef_values / log(2)
       se_values <- if ("stderr" %in% colnames(res)) suppressWarnings(as.numeric(res$stderr)) else rep(NA_real_, nrow(res))
       p_values <- if ("pval" %in% colnames(res)) suppressWarnings(as.numeric(res$pval)) else rep(NA_real_, nrow(res))
-      q_values <- if ("qval" %in% colnames(res)) suppressWarnings(as.numeric(res$qval)) else p.adjust(p_values, method = "holm")
+      q_values <- if ("qval" %in% colnames(res)) suppressWarnings(as.numeric(res$qval)) else p.adjust(p_values, method = input$correction)
 
       taxonomy_cols <- intersect(c("Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species"), colnames(res))
       taxonomy_df <- if (length(taxonomy_cols) > 0) res[, taxonomy_cols, drop = FALSE] else NULL
@@ -1143,7 +1170,6 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         se = se_values,
         p_val = p_values,
         q_val = q_values,
-        diff = ifelse(is.na(q_values), FALSE, q_values < 0.05),
         stringsAsFactors = FALSE
       )
 
@@ -1396,39 +1422,45 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       target_label <- if (length(target_levels) == 1) target_levels[1] else "selected comparison levels"
 
       y_col_name <- input$volcano_y_axis
-      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10] * "(FDR-adjusted p-value)") else expression("-log"[10] * "(p-value)")
+      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10] * "(adjusted p-value)") else expression("-log"[10] * "(p-value)")
       y_data <- res[[y_col_name]]
 
-      plot_df <- res[!is.na(res$lfc) & !is.na(y_data) & y_data > 0, , drop = FALSE]
+      valid <- is.finite(res$lfc) & is.finite(y_data) & y_data >= 0 & y_data <= 1
+      plot_df <- res[valid, , drop = FALSE]
       validate(
         need(nrow(plot_df) > 0, "No valid rows to plot. Check MaAsLin2 results.")
       )
-      effect_cutoff <- if (continuous) 0 else 0.5
-
-      plot_df$y_metric <- -log10(y_data[!is.na(res$lfc) & !is.na(y_data) & y_data > 0])
-      is_significant <- !is.na(plot_df[[y_col_name]]) & is.finite(plot_df[[y_col_name]]) & (plot_df[[y_col_name]] < 0.05)
+      effect_cutoff <- input$effect_cutoff
+      validate(need(length(effect_cutoff) == 1L && is.finite(effect_cutoff) && effect_cutoff >= 0,
+                    "Choose a nonnegative absolute effect threshold."))
+      alpha <- plot_alpha()
+      metric <- y_data[valid]
+      plot_df$y_metric <- -log10(metric)
+      zero_caption <- NULL
+      if (any(metric == 0)) {
+        peak <- max(-log10(alpha), plot_df$y_metric[metric > 0])
+        cap <- peak + max(1, peak * 0.05)
+        plot_df$y_metric[metric == 0] <- cap
+        zero_caption <- sprintf("Zero %s-values are shown at y = %.2f.", substr(y_col_name, 1, 1), cap)
+      }
+      significant <- metric < alpha & abs(plot_df$lfc) >= effect_cutoff
       plot_df$diffexpressed <- dplyr::case_when(
-        is_significant & !is.na(plot_df$lfc) & is.finite(plot_df$lfc) & (plot_df$lfc >= effect_cutoff) ~ "Increased",
-        is_significant & !is.na(plot_df$lfc) & is.finite(plot_df$lfc) & (plot_df$lfc <= -effect_cutoff) ~ "Decreased",
+        significant & plot_df$lfc > 0 ~ "Increased",
+        significant & plot_df$lfc < 0 ~ "Decreased",
         TRUE ~ "Not significant"
       )
       plot_df$diffexpressed <- factor(plot_df$diffexpressed, levels = c("Decreased", "Not significant", "Increased"))
       label_by_rank <- make.unique(resolve_current_taxa_labels(plot_df, input$tax_level))
       plot_df$delabel <- ifelse(plot_df$diffexpressed == "Not significant", "", label_by_rank)
-      y_vals <- plot_df$y_metric[is.finite(plot_df$y_metric) & !is.na(plot_df$y_metric)]
-      y_upper <- if (length(y_vals) > 0) max(stats::quantile(y_vals, probs = 0.99, na.rm = TRUE), max(y_vals, na.rm = TRUE) * 0.1) + 1 else 10
-      y_upper <- max(5, y_upper)
-
-      x_vals <- plot_df$lfc[is.finite(plot_df$lfc) & !is.na(plot_df$lfc)]
-      x_abs_max <- if (length(x_vals) > 0) as.numeric(stats::quantile(abs(x_vals), probs = 0.99, na.rm = TRUE)) + 0.5 else 2
-      x_abs_max <- max(1, ceiling(x_abs_max))
+      y_upper <- max(5, max(plot_df$y_metric, -log10(alpha)) + 1)
+      x_abs_max <- max(1, ceiling(max(abs(plot_df$lfc), effect_cutoff) + 0.5))
       x_lim <- c(-x_abs_max, x_abs_max)
       x_step <- max(1, ceiling((2 * x_abs_max) / 10))
       x_breaks <- seq(from = -x_abs_max, to = x_abs_max, by = x_step)
 
       p <- ggplot(plot_df, aes(x = lfc, y = y_metric, col = diffexpressed, label = delabel)) +
-        geom_vline(xintercept = c(-effect_cutoff, effect_cutoff), col = "gray", linetype = "dashed", linewidth = 0.4) +
-        geom_hline(yintercept = -log10(0.05), col = "gray", linetype = "dashed", linewidth = 0.4) +
+        geom_vline(xintercept = unique(c(-effect_cutoff, effect_cutoff)), col = "gray", linetype = "dashed", linewidth = 0.4) +
+        geom_hline(yintercept = -log10(alpha), col = "gray", linetype = "dashed", linewidth = 0.4) +
         geom_point(size = 2.8, alpha = 0.9) +
         scale_color_manual(
           values = c("Decreased" = "#00AFBB", "Not significant" = "grey", "Increased" = "#bb0c00"),
@@ -1444,8 +1476,8 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         scale_x_continuous(breaks = x_breaks) +
         labs(title = if (continuous) "MaAsLin2 volcano plot" else
                paste0(input$tax_level, "-Level MaAsLin2 Volcano plot (reference: ", input$reference_level, ")"),
-             x = if (continuous) paste("Coefficient per unit of", group_var_resolved()) else expression("log"[2] * "FC"),
-             y = y_axis_label,
+             x = if (continuous) paste("Coefficient per", effect_unit(), "of", group_var_resolved()) else expression("log"[2] * "FC"),
+             caption = zero_caption, y = y_axis_label,
              color = "Direction",
              subtitle = if (continuous) paste("Continuous predictor:", group_var_resolved()) else
                paste0("Positive log2FC = increased in ", target_label, " (vs ", input$reference_level, ")")) +
@@ -1480,9 +1512,9 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       target_levels <- setdiff(selected_levels, input$reference_level)
       target_label <- if (length(target_levels) == 1) target_levels[1] else "selected comparison levels"
       sig_col <- input$volcano_y_axis
-      plot_df <- res[res$diff & !is.na(res$lfc), , drop = FALSE]
+      plot_df <- res[is.finite(res[[sig_col]]) & res[[sig_col]] < plot_alpha() & is.finite(res$lfc), , drop = FALSE]
       if (nrow(plot_df) == 0) {
-        plot_df <- res[!is.na(res$lfc), , drop = FALSE]
+        plot_df <- res[is.finite(res$lfc), , drop = FALSE]
       }
       validate(
         need(nrow(plot_df) > 0, "No valid rows to plot for bar chart.")
@@ -1540,7 +1572,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         labs(title = if (continuous) "Top MaAsLin2 associations by coefficient magnitude" else
                paste0("Top ", top_n, " ", input$tax_level, "-Level Differential Taxa by log2FC (reference: ", input$reference_level, ")"),
              x = input$tax_level,
-             y = if (continuous) paste("Coefficient per unit of", group_var_resolved()) else expression("log"[2] * "FC"),
+             y = if (continuous) paste("Coefficient per", effect_unit(), "of", group_var_resolved()) else expression("log"[2] * "FC"),
              fill = "Direction") +
         theme_bw(base_size = input$base_size) +
         plot_legend_theme() +
@@ -1666,7 +1698,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       req(input$tax_level)
       active_tab <- if (is.null(input$maaslin2_active_tab) || !nzchar(input$maaslin2_active_tab)) "Summary Plot" else input$maaslin2_active_tab
       y_metric_label <- if (identical(input$volcano_y_axis, "q_val")) {
-        "FDR-adjusted p-value (q-value)"
+        paste(input$correction, "adjusted p-value (q-value)")
       } else {
         "raw p-value"
       }
@@ -1686,13 +1718,13 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         )
       } else if (continuous_primary() && identical(active_tab, "Volcano plot")) {
         paste0(
-          "The x-axis shows the model effect per one-unit increase in ", group_var_resolved(),
+          "The x-axis shows the model effect per ", effect_unit(), " increase in ", group_var_resolved(),
           ", with other model terms held fixed. The y-axis shows -log10(", y_metric_label,
-          "). The vertical line marks zero effect, and the horizontal line marks 0.05 ",
+          "). Dashed lines mark an absolute effect of ", input$effect_cutoff, " and ", plot_alpha(), " ",
           "on the selected significance scale."
         )
       } else if (continuous_primary()) {
-        paste0("Effects are estimated per one-unit increase in ", group_var_resolved(),
+        paste0("Effects are estimated per ", effect_unit(), " increase in ", group_var_resolved(),
                " on the fitted model scale, with other model terms held fixed.")
       } else if (identical(active_tab, "Bar plot")) {
         paste0(
@@ -1723,7 +1755,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
           input$reference_level,
           ", and the y-axis is -log10(",
           y_metric_label,
-          "). Dashed lines indicate |log2FC| = 0.5 and p/q = 0.05 thresholds. ",
+          "). Dashed lines indicate |log2FC| = ", input$effect_cutoff, " and p/q = ", plot_alpha(), ". ",
           "After model terms are set, taxa are filtered by prevalence > ",
           input$prevalence_filter_pct,
           "% and zero-variance taxa are removed."
@@ -1738,5 +1770,15 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       )
     }
 
+
+    reactive({
+      tab <- display_maaslin2_res()
+      req(!continuous_primary())
+      model <- attr(tab, "da_input")
+      rank <- input$tax_level
+      ps <- apply_disambiguated_taxrank(ps_obj(), rank)
+      da_result(ps, rank, model$group, input$reference_level, model$ids, model$taxonomy,
+                da_rows(model$features, tab$value, tab$coef, tab$pval, tab$qval), "Coefficient")
+    })
   })
 }

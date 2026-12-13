@@ -2,41 +2,66 @@
 
 ## Overview
 
-Applies sample/taxa filtering and selection before all downstream analyses.
+Use Preprocessing to edit sample metadata, select samples, and filter the data for downstream analyses.
 
 ## Quick Start
 
-1. Set the minimum read count and select the samples to analyze.
-2. Confirm the sample and group counts. Set **Plot Order** if needed.
-3. Open an analysis tab to apply the selection.
+1. If needed, use **Edit Metadata** to correct sample information or add grouping variables. Apply your changes before filtering by group.
+2. Set the minimum read count and select the samples to analyze.
+3. Confirm the sample and group counts. Set **Plot Order** if needed.
+4. Open an analysis tab to apply the selection.
 
 ### Screen for contaminants
 
-1. Open **Contaminant Screening** above **Group-Based Toggle**. Choose the metadata column and the values that identify sequenced negative controls, such as extraction blanks.
+1. Open **Contaminant Screening** above **Group-Based Toggle**. Choose **Negative Control Column**, then select the **Negative Control Values** that identify sequenced controls such as extraction blanks.
 2. Confirm the number of controls, choose a screening method, and click **Run Screening**.
 3. Review the feature and sample read counts above the individual sample table. Click **Apply Filter** to use the previewed data in subsequent analyses.
 
 ## Inputs and Settings
+
+### Edit Metadata
+
+Click **Edit Metadata** beside **Individual Sample Selection**. The editor opens a draft of the current metadata for all loaded samples, including samples excluded from analysis. `SampleID` and the original `Read Count` are read-only. Selecting rows in the editor leaves the analysis sample selection unchanged.
+
+1. **Edit one value.** Double-click a metadata cell, enter a value, and click **Save to Draft**. Leave the field blank to mark the value as missing.
+2. **Add a column.** Click **Add Column**, enter a unique name, choose **Text**, **Numeric**, or **Logical**, and click **Save to Draft**. The new column starts with missing values. Names that differ only in capitalization or spaces versus underscores count as duplicates.
+3. **Edit several samples.** Select rows, click **Bulk Edit**, choose a column, and enter the value to assign to every selected row. Click **Save to Draft**. A blank value clears that column for all selected rows.
+
+Use any of these actions as needed. Enter finite numbers for numeric columns, whole numbers for integer columns, and `TRUE` or `FALSE` for logical columns. Yellow cells highlight edits and newly added columns.
+
+For example, to label samples by processing batch, add a **Text** column named `Batch`. Select the samples from the first batch and use **Bulk Edit** to assign `Batch A`. Repeat for the remaining batches, review the highlighted cells, and click **Apply Changes**. You can then select `Batch` as a grouping variable.
+
+#### Review, export, or discard changes
+
+- **Download Draft** exports `sample_metadata.tsv` with `SampleID` and all metadata columns for every loaded sample. The file omits the displayed read counts and leaves missing values blank. Downloading does not apply the draft.
+- **Apply Changes** updates the current session and closes the editor. Rerun analyses that depend on the edited values. To keep a copy for later use, download the draft before applying it or reopen the editor and download the applied metadata.
+- **Cancel** closes the editor and discards the current draft. Previously applied changes remain in the session.
+- **Reset Metadata** restores the originally loaded metadata in the draft. It reverses earlier edits and removes columns added during the session, including a newly added `PAM_Cluster`. Review the draft and click **Apply Changes** to confirm the reset, or **Cancel** to keep the current session metadata.
+
+If another module changes metadata while the editor is open, download the draft, cancel, and reopen the editor. Review the updated metadata and repeat any edits you still need.
+
+If an active contaminant filter uses the column you want to change, click **Undo Filter** before applying the edit. Changing the control column clears any screening preview that uses it. Run the screen again with the updated values.
 
 ### Contaminant Screening
 
 - Each selected metadata value marks every matching sample as a negative control. All other loaded samples are treated as biological samples. Check the selected values before running the screen.
 - All three methods start from the loaded ASV or OTU counts before sample selection, read capping, or taxonomic aggregation.
 - **decontam (Prevalence)** compares detection in negative controls and biological samples. Features with a score below the classification threshold are candidates. The default threshold is 0.10.
-- **MicrobIEM (Ratio)** divides each feature's mean relative abundance in negative controls by its mean in biological samples. Features above the ratio threshold are candidates when they also meet **Minimum NC Detection (%)**. Defaults are a ratio threshold of 1 and a minimum detection of 0%.
+- **MicrobIEM (Ratio)** divides each feature's mean relative abundance in negative controls by its mean in biological samples. Features above the **NC-to-Sample Abundance Ratio** threshold are candidates when they also meet **Minimum NC Detection (%)**. Defaults are a ratio threshold of 1 and a minimum detection of 0%.
 - **microDecon (Read Subtraction)** estimates and subtracts contaminant reads in each biological sample using the negative controls. The optional filters apply to features detected in the negative controls and are off by default. All biological samples form a single group for these filters.
   - **Filter by Detection** sets a feature to zero across the group when enough samples have zero counts after subtraction. **Zero-Count Sample Threshold (%)** starts at 70%. microDecon rounds the required sample count down and skips this rule for groups of four or fewer samples.
   - **Filter by Relative Abundance** sets a feature to zero across the group when its relative abundance is below **Minimum Group Relative Abundance (%)**, which starts at 0.005%.
 
 ### Sample filtering controls
 
-- Removes samples by quality/coverage criteria.
-- Directly changes group balance and statistical power.
+- Use **Select All** or **Unselect All** to set the starting selection, then click individual sample rows to toggle them.
+- Under **Group-Based Toggle**, choose a **Group Variable** and one **Group Level**, then click **Toggle Selected Group Rows**. Each matching row reverses its selection state. Other groups keep their current selections.
+- To select only one level, start with **Unselect All** and toggle that level once. Check group sizes before continuing.
 
 ### Selection state controls
 
 - Sample selection applies when you switch to an analysis tab.
-- **Cap Reads per Sample** is off by default. Enable it to subsample selected samples above the adjustable cap, which starts at 100,000 reads. The sample table shows original read counts.
+- **Cap Reads per Sample** is off by default. Enable it to subsample selected samples above **Maximum reads per sample**, which defaults to 100,000. The sample table shows original read counts.
 - The selection summary box reports counts as `Total: N samples` and `Selected: M samples`.
 
 ## Display Options
@@ -54,7 +79,7 @@ Open the collapsed **Plot Order** panel in Preprocessing. The title has a number
 Use **Sample Order** to arrange sample axes, including samples within each Taxa Bar Plot panel.
 
 - **Module default** restores each plot's own sorting options.
-- **By metadata** sorts by the first selected column, then by the optional second column. For example, choose `SubjectID` and then `Visit` to keep each subject's visits together. Saved group level orders apply to these columns.
+- In **By metadata** mode, choose **First sort column** and optionally **Second sort column** to break ties. For example, choose `SubjectID` and then `Visit` to keep each subject's visits together. Saved group level orders apply to these columns.
 
 Check the sample order preview and click **Apply Sample Order**. The preview shows the first 12 entries for longer lists.
 

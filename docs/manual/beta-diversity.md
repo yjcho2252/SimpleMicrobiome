@@ -85,11 +85,12 @@ The distance choice is the most important modeling decision in this module.
 - **Preset** appears beside **Color Palette**. Choose **Default** to restore the initial display settings, including the Set2 palette, automatic axis limits, and default group colors.
 - **Preset-1** sets **Base Font Size** to 16 and **Dot Size** to 1, turns off **Dot Outline**, and enables **Centroids**, **Sample-to-Centroid Lines**, **Group Hulls**, and **Marginal Density**. Other display settings keep their current values.
 - **Custom** appears as the selection when you edit a setting controlled by the active preset. You can then reapply either preset.
-- The default plot is 700 × 500 px with a 14 pt base font and dot size 5.
+- **Plot Width (px)** and **Plot Height (px)** default to 700 and 500. The initial base font is 14 pt and the dot size is 5.
 - **Dot Size** ranges from 0.5 to 10. Larger points improve visibility but can hide overlap.
-- **Dot Outline** improves separation between overlapping groups.
+- Expand **Plot Overlays & Annotations** to configure point outlines, group shapes, labels, and connecting lines. **Dot Outline** helps distinguish overlapping points.
+- Turn on **Marginal Density** to show distributions along both axes. **Density Group** defaults to **Primary**. Select **Secondary** to group the curves by the shape variable. If that variable is unavailable, the plot uses the primary groups.
 - **Centroids** displays group names at their centers.
-- **Sample Color Overlay** shades points by alpha diversity or by the relative abundance of one taxon.
+- In **Sample Color Overlay**, set **Color by** to **Alpha Diversity** and choose an **Alpha Metric** (Shannon, Observed, Chao1, or Simpson), or choose **Taxon Relative Abundance** and select a taxon. Set **Color by** to **None** to make **Overlay Cluster Colors on Dots** available.
 - **Group Ellipses** shows each group's spread around its center.
 - **Group Hulls** draws a convex hull (`chull`) polygon per group in ordination space.
   - Hulls require at least 3 samples per group.
@@ -99,9 +100,7 @@ The distance choice is the most important modeling decision in this module.
 
 ### Axis Limits
 
-- Manual `x/y min/max` can standardize view across runs.
-- Leave blank for auto scale.
-- Use fixed limits when comparing multiple plots side by side.
+Set **X-Axis Min**, **X-Axis Max**, **Y-Axis Min**, and **Y-Axis Max** to use the same scale across figures. Leave the limits blank for automatic scaling.
 
 ## Results and Exports
 
@@ -110,7 +109,6 @@ The distance choice is the most important modeling decision in this module.
 - **Module Settings** contains the ordination method, distance metric, and taxonomic level.
 - **Advanced Analysis** contains PERMANOVA, PERMDISP, EnvFit, BIOENV, and Clustering.
 - Use **Analysis Method** at the top of **Module Settings** to switch between PCoA (the default) and NMDS.
-- Use **Marginal Density** to display sample distributions along the ordination axes.
 - Use **Plot (PNG)** at the bottom of the left panel to download the selected ordination.
 - Selecting NMDS runs the ordination. Use **Re-run NMDS** below the plot to run it again. **NMDS Run Details** appears when an NMDS plot and its run details are available.
 - **Clustering Results**, **EnvFit Results**, and **BIOENV Results** appear independently after you click their respective Run buttons.
@@ -151,7 +149,7 @@ Used to segment samples in ordination-derived space.
 
 #### Auto k min / max
 
-- Defines search range for optimal k.
+- **Auto k Min** and **Auto k Max** set the requested range of candidate cluster counts. The defaults are 2 and 10.
 - Too narrow range can miss better solutions.
 - Very wide range can increase runtime and unstable small-cluster solutions.
 
@@ -172,6 +170,8 @@ Used to segment samples in ordination-derived space.
 2. Click **Add Clusters Metadata** to make the `PAM_Cluster` column available in the session's metadata selectors. Confirm replacement if the column already exists. Samples excluded from clustering have missing assignments.
 3. Use **Download Metadata** to export the full sample metadata as a TSV with `SampleID` and the current `PAM_Cluster` assignments. The download is available without applying the assignments to the session.
 
+After **Add Clusters Metadata**, open **Edit Metadata** in [Preprocessing](/manual/preprocessing.html) to review `PAM_Cluster` alongside other sample information. Applying **Reset Metadata** restores the original assignments if the loaded table contained this column, or removes the column if you added it during this session.
+
 #### Interpretation notes for clustering
 
 - Clusters are algorithmic partitions, not automatic biological classes.
@@ -191,8 +191,7 @@ Fits metadata/taxa vectors onto ordination to identify directional associations.
 
 #### EnvFit taxa selector
 
-- Chooses taxa to project as vectors.
-- Large taxa lists can clutter figure; prefer focused selection.
+- Use **Additional Taxa Abundance Variables (Optional)** to include selected taxa alongside metadata variables as EnvFit vectors. A short list keeps the arrows and labels readable.
 
 #### Show only significant vectors
 

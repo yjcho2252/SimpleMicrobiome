@@ -41,17 +41,6 @@ mod_barplot_ui <- function(id) {
   ns <- NS(id)
   tax_ranks <- c("Phylum", "Class", "Order", "Family", "Genus", "Species", "Strain")
   
-  palette_choices <- c(
-    "Paired" = "Paired",
-    "Polychrome 36" = "Polychrome_36",
-    "Custom (HCL 30+ Colors)" = "Custom_HCL",
-    "Set1" = "Set1",
-    "Set2" = "Set2",
-    "Set3" = "Set3",
-    "Dark2" = "Dark2",
-    "Accent" = "Accent",
-    additional_plot_palettes[additional_plot_palettes == "okabe_ito"]
-  )
   
   tagList(
     tags$style(HTML("
@@ -193,7 +182,7 @@ mod_barplot_ui <- function(id) {
           display_options_grid(
             numericInput(ns("base_size"), "Base Font Size",
                          value = 10, min = 6, max = 30, step = 1),
-            selectInput(ns("color_palette"), "Color Palette", palette_choices, selected = "Paired")
+            selectInput(ns("color_palette"), "Color Palette", taxa_plot_palettes, selected = "Paired")
           )
         ),
         h5(icon("download"), "Download"),
@@ -239,7 +228,7 @@ mod_barplot_ui <- function(id) {
 
 ## Server
 mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
-                               active = function() TRUE, ps_full_matrix = ps_obj) {
+                               active = function() TRUE) {
   moduleServer(id, function(input, output, session) {
     supported_taxonomic_ranks <- c("Phylum", "Class", "Order", "Family", "Genus", "Species", "Strain")
     output$shared_sort_notice <- renderUI({
@@ -394,12 +383,6 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
                   selected = group_var())
     })
     
-    generate_taxa_colors <- function(n) {
-      if (n <= 0L) return(character(0))
-      hues <- seq(15, 375, length.out = n + 1L)[seq_len(n)]
-      grDevices::hcl(h = hues, c = 100, l = 65)
-    }
-
     build_disambiguated_rank_labels <- function(df_taxa, current_rank, rank_order) { # nolint: object_length_linter.
       if (!current_rank %in% colnames(df_taxa)) {
         return(rep("Unassigned", nrow(df_taxa)))
@@ -748,13 +731,21 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         !length(plot_order()$samples)
     })
 
+    cluster_across_groups <- reactive(
+      identical(input$group_display, "color_bars") && is.null(secondary_var())
+    )
+
     barplot_clusters <- queued_analysis("Taxa Bar Plot / Hierarchical clustering", function() {
       req(clustering_enabled())
       data <- barplot_summary()
       samples <- unique(data$df_plot[, c("Sample", data$primary_var), drop = FALSE])
-      groups <- plot_order_factor(samples[[data$primary_var]], data$primary_var, plot_order())
-      list(abundance = barplot_rank_data()$abundance,
-           groups = split(samples$Sample, addNA(droplevels(groups), ifany = TRUE)))
+      groups <- if (cluster_across_groups()) {
+        list(all = samples$Sample)
+      } else {
+        primary <- plot_order_factor(samples[[data$primary_var]], data$primary_var, plot_order())
+        split(samples$Sample, addNA(droplevels(primary), ifany = TRUE))
+      }
+      list(abundance = barplot_rank_data()$abundance, groups = groups)
     }, barplot_cluster_samples, active = active)
 
     barplot_state <- reactive({
@@ -995,30 +986,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         }
       }
       
-      palette_choice <- input$color_palette
-      num_top_taxa <- length(setdiff(ordered_taxa_levels, "Others"))
-      top_taxa_names <- setdiff(ordered_taxa_levels, "Others")
-      
-      if (palette_choice == "Polychrome_36") {
-        # Reserve light gray for Others.
-        colors <- setdiff(grDevices::palette.colors(palette = "Polychrome 36"), "#E4E1E3")
-        taxa_base_colors <- c(head(colors, num_top_taxa),
-                              generate_taxa_colors(num_top_taxa - length(colors)))
-      } else if (palette_choice %in% additional_plot_palettes) {
-        taxa_base_colors <- group_plot_colors(num_top_taxa, palette_choice)
-      } else if (palette_choice == "Custom_HCL") {
-        taxa_base_colors <- generate_taxa_colors(num_top_taxa)
-      } else {
-        tryCatch({
-          taxa_base_colors <- brewer_plot_colors(num_top_taxa, palette_choice)
-        }, error = function(e) {
-          showNotification(paste0("Warning: RColorBrewer function failed (", e$message, "). Using HCL fallback."), type = "warning", duration = 3)
-          taxa_base_colors <- generate_taxa_colors(num_top_taxa)
-        })
-      }
-      
-      names(taxa_base_colors) <- top_taxa_names
-      taxa_colors <- c(taxa_base_colors, "Others" = "gray80")
+      taxa_colors <- taxa_plot_colors(ordered_taxa_levels, input$color_palette)
       missing_levels <- setdiff(ordered_taxa_levels, names(taxa_colors))
       if (length(missing_levels) > 0) {
         extra_colors <- rep("gray50", length(missing_levels))
@@ -1034,15 +1002,23 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       if (show_tree || show_group_bars) {
         axis_samples <- unique(df_plot[, unique(c("Sample", primary_var, group_columns)), drop = FALSE])
         if (show_group_bars) {
-          axis_samples <- axis_samples[order(axis_samples[[primary_var]], axis_samples$Sample), , drop = FALSE]
+          axis_order <- if (!is.null(data$clusters)) order(axis_samples$Sample) else
+            order(axis_samples[[primary_var]], axis_samples$Sample)
+          axis_samples <- axis_samples[axis_order, , drop = FALSE]
           sample_levels <- as.character(axis_samples$Sample)
           df_plot$Sample <- factor(df_plot$Sample, levels = sample_levels)
           axis_samples$Sample <- factor(axis_samples$Sample, levels = sample_levels)
         }
       }
+      group_label_size <- base_size * 0.75
       group_strip_step <- 0.065
+      if (show_group_bars && length(group_columns) > 1L) {
+        panel_height <- max(100, effective_plot_height() - 120)
+        group_strip_step <- max(group_strip_step, (group_label_size * 96 / 72 + 3) *
+                                  (if (show_tree) 1.55 else 1.2) / panel_height)
+      }
       if (show_tree) {
-        if (show_group_bars) {
+        if (show_group_bars && !cluster_across_groups()) {
           group_starts <- which(!duplicated(axis_samples[[primary_var]]))
           offsets <- group_starts[match(tree_segments$group,
                                         as.character(axis_samples[[primary_var]][group_starts]))] - 1L
@@ -1088,6 +1064,15 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         })
         group_strips <- do.call(rbind, lapply(group_rows, `[[`, "strips"))
         group_keys <- do.call(rbind, lapply(group_rows, `[[`, "keys"))
+        group_centers <- vapply(group_rows, function(row) {
+          (row$strips$ymin[1L] + row$strips$ymax[1L]) / 2
+        }, numeric(1))
+        label_gp <- grid::gpar(fontsize = group_label_size, fontface = "bold", col = "#333333")
+        grDevices::pdf(NULL)
+        label_width <- tryCatch({
+          labels <- grid::textGrob(group_columns, gp = label_gp)
+          grid::convertWidth(grid::grobWidth(labels), "pt", valueOnly = TRUE)
+        }, finally = grDevices::dev.off())
       }
 
       if (interactive) {
@@ -1214,6 +1199,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           ) +
           ggplot2::guides(fill = ggplot2::guide_legend(order = 1))
         attr(p, "group_keys") <- group_keys
+        if (!interactive) {
+          for (i in seq_along(group_columns)) {
+            label <- grid::textGrob(group_columns[i], x = grid::unit(-4, "pt"),
+                                    just = "right", gp = label_gp)
+            p <- p + ggplot2::annotation_custom(label, ymin = group_centers[i], ymax = group_centers[i])
+          }
+        }
       }
 
       p <- p +
@@ -1268,6 +1260,15 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         }
       }
 
+      if (show_group_bars) {
+        if (!interactive) {
+          p <- p + ggplot2::theme(axis.title.y = ggplot2::element_text(
+            margin = ggplot2::margin(r = max(5, label_width + 8 - base_size * 2))
+          ))
+        }
+        attr(p, "group_labels") <- list(names = group_columns, centers = group_centers,
+                                       size = group_label_size * 96 / 72, width = label_width * 96 / 72)
+      }
       attr(p, "show_upper_annotations") <- show_upper_annotations
       return(p)
     }
@@ -1293,6 +1294,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       legend_fonts <- plot_legend_font_sizes(input$base_size)
       plot <- build_barplot(interactive = TRUE)
       plot_width <- effective_plot_width()
+      group_labels <- attr(plot, "group_labels")
+      if (!is.null(group_labels) && is.null(size_overrides()$width)) {
+        plot_width <- max(plot_width, ceiling(group_labels$width + 190))
+      }
       widget <- plotly::ggplotly(
         plot, tooltip = "text", dynamicTicks = FALSE,
         width = plot_width, height = effective_plot_height()
@@ -1307,6 +1312,18 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         trace
       })
       layout <- plotly_free_x_domains(plotly_axis_title_spacing(widget$x$layout))
+      if (!is.null(group_labels)) {
+        extra <- max(0, ceiling(group_labels$width + 10 - input$base_size * 2))
+        layout$margin$l <- layout$margin$l + extra
+        layout$yaxis$title$standoff <- 11 + extra
+        labels <- lapply(seq_along(group_labels$names), function(i) {
+          list(xref = "paper", x = 0, xanchor = "right", xshift = -5,
+               yref = "y", y = group_labels$centers[i], yanchor = "middle", showarrow = FALSE,
+               text = paste0("<b>", htmltools::htmlEscape(group_labels$names[i]), "</b>"),
+               font = list(size = group_labels$size, color = "#333333"))
+        })
+        layout$annotations <- c(layout$annotations, labels)
+      }
       axis_names <- grep("^xaxis[0-9]*$", names(layout), value = TRUE)
       if (inherits(plot$facet, "FacetGrid") || identical(input$group_var, "__no_facet__")) {
         # ggplotly keeps the strip background but drops its border width.
@@ -1488,7 +1505,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           const panelWidth = panel.clientWidth - parseFloat(panelStyle.paddingLeft) - parseFloat(panelStyle.paddingRight);
           const besideLegend = Math.floor(panelWidth - legend.getBoundingClientRect().width - gap);
           // Keep the legend beside the plot and let the row scroll at the minimum plot width.
-          const width = Math.min(preferredWidth, Math.max(150, besideLegend));
+          const width = Math.min(preferredWidth, Math.max(config.minWidth, besideLegend));
           if (width === appliedWidth) return;
           appliedWidth = width;
           setPlotWidth(width);
@@ -1511,6 +1528,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         el.dispatchEvent(new Event('plotlegend:widgetready', {bubbles: true}));
       }", data = list(id = session$ns("barplot_taxa_legend"), title = plot$labels$fill, groups = group_legend,
                       legendTitleSize = legend_fonts[["title"]], legendTextSize = legend_fonts[["labels"]],
+                      minWidth = if (is.null(group_labels)) 150 else max(150, layout$margin$l + layout$margin$r + 100),
                       fontFamily = font_family, autoWidth = is.null(size_overrides()$width)))
     }
 
@@ -1533,7 +1551,12 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         )
         grDevices::pdf(NULL)
         sizes <- tryCatch({
-          plot_grob <- ggplot2::ggplotGrob(barplot_reactive())
+          plot <- barplot_reactive()
+          group_labels <- attr(plot, "group_labels")
+          if (!is.null(group_labels) && is.null(size_overrides()$width)) {
+            plot_width_in <- max(plot_width_in, (group_labels$width + 190) / 72)
+          }
+          plot_grob <- ggplot2::ggplotGrob(plot)
           legend_index <- match("guide-box-right", plot_grob$layout$name)
           legend_width <- if (!is.na(legend_index)) grid::grobWidth(plot_grob$grobs[[legend_index]]) else grid::unit(0, "in")
           chart_width <- plot_width_in + grid::convertWidth(legend_width, "in", valueOnly = TRUE)
@@ -1563,7 +1586,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       }
     )
 
-    register_taxa_full_matrix_downloads(output, ps_full_matrix, function() input$tax_level)
+    register_taxa_full_matrix_downloads(output, ps_obj, function() input$tax_level)
 
     output$barplot_legend_box <- renderUI({
       req_plot_legend_tab(session, "Taxa Bar Plot")
@@ -1600,7 +1623,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         } else if (identical(sort_method, "sample_name")) {
           sort_sentence <- "Within each group, sample order is alphabetical by sample name. "
         } else if (identical(sort_method, "hierarchical")) {
-          clustering_scope <- if (identical(input$group_var, "__no_facet__")) {
+          clustering_scope <- if (identical(input$group_var, "__no_facet__") || cluster_across_groups()) {
             "across all selected samples"
           } else {
             paste0("separately within each primary group defined by ", group_var())

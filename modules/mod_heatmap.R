@@ -248,6 +248,10 @@ mod_heatmap_ui <- function(id) {
           selectInput(ns("column_view"), "Column View", choices = c(
             "Group Summary" = "group", "Individual Samples" = "samples"
           )),
+          conditionalPanel("input.column_view === 'samples'", ns = ns,
+            selectInput(ns("group_display"), "Group Display",
+                        choices = c("Facets" = "facets", "Group Color Bars" = "color_bars"))
+          ),
           conditionalPanel("input.column_view !== 'samples'", ns = ns, selectInput(
             ns("group_type"),
             "Group Type",
@@ -323,7 +327,7 @@ mod_heatmap_ui <- function(id) {
           ),
           conditionalPanel(
             "input.group_var === output.all_group_value || input.column_view !== 'samples' || !input.taxa_on_x_axis", ns = ns,
-            checkboxInput(ns("show_row_dendrogram"), "Row Clustering & Dendrogram", value = TRUE)
+            checkboxInput(ns("show_row_dendrogram"), "Row Clustering", value = TRUE)
           ),
           conditionalPanel(
             "input.group_var !== output.all_group_value && input.column_view === 'samples'", ns = ns,
@@ -331,7 +335,7 @@ mod_heatmap_ui <- function(id) {
           ),
           conditionalPanel(
             "input.group_var === output.all_group_value || input.column_view !== 'samples' || input.taxa_on_x_axis", ns = ns,
-            checkboxInput(ns("show_col_dendrogram"), "Column Clustering & Dendrogram", value = TRUE)
+            checkboxInput(ns("show_col_dendrogram"), "Column Clustering", value = TRUE)
           ),
           conditionalPanel(
             "input.group_var === output.all_group_value || input.column_view !== 'samples'", ns = ns,
@@ -658,6 +662,19 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     })
 
 
+    group_bars <- reactive(identical(input$group_display, "color_bars"))
+    observeEvent(list(group_bars(), secondary_var_resolved()), {
+      updateCheckboxInput(session, "cluster_sample_columns",
+        label = if (!group_bars()) "Cluster Samples Within Groups" else
+          if (is.null(secondary_var_resolved())) "Cluster All Samples" else "Cluster Samples Within Primary Groups")
+    })
+    sample_bar_description <- function(payload) {
+      variables <- c(payload$run_settings$group_var, payload$column_group)
+      paste("Group colors show", paste0(paste(variables, collapse = " and "), "."),
+            if (!isTRUE(input$cluster_sample_columns)) "Samples are ordered by group." else
+              if (is.null(payload$column_group)) "Samples are clustered across all groups." else
+                "Samples are clustered separately within each primary group.")
+    }
     samples_view <- reactive(!all_metadata_view() && identical(input$column_view, "samples"))
 
     current_analysis_settings <- reactive({
@@ -1220,18 +1237,14 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     sample_tree_height_pt <- function(base_size) max(36, base_size * 4)
 
     sample_clustering_cache <- NULL
-    sample_column_clustering <- function(association, panels) {
-      panel_groups <- panels[, c("primary", "secondary"), drop = FALSE]
+    sample_column_clustering <- function(association, panel_groups) {
       if (!is.null(sample_clustering_cache) &&
             identical(sample_clustering_cache$association, association) &&
             identical(sample_clustering_cache$panel_groups, panel_groups)) {
         return(sample_clustering_cache$result)
       }
 
-      previous <- seq_len(nrow(panels) - 1L)
-      starts <- c(TRUE, panels$primary[previous] != panels$primary[previous + 1L] |
-                    panels$secondary[previous] != panels$secondary[previous + 1L])
-      groups <- split(seq_len(ncol(association)), cumsum(starts))
+      groups <- split(seq_len(ncol(association)), panel_groups)
       column_order <- seq_len(ncol(association))
       column_trees <- list()
       for (columns in groups) {
@@ -1250,6 +1263,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     }
 
     taxa_on_x_axis <- reactive(isTRUE(input$taxa_on_x_axis))
+
+    group_bar_size <- grid::unit(2.5, "mm")
+    group_bar_gap <- function(base_size) {
+      max(grid::unit(1, "mm"), grid::unit(base_size * 1.2, "pt") - group_bar_size)
+    }
 
     panel_label_width <- function(font_size) {
       grid::unit(font_size, "pt") + grid::unit(3, "mm")
@@ -1275,7 +1293,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       show_row_dend_opt <- (!transpose || is.null(panels)) && isTRUE(input$show_row_dendrogram)
       show_col_dend_opt <- (transpose || is.null(panels)) && isTRUE(input$show_col_dendrogram)
       cluster_groups <- if (transpose) show_row_dend_opt else show_col_dend_opt
-      show_subfacets <- by_sample && !is.null(panels) && !is.null(payload$column_group)
+      bars <- by_sample && !is.null(panels) && group_bars()
+      show_subfacets <- !bars && by_sample && !is.null(panels) && !is.null(payload$column_group)
       # Facets and group columns default to alphabetical order (with "(Missing)" last);
       # a plot order comes first.
       sort_facet_levels <- function(values) {
@@ -1319,7 +1338,15 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
       sample_trees <- list()
       if (by_sample && !is.null(panels) && isTRUE(input$cluster_sample_columns)) {
-        clustering <- sample_column_clustering(assoc_mat, panels)
+        panel_groups <- if (bars && is.null(payload$column_group)) {
+          rep.int(1L, ncol(assoc_mat))
+        } else {
+          previous <- seq_len(nrow(panels) - 1L)
+          starts <- panels$primary[previous] != panels$primary[previous + 1L]
+          if (!bars) starts <- starts | panels$secondary[previous] != panels$secondary[previous + 1L]
+          cumsum(c(TRUE, starts))
+        }
+        clustering <- sample_column_clustering(assoc_mat, panel_groups)
         sample_trees <- clustering$trees
         assoc_mat <- assoc_mat[, clustering$order, drop = FALSE]
         panels <- panels[clustering$order, , drop = FALSE]
@@ -1456,28 +1483,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         title_gp = grid::gpar(fontfamily = font_family, fontsize = legend_fonts[["title"]]),
         labels_gp = grid::gpar(fontfamily = font_family, fontsize = legend_fonts[["labels"]])
       ), legend_ticks)
+      group_keys <- list()
       panel_titles <- NULL
       secondary_breaks <- integer()
       if (!is.null(panels)) {
-        # Match the relative text size and vertical margins of the Taxa Summary facet strips.
-        facet_labels <- levels(panel_split)
-        facet_gp <- grid::gpar(fontfamily = font_family, fontsize = base_size * 0.8, fontface = "bold")
-        facet_border <- grid::gpar(fill = "#F1F3F5", col = "#595959", lwd = 0.8)
-        label_height <- max(grid::grobHeight(grid::textGrob(facet_labels, gp = facet_gp)))
-        primary_strip <- if (transpose) {
-          ComplexHeatmap::anno_block(which = "row",
-            width = panel_label_width(facet_gp$fontsize),
-            panel_fun = function(index, levels) draw_panel_label(panels$primary[index[1L]], facet_border, facet_gp)
-          )
-        } else {
-          ComplexHeatmap::anno_block(
-            labels = facet_labels,
-            gp = facet_border,
-            labels_gp = facet_gp,
-            labels_offset = grid::unit(0.5, "npc"), labels_just = "center",
-            height = label_height + grid::unit(base_size * 0.8, "pt")
-          )
-        }
         sample_annotation <- function(size, fun, ...) {
           size_arg <- if (transpose) list(width = size) else list(height = size)
           do.call(ComplexHeatmap::AnnotationFunction, c(list(
@@ -1521,7 +1530,42 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
             }
           )
         }
-        annotations$facet <- primary_strip
+        if (bars) {
+          variables <- c(payload$run_settings$group_var, payload$column_group)
+          for (i in seq_along(variables)) {
+            field <- c("primary", "secondary")[i]
+            values <- panels[[field]]
+            labels <- sort_facet_levels(values)
+            colors <- c(group_plot_colors(sum(labels != "(Missing)"), c("dark2", "okabe_ito")[i]),
+                        if ("(Missing)" %in% labels) "#BDBDBD")
+            group_keys[[i]] <- list(title = variables[i], labels = labels, colors = colors)
+            annotations[[field]] <- ComplexHeatmap::anno_simple(
+              values, col = setNames(colors, labels), which = if (transpose) "row" else "column",
+              simple_anno_size = group_bar_size
+            )
+          }
+        } else {
+          # Match the relative text size and vertical margins of the Taxa Summary facet strips.
+          facet_labels <- levels(panel_split)
+          facet_gp <- grid::gpar(fontfamily = font_family, fontsize = base_size * 0.8, fontface = "bold")
+          facet_border <- grid::gpar(fill = "#F1F3F5", col = "#595959", lwd = 0.8)
+          label_height <- max(grid::grobHeight(grid::textGrob(facet_labels, gp = facet_gp)))
+          primary_strip <- if (transpose) {
+            ComplexHeatmap::anno_block(which = "row",
+              width = panel_label_width(facet_gp$fontsize),
+              panel_fun = function(index, levels) draw_panel_label(panels$primary[index[1L]], facet_border, facet_gp)
+            )
+          } else {
+            ComplexHeatmap::anno_block(
+              labels = facet_labels,
+              gp = facet_border,
+              labels_gp = facet_gp,
+              labels_offset = grid::unit(0.5, "npc"), labels_just = "center",
+              height = label_height + grid::unit(base_size * 0.8, "pt")
+            )
+          }
+          annotations$facet <- primary_strip
+        }
         if (show_subfacets) {
           secondary_labels <- panels$secondary
           previous <- seq_len(nrow(panels) - 1L)
@@ -1555,8 +1599,22 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
             }
           )
         }
-        panel_titles <- do.call(ComplexHeatmap::HeatmapAnnotation,
-                                c(annotations, list(which = if (transpose) "row" else "column", show_annotation_name = FALSE)))
+        annotation_options <- list(which = if (transpose) "row" else "column", show_annotation_name = FALSE)
+        if (bars) {
+          # Keep the tree unnamed and use the metadata names for the color strips.
+          annotation_options$show_annotation_name <- names(annotations) != "trees"
+          annotation_options$annotation_label <- c(if (length(sample_trees)) "", variables)
+          annotation_options$annotation_name_side <- if (transpose) "bottom" else "right"
+          annotation_options$annotation_name_rot <- if (transpose) 90 else 0
+          annotation_options$annotation_name_gp <- grid::gpar(
+            fontfamily = font_family, fontsize = base_size, fontface = "bold", col = "#333333"
+          )
+          if (length(variables) > 1L) {
+            gap <- group_bar_gap(base_size)
+            annotation_options$gap <- if (length(sample_trees)) grid::unit.c(grid::unit(1, "mm"), gap) else gap
+          }
+        }
+        panel_titles <- do.call(ComplexHeatmap::HeatmapAnnotation, c(annotations, annotation_options))
       }
       if (!is.null(panels)) {
         grouped_labels <- if (by_sample) panels$sample else panels$secondary
@@ -1577,8 +1635,8 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         border_gp = grid::gpar(col = "#595959", lwd = 1.2),
         cluster_rows = cluster_rows_opt,
         cluster_columns = cluster_cols_opt,
-        row_split = if (transpose && !is.null(panels)) panel_split,
-        column_split = if (!transpose && !is.null(panels)) panel_split,
+        row_split = if (transpose && !bars && !is.null(panels)) panel_split,
+        column_split = if (!transpose && !bars && !is.null(panels)) panel_split,
         cluster_row_slices = FALSE,
         cluster_column_slices = FALSE,
         row_gap = row_gap,
@@ -1587,7 +1645,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         show_row_dend = show_row_dend_opt,
         show_column_dend = show_col_dend_opt,
         row_dend_side = "left",
-        row_names_side = if (transpose || show_row_dend_opt) "right" else "left",
+        row_names_side = if (bars || transpose || show_row_dend_opt) "right" else "left",
         column_names_side = "bottom",
         row_names_gp = grid::gpar(fontfamily = font_family, fontsize = plot_axis_label_size(base_size, 10), col = "black"),
         column_names_gp = grid::gpar(fontfamily = font_family, fontsize = plot_axis_label_size(base_size, 10), col = "black"),
@@ -1637,7 +1695,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       )
       list(args = heatmap_args, row_label_fraction = row_label_fraction, by_sample = by_sample,
            colors = if (log_color) log_scale$legend_colors else col_fun,
-           zero_color = log_scale$zero_color, legend = legend_params,
+           zero_color = log_scale$zero_color, legend = legend_params, group_keys = group_keys,
            cells = dimnames(assoc_mat),
            all_metadata = payload$run_settings$all_metadata,
            tax_level = payload$run_settings$tax_level,
@@ -1712,13 +1770,16 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       )
       row_dendrogram <- (!transpose || is.null(panels)) && isTRUE(input$show_row_dendrogram)
       horizontal_space <- row_labels_px + legend_px + if (row_dendrogram) 170 else 100
-      panel_gap_px <- if (is.null(panels)) 0 else 8 * (length(unique(panels$primary)) - 1L)
+      panel_gap_px <- if (is.null(panels) || (by_sample && group_bars())) 0 else 8 * (length(unique(panels$primary)) - 1L)
       row_gap_px <- 0
       if (transpose && !is.null(panels)) {
         strip_width <- panel_label_width(base_size * 0.8)
         if (by_sample) {
           horizontal_space <- horizontal_space + tree_space_px
-          if (!is.null(payload$column_group)) {
+          if (group_bars()) {
+            strip_width <- group_bar_size
+            if (!is.null(payload$column_group)) strip_width <- strip_width + group_bar_gap(base_size) + group_bar_size
+          } else if (!is.null(payload$column_group)) {
             strip_width <- strip_width + panel_label_width(base_size * 0.72)
           }
           panel_gap_px <- min(panel_gap_px, sample_plot_bounds()$height * 0.05)
@@ -1739,7 +1800,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     size_overrides <- plot_size_overrides(
       input, session,
       reactive(list(ps_obj(), current_analysis_settings(), input$selected_taxa, taxa_on_x_axis(),
-                    input$cluster_sample_columns, input$show_row_dendrogram, input$show_col_dendrogram,
+                    group_bars(), input$cluster_sample_columns, input$show_row_dendrogram, input$show_col_dendrogram,
                     if (isTRUE(input$apply_sig_filter)) input$q_cutoff)),
       function() {
         req(active(), heatmap_axis_metrics())
@@ -1866,7 +1927,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         title <- grid::textGrob(line, gp = spec$legend$title_gp)
         grid::convertWidth(grid::grobWidth(title), "mm", valueOnly = TRUE)
       }, numeric(1)))
-      build_legend <- function(direction) {
+      build_scale_legend <- function(direction) {
         positive_legend <- NULL
         if (!is.null(spec$colors)) {
           size <- if (direction == "horizontal") {
@@ -1886,6 +1947,19 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         if (is.null(positive_legend)) return(zero_legend)
         legends <- if (direction == "horizontal") list(zero_legend, positive_legend) else list(positive_legend, zero_legend)
         ComplexHeatmap::packLegend(list = legends, direction = direction)
+      }
+      build_legend <- function(direction) {
+        scale <- build_scale_legend(direction)
+        if (!length(spec$group_keys)) return(scale)
+        keys <- lapply(spec$group_keys, function(key) {
+          ComplexHeatmap::Legend(
+            title = key$title, labels = key$labels, legend_gp = grid::gpar(fill = key$colors),
+            title_gp = spec$legend$title_gp, labels_gp = spec$legend$labels_gp,
+            ncol = if (direction == "horizontal") min(3L, length(key$labels)) else 1L
+          )
+        })
+        ComplexHeatmap::packLegend(list = c(list(scale), keys), direction = direction,
+                                   max_width = grid::unit(canvas_width - 10, "mm"))
       }
       legend <- build_legend("vertical")
       vertical_width <- grid::convertWidth(grid::grobWidth(legend@grob), "mm", valueOnly = TRUE)
@@ -2186,7 +2260,9 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       secondary_group_label <- if (is.null(current_secondary_var)) "(None)" else current_secondary_var
       analysis_scope_label <- if (by_sample) {
         sample_axis <- if (taxa_on_x_axis()) "row" else "column"
-        if (is.null(payload$column_group)) {
+        if (group_bars()) {
+          paste("Each", sample_axis, "is one sample.", sample_bar_description(payload))
+        } else if (is.null(payload$column_group)) {
           paste("Each", sample_axis, "is one sample. Primary groups define panels.")
         } else {
           paste("Each", sample_axis, "is one sample. Primary groups define panels with labeled secondary subpanels.")
@@ -2391,10 +2467,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           } else {
             "Samples are labeled by SampleID."
           },
-          paste0("Panels show ", settings$group_var, " groups."),
-          if (!is.null(payload$column_group)) paste0("Labeled subpanels show ", payload$column_group, " groups within each panel.") else "",
+          if (group_bars()) sample_bar_description(payload) else paste0("Panels show ", settings$group_var, " groups."),
+          if (!group_bars() && !is.null(payload$column_group)) paste0("Labeled subpanels show ", payload$column_group, " groups within each panel.") else "",
           measurement,
-          "Panels share the same color scale. Gray marks unavailable values."
+          if (group_bars()) "Gray cells mark unavailable values." else "Panels share the same color scale. Gray marks unavailable values."
         )
       } else if (!is.null(payload$column_panels)) {
         cell_summary <- if (identical(input$association_mode, "prevalence")) {

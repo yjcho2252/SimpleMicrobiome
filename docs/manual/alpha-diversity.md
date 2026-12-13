@@ -174,7 +174,7 @@ The figure legend reports the applied rarefaction depth in reads per sample. If 
 
 ## Results and Exports
 
-- Use **Plot (PNG)** and **Data (TSV)** in the **Download** section at the bottom of the left panel.
+- Use **Plot (PNG)** to save the figure. **Data (TSV)** exports sample-level values for the selected diversity indices in long format. Select all the indices you want to compare before downloading. Both controls are in **Download** at the bottom of the left panel.
 
 ### Pairing and Test Behavior
 

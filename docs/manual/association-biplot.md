@@ -20,7 +20,7 @@ It is used to interpret how variables align with major ordination axes.
 - **Primary Explanatory Variable** defines the main constrained-model term, sample color, and primary centroid labels when categorical.
 - **Additional explanatory variables** extend the constrained model with continuous environmental measurements or categorical metadata.
 - **Conditioning variables** are included through `Condition()` to adjust for nuisance structure without drawing them as fitted vectors.
-- Continuous model variables can be standardized before fitting, which is recommended when their measurement scales differ.
+- **Standardize Continuous Variables** is on by default. It centers and scales continuous model variables before fitting, which is useful when their measurement scales differ.
 - The formula preview reports the selected model structure and the number of complete samples before the analysis is run.
 
 ### Feature / Taxa Scope
@@ -55,7 +55,7 @@ It is used to interpret how variables align with major ordination axes.
   - `dbRDA + Jaccard`: rarefaction to the minimum selected-sample depth before taxonomic aggregation, followed by presence/absence transformation and Jaccard distance.
   - `dbRDA + Jensen-Shannon`: TSS transformation followed by Jensen-Shannon distance.
   - `dbRDA + Aitchison`: CLR transformation using `log(count + 1)`, centered within each sample, followed by Euclidean distance.
-- Prevalence filtering and the maximum-taxa selection are applied to aggregated counts before transformation.
+- After prevalence filtering, **Max Taxa** retains up to the specified number of taxa with the highest total counts before transformation. The default is 100.
 - Taxa with zero or non-finite variance after transformation are removed.
 - The selected transformation is reported in the Model Summary panel and figure legend.
 - These method-specific transformations are fixed to prevent unsupported combinations and ensure reproducible analysis settings.
@@ -71,9 +71,9 @@ It is used to interpret how variables align with major ordination axes.
 
 ### Explanatory Vectors and Taxa Scores
 
-- **Taxa Scores** adds arrows from the fitted constrained ordination. Individual taxa p-values are unavailable.
+- **Taxa Scores** adds arrows from the fitted constrained ordination. **Top Taxa Scores** defaults to 15. Choose **Selected Taxa (Optional)** to replace the automatic selection with specific taxa. This changes the arrows displayed. **Max Taxa** controls which taxa enter the model. Individual taxon p-values are unavailable.
 - **Explanatory Vectors** draws green dashed arrows for continuous explanatory variables.
-- **p-values in Labels** adds marginal permutation p-values to explanatory vector labels. Use **Only Significant Variables** or the maximum count setting to limit the vectors shown.
+- **p-values in Labels** adds marginal permutation p-values to explanatory vector labels. Use **Explanatory Vectors to Display** to choose variables. **Only Significant Variables** applies the **p-value Cutoff** (default 0.05). **Maximum Vectors** defaults to 10.
 - Categorical variables are represented by centroid labels instead of directional arrows.
 - Dense vector display can obscure sample pattern.
 - Use filtered vectors for presentation-focused views.
@@ -94,7 +94,7 @@ It is used to interpret how variables align with major ordination axes.
 ### Plot Width / Height / Base Font Size
 
 - The base font defaults to 14 pt. **Dot Size** defaults to 5 and ranges from 0.5 to 10. **Dot Outline** adds a dark border to each sample marker.
-- Increase dimensions for dense labels and multi-group overlays.
+- **Plot Width (px)** and **Plot Height (px)** default to 700 and 500. Increase them to make room for dense labels and group overlays.
 - **Within-Subject Lines** draws a line for subjects with exactly two plotted samples. Choose the metadata column under **Subject ID Variable**.
 
 ## Results and Exports

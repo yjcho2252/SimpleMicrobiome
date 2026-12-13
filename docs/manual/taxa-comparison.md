@@ -167,7 +167,7 @@ The plot applies the selected scale after calculating group summaries and regres
 
 ### Manual facet rows/cols (ncol/nrow)
 
-- **What it controls**: explicit panel grid.
+- Enable **Manual Facet Rows/Cols** and set **Facet Columns (ncol)** or **Facet Rows (nrow)**. If both are set and the grid has too few cells, the app adds rows to fit every panel.
 - **Use case**:
   - Standardize layout across figures for publication consistency.
 
@@ -182,6 +182,8 @@ The plot applies the selected scale after calculating group summaries and regres
 ## Results and Exports
 
 Use the plot to compare groups and the Detection Summary to check which taxa meet the prevalence threshold for testing. Read significance annotations using the selected test and correction.
+
+**Plot (PNG)** saves the figure. **Data (TSV)** exports the sample IDs, grouping variables, taxa, and abundance values used for the plot. The abundance column identifies the selected transformation. With a secondary variable and pairing enabled, the file also includes the subject identifier when available.
 
 ### Download Full Matrix
 

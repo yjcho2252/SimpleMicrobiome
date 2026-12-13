@@ -69,11 +69,16 @@ The results update automatically when the analysis settings change.
 
 ### Group Display
 
-In `Sample Level`, choose `Facets` to split the chart by primary group, or `Group Color Bars` to show all samples on a shared axis. The primary group's color strip appears above the samples, with a second strip for the secondary group when selected. If only a secondary group is selected, it appears on one strip. The group color keys appear separately from the taxa legend. With hierarchical clustering, the dendrogram appears above the group color strips. PNG exports use the same group colors and layout.
+In **Sample Level**, use the **Group Display** dropdown to choose how to show groups.
+
+- **Facets** (default) splits the chart into panels by primary group.
+- **Group Color Bars** shows all samples on one axis. Each selected variable adds a color strip above the samples, with its name on the left. When both variables are selected, the primary strip appears above the secondary strip. Selecting only a secondary variable produces one strip.
+
+The group color keys appear separately from the taxa legend. Gray on a strip indicates missing metadata. PNG exports preserve the strip colors and variable names.
 
 ### Primary Sort
 
-Sorting applies within each primary group.
+Most sorting options apply within each primary group. For **Hierarchical Clustering**, the scope depends on **Group Display** and the selected variables.
 
 - **Options**:
   - `Top Taxa Abundance`
@@ -85,9 +90,16 @@ Sorting applies within each primary group.
   - `Top Taxa Abundance` emphasizes dominant-taxa gradient.
   - `Sample Name` is best for reproducible fixed ordering.
   - `Metadata Variable` aligns bars with a specific covariate trend.
-  - **Hierarchical Clustering** orders samples within each primary panel using Bray–Curtis distance and average linkage. With no primary grouping variable, it clusters all selected samples together. Clustering uses the complete composition at the selected rank before applying the taxa display limit. Samples with no counts at that rank appear at the end of their panel.
+  - **Hierarchical Clustering** uses Bray–Curtis distance and average linkage on the complete composition at the selected rank before applying the taxa display limit.
 
-The sample dendrogram appears directly above the bars in each panel. An explicit sample order from **Preprocessing → Plot Order** takes precedence.
+| Group Display | Primary only | Primary and secondary |
+| --- | --- | --- |
+| Facets | Within each primary panel | Within each primary panel |
+| Group Color Bars | Across all samples | Within each primary group, allowing secondary levels to mix |
+
+Without a primary variable, clustering includes all selected samples in one tree. Samples with no counts at the selected rank appear at the end of their group or at the end of the shared axis when clustering across all samples.
+
+The dendrogram appears above the bars in each panel or above the color strips on the shared axis. An explicit sample order from **Preprocessing → Plot Order** takes precedence and disables hierarchical clustering.
 
 ### Secondary Sort
 
@@ -155,6 +167,8 @@ The sample dendrogram appears directly above the bars in each panel. An explicit
 ## Results and Exports
 
 Each bar shows relative abundance. Hover over a segment for the taxon and its abundance, or select a legend item to highlight that taxon.
+
+Use **Plot (PNG)** to save the chart. **Matrix (TSV)** exports the abundance data behind the chart in long format, with one row per sample or group and displayed taxon category. The export reflects the display limit and includes `Others` when applicable.
 
 ### Download Full Matrix
 

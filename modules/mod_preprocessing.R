@@ -202,11 +202,16 @@ mod_preprocessing_ui <- function(id) {
           uiOutput(ns("sample_read_chart"))
         ),
         wellPanel(
-          h4(icon("list-check"), "Individual Sample Selection (Click to Toggle)"),
+          metadata_editor_ui(ns),
+          conditionalPanel("!output.editing_metadata", ns = ns,
+          div(style = "display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin-bottom:8px;",
+              h4(style = "margin:0;", icon("list-check"), "Individual Sample Selection (Click to Toggle)"),
+              actionButton(ns("edit_metadata"), "Edit Metadata", icon = icon("pen"), class = "btn-sm")),
           p("After finishing selection, click another analysis tab to continue.", style = "margin: 0 0 8px 0; color: #4b5563; font-size: 12px;"),
           div(
             style = "width: 100%; overflow-x: auto;",
             DTOutput(ns("sample_table"))
+          )
           )
         )
       )
@@ -215,7 +220,30 @@ mod_preprocessing_ui <- function(id) {
 }
 
 ## Server
-mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metadata) {
+# DT fixes the processing mode when renderDT is created. Rebind on a new dataset.
+register_sample_table <- function(output, id, initial, height, build, small_server = FALSE) {
+  observeEvent(initial(), {
+    ps <- initial()
+    n <- if (is.null(ps)) 0L else phyloseq::nsamples(ps)
+    virtual <- n > 200L
+    server <- n > 1000L || (!virtual && small_server)
+    options <- list(dom = "fti", paging = virtual, scrollX = TRUE, scrollY = height)
+    if (virtual) {
+      # Client-side DT selection needs detached row nodes for offscreen samples.
+      options$deferRender <- server
+      options$scroller <- TRUE
+    }
+    widget <- function(data, ..., extra = list()) {
+      DT::datatable(data, ..., rownames = FALSE,
+                    class = if (virtual) "display nowrap" else "display",
+                    extensions = if (virtual) "Scroller" else list(),
+                    options = c(options, extra))
+    }
+    output[[id]] <- DT::renderDT(build(widget), server = server)
+  }, ignoreNULL = FALSE)
+}
+
+mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metadata, session_metadata) {
   moduleServer(id, function(input, output, session) {
     resolve_meta_colname <- function(requested, available) {
       if (is.null(requested) || is.null(available) || length(available) == 0) {
@@ -232,13 +260,21 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
     }
     
     ps_filtered <- reactiveVal(NULL)
-    ps_selected_raw <- reactiveVal(NULL)
+    keep_detected_taxa <- function(ps) {
+      if (is.null(ps)) return(NULL)
+      detected <- phyloseq::taxa_sums(ps) > 0
+      if (!any(detected)) return(NULL)
+      if (all(detected)) return(ps)
+      phyloseq::prune_taxa(detected, ps)
+    }
     last_applied_selection <- reactiveVal(NULL)
     contaminant_result <- reactiveVal(NULL)
     applied_contaminant_filter <- reactiveVal(NULL)
     default_min_reads <- 2000
 
     order_metadata <- full_metadata
+    metadata_editor_server(input, output, session, ps_obj_initial, full_metadata, session_metadata,
+                           applied_contaminant_filter, contaminant_result)
     sample_order <- reactiveVal(NULL)
     group_orders <- reactiveVal(list())
 
@@ -369,50 +405,42 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
     })
     
     rendered_sample_source <- NULL
-    output$sample_table <- renderDT({
+    register_sample_table(output, "sample_table", ps_obj_initial, "65vh", function(widget) {
       ps <- ps_obj_initial()
       df <- req(meta_df_for_dt())
       selected_rows <- if (identical(ps, rendered_sample_source)) isolate(input$sample_table_rows_selected)
-      if (is.null(selected_rows)) {
+      if (identical(ps, rendered_sample_source) && is.null(selected_rows)) {
+        selected_rows <- integer()
+      } else if (is.null(selected_rows)) {
         min_reads <- isolate(input$min_read_count)
         if (is.null(min_reads)) min_reads <- default_min_reads
         selected_rows <- which(df$`Read Count` >= min_reads)
       }
       rendered_sample_source <<- ps
       
-      datatable(
+      widget(
         df,
-        rownames = FALSE, 
         selection = list(
           mode = "multiple",
           selected = selected_rows,
           target = "row"
         ), 
-        options = list(
-          dom = "fti",
-          paging = FALSE,
-          columnDefs = list(list(className = "dt-center", targets = "_all")),
-          scrollX = TRUE,
-          scrollY = "65vh"
-        ),
+        extra = list(columnDefs = list(list(className = "dt-center", targets = "_all"))),
         callback = JS(
           sprintf(
-            "table.on('init.dt', function() {
-               var container = $(table.table().container());
-               var filterBox = container.find('div.dataTables_filter');
-               if (filterBox.find('.toggle-selection-btn').length === 0) {
-                 $('<button type=\"button\" class=\"btn btn-secondary btn-sm toggle-selection-btn\" style=\"margin-left:8px;\">Toggle Selection</button>')
-                   .appendTo(filterBox)
-                   .on('click', function() {
-                     Shiny.setInputValue('%s', Date.now(), {priority: 'event'});
-                   });
-               }
-             });",
+            "var filterBox = $(table.table().container()).find('div.dataTables_filter');
+             if (filterBox.find('.toggle-selection-btn').length === 0) {
+               $('<button type=\"button\" class=\"btn btn-secondary btn-sm toggle-selection-btn\" style=\"margin-left:8px;\">Toggle Selection</button>')
+                 .appendTo(filterBox)
+                 .on('click', function() {
+                   Shiny.setInputValue('%s', Date.now(), {priority: 'event'});
+                 });
+             }",
             session$ns("toggle_selection_all")
           )
         )
       ) 
-    }, server = TRUE)
+    }, small_server = TRUE)
     
     proxy <- DT::dataTableProxy("sample_table")
     
@@ -435,8 +463,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
       applied_contaminant_filter(NULL)
       updateSelectInput(session, "negative_control_column", selected = "")
       last_applied_selection(NULL)
-      ps_filtered(ps_obj_initial())
-      ps_selected_raw(ps_obj_initial())
+      ps_filtered(keep_detected_taxa(ps_obj_initial()))
     }, ignoreInit = FALSE, ignoreNULL = FALSE, priority = 10)
 
     control_column_values <- reactive({
@@ -1012,13 +1039,8 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
           phyloseq::otu_table(ps_new) <- phyloseq::otu_table(counts, taxa_are_rows = taxa_rows)
         }
       }
-      ps_selected_raw(ps_new)
 
-      if (!is.null(ps_new) && phyloseq::nsamples(ps_new) > 0) {
-        ps_new <- phyloseq::prune_taxa(phyloseq::taxa_sums(ps_new) > 0, ps_new)
-      }
-      
-      ps_filtered(ps_new)
+      ps_filtered(keep_detected_taxa(ps_new))
       last_applied_selection(selection)
       invisible(NULL)
     }
@@ -1065,7 +1087,6 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
 
     list(
       ps_filtered_raw = ps_filtered,
-      ps_selected_raw = ps_selected_raw,
       plot_order = plot_order
     )
   })

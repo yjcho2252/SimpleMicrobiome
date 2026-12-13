@@ -53,18 +53,25 @@ mod_ancom_ui <- function(id) {
         numericInput(
           ns("prevalence_filter_pct"),
           "6. Prevalence Filter (0-20%)",
-          value = 5,
+          value = 10,
           min = 0,
           max = 20,
           step = 1
         ),
         
+        span(class = "control-label", "7. Structural Zero Detection"),
+        checkboxInput(ns("struc_zero"), "Detect structural zeros", value = FALSE),
+        conditionalPanel(
+          condition = "input.struc_zero === true", ns = ns,
+          div(style = "margin-left: 18px;",
+              checkboxInput(ns("neg_lb"), "Apply lower-bound criterion", value = FALSE))
+        ),
         tags$details(style = "margin-bottom: 12px;",
           tags$summary(strong("Advanced Options")),
           br(),
           selectizeInput(
             ns("fix_covariates"),
-            "7. Additional Covariates for fix_formula (Optional)",
+            "8. Additional Covariates for fix_formula (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -74,7 +81,7 @@ mod_ancom_ui <- function(id) {
           ),
           selectizeInput(
             ns("fix_interactions"),
-            "8. Interaction Terms for fix_formula (Optional)",
+            "9. Interaction Terms for fix_formula (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -84,7 +91,7 @@ mod_ancom_ui <- function(id) {
           ),
           selectizeInput(
             ns("rand_covariates"),
-            "9. Random-Effect Grouping Variables (Optional)",
+            "10. Random-Effect Grouping Variables (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -94,7 +101,7 @@ mod_ancom_ui <- function(id) {
           ),
           checkboxInput(
             ns("enable_trend_test"),
-            "10. Enable Ordered Trend Test",
+            "11. Enable Ordered Trend Test",
             value = FALSE
           ),
           uiOutput(ns("formula_preview"))
@@ -326,9 +333,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         paste0("Ordered trend test: ", if (isTRUE(input$enable_trend_test)) "Enabled" else "Disabled"),
         paste0("Explanatory variable levels to compare: ", paste(info$selected_levels, collapse = ", ")),
         paste0("Total selected samples: ", length(info$selected_ids)),
-        paste0("Prevalence filter: > ", input$prevalence_filter_pct, "%"),
+        paste0("Prevalence filter: >= ", input$prevalence_filter_pct, "%"),
         "Zero-variance taxa: removed before ANCOM-BC2 fitting",
-        "Structural zero handling: enabled in ANCOM-BC2"
+        paste0("Structural zero detection: ", if (isTRUE(input$struc_zero)) "Enabled" else "Disabled"),
+        paste0("Lower-bound criterion: ", if (isTRUE(input$struc_zero) && isTRUE(input$neg_lb)) "Enabled" else "Disabled")
       )
 
       if (length(info$counts_by_level) > 0) {
@@ -336,11 +344,13 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         lines <- c(lines, per_level)
       }
 
-      if (!is.na(counts$before) && !is.na(counts$after)) {
+      if (!is.na(counts$before) && !is.na(counts$after) && !results_stale()) {
         lines <- c(
           lines,
           paste0("Taxa before prevalence filter: ", counts$before),
-          paste0("Taxa after prevalence filter: ", counts$after)
+          paste0("Taxa after prevalence filter: ", counts$after),
+          paste0("Structural zero taxa: ", if (isTRUE(input$struc_zero)) counts$structural else "Not assessed"),
+          paste0("Taxa included in model-based tests: ", counts$tested)
         )
       }
 
@@ -443,6 +453,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         reference_level = input$reference_level,
         tax_level = input$tax_level,
         prevalence_filter_pct = as.numeric(input$prevalence_filter_pct),
+        struc_zero = isTRUE(input$struc_zero),
+        neg_lb = isTRUE(input$struc_zero) && isTRUE(input$neg_lb),
         fix_covariates = as.character(input$fix_covariates),
         fix_interactions = as.character(input$fix_interactions),
         rand_covariates = as.character(input$rand_covariates),
@@ -559,7 +571,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
       prevalence_cutoff <- config$prevalence_filter_pct
       if (is.null(prevalence_cutoff) || length(prevalence_cutoff) == 0 || is.na(prevalence_cutoff)) {
-        prevalence_cutoff <- 5
+        prevalence_cutoff <- 10
       }
       prevalence_cutoff <- max(0, min(20, as.numeric(prevalence_cutoff)))
 
@@ -570,8 +582,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         otu_mat <- t(otu_mat)
       }
 
-      taxa_prevalence_pct <- rowMeans(otu_mat > 0) * 100
-      keep_taxa <- taxa_prevalence_pct > prevalence_cutoff
+      prv_cut <- prevalence_cutoff / 100
+      keep_taxa <- rowMeans(otu_mat > 0) >= prv_cut
       ps_current <- phyloseq::prune_taxa(keep_taxa, ps_current)
 
       taxa_after_filter <- phyloseq::ntaxa(ps_current)
@@ -614,8 +626,9 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         fix_formula = fix_formula_str,
         rand_formula = rand_formula_str,
         group = current_group_var,
-        struc_zero = TRUE,
-        neg_lb = TRUE,
+        prv_cut = prv_cut,
+        struc_zero = config$struc_zero,
+        neg_lb = config$neg_lb,
         global = use_multi_group_tests,
         pairwise = use_multi_group_tests,
         trend = use_trend_test,
@@ -627,6 +640,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
       set.seed(42L)
       out <- do.call(ANCOMBC::ancombc2, ancom_args)
+      structural_count <- if (config$struc_zero) {
+        flags <- out$zero_ind[, names(out$zero_ind) != "taxon", drop = FALSE]
+        sum(rowSums(flags, na.rm = TRUE) > 0)
+      } else NA_integer_
 
       res <- out$res
       res$feature_id <- as.character(res$taxon)
@@ -674,7 +691,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         reference = config$reference_level
       )
       list(result = result, settings = config, notices = notices,
-           counts = list(before = taxa_before_filter, after = taxa_after_filter))
+           counts = list(before = taxa_before_filter, after = taxa_after_filter,
+                         structural = structural_count, tested = nrow(out$res)))
     }, helpers = list(
       filter_model_input = filter_model_input,
       apply_disambiguated_taxrank = apply_disambiguated_taxrank,
@@ -1240,14 +1258,23 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       y_axis_label <- if (y_col_name == "q_val") expression("-log"[10] * "(FDR-adjusted p-value)") else expression("-log"[10] * "(p-value)")
       y_data <- res[[y_col_name]]
 
-      plot_df <- res[!is.na(res$lfc) & !is.na(y_data) & y_data > 0, , drop = FALSE]
+      valid <- is.finite(res$lfc) & is.finite(y_data) & y_data >= 0 & y_data <= 1
+      plot_df <- res[valid, , drop = FALSE]
 
       validate(
         need(nrow(plot_df) > 0, "No valid rows to plot. Check ANCOM results.")
       )
 
       effect_cutoff <- 0.5
-      plot_df$y_metric <- -log10(y_data[!is.na(res$lfc) & !is.na(y_data) & y_data > 0])
+      plot_df$y_metric <- -log10(y_data[valid])
+      zero_metric <- y_data[valid] == 0
+      zero_caption <- NULL
+      if (any(zero_metric)) {
+        peak <- max(-log10(0.05), plot_df$y_metric[!zero_metric])
+        cap <- peak + max(1, peak * 0.05)
+        plot_df$y_metric[zero_metric] <- cap
+        zero_caption <- sprintf("Zero %s-values are shown at y = %.2f.", substr(y_col_name, 1, 1), cap)
+      }
       is_significant <- !is.na(plot_df[[y_col_name]]) & is.finite(plot_df[[y_col_name]]) & (plot_df[[y_col_name]] < 0.05)
       plot_df$diffexpressed <- dplyr::case_when(
         is_significant & !is.na(plot_df$lfc) & is.finite(plot_df$lfc) & (plot_df$lfc >= effect_cutoff) ~ "Increased",
@@ -1261,21 +1288,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       label_by_rank <- make.unique(resolve_current_taxa_labels(plot_df, input$tax_level))
       plot_df$delabel <- ifelse(plot_df$diffexpressed == "Not significant", "", label_by_rank)
 
-      y_vals <- plot_df$y_metric[is.finite(plot_df$y_metric) & !is.na(plot_df$y_metric)]
-      y_upper <- if (length(y_vals) > 0) {
-        max(stats::quantile(y_vals, probs = 0.99, na.rm = TRUE), max(y_vals, na.rm = TRUE) * 0.1) + 1
-      } else {
-        10
-      }
-      y_upper <- max(5, y_upper)
-
-      x_vals <- plot_df$lfc[is.finite(plot_df$lfc) & !is.na(plot_df$lfc)]
-      x_abs_max <- if (length(x_vals) > 0) {
-        as.numeric(stats::quantile(abs(x_vals), probs = 0.99, na.rm = TRUE)) + 0.5
-      } else {
-        2
-      }
-      x_abs_max <- max(1, ceiling(x_abs_max))
+      y_upper <- max(5, max(plot_df$y_metric) + 1)
+      x_abs_max <- max(1, ceiling(max(abs(plot_df$lfc)) + 0.5))
       x_lim <- c(-x_abs_max, x_abs_max)
       x_step <- max(1, ceiling((2 * x_abs_max) / 10))
       x_breaks <- seq(from = -x_abs_max, to = x_abs_max, by = x_step)
@@ -1297,6 +1311,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         coord_cartesian(ylim = c(0, y_upper), xlim = x_lim) +
         scale_x_continuous(breaks = x_breaks) +
         labs(title = paste0(input$tax_level, "-Level ANCOM-BC2 Volcano plot (reference: ", input$reference_level, ")"),
+             caption = zero_caption,
              x = expression("log"[2] * "FC"),
              y = y_axis_label,
              color = "Direction",
@@ -1543,9 +1558,9 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
           " level against reference group ",
           input$reference_level,
           ". Red indicates taxa increased in the comparison group and blue indicates taxa decreased. ",
-          "After model terms are set, taxa are filtered by prevalence > ",
+          "After model terms are set, taxa are filtered by prevalence >= ",
           input$prevalence_filter_pct,
-          "%, zero-variance taxa are removed, and structural zeros are handled by ANCOM-BC2."
+          "% and zero-variance taxa are removed."
         )
       } else if (identical(active_tab, "Table")) {
         paste0(
@@ -1553,7 +1568,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
           tolower(input$tax_level),
           " level. Reference group is ",
           input$reference_level,
-          ". After model terms are set, prevalence filtering (> ",
+          ". After model terms are set, prevalence filtering (>= ",
           input$prevalence_filter_pct,
           "%) and zero-variance removal are applied."
         )
@@ -1579,5 +1594,15 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       )
     }
 
+
+    reactive({
+      run <- display_ancom_res()
+      tab <- ancom_processed()
+      rank <- input$tax_level
+      ps <- apply_disambiguated_taxrank(ps_obj(), rank)
+      da_result(ps, rank, run$model_group, run$reference, phyloseq::sample_names(run$model_input),
+                as(phyloseq::tax_table(run$model_input), "matrix"),
+                da_rows(tab$.taxon_id, tab$contrast, tab$lfc, tab$p_val, tab$q_val), "LFC")
+    })
   })
 }

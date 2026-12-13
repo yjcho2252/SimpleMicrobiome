@@ -59,7 +59,10 @@ mod_citation_server <- function(id) {
   moduleServer(id, function(input, output, session) {
     citations_by_module <- list(
       "Data Loading / Preprocessing" = c(
-        "McMurdie, P. J., & Holmes, S. (2013). phyloseq: An R package for reproducible interactive analysis and graphics of microbiome census data. PLOS ONE, 8(4), e61217. https://doi.org/10.1371/journal.pone.0061217"
+        "McMurdie, P. J., & Holmes, S. (2013). phyloseq: An R package for reproducible interactive analysis and graphics of microbiome census data. PLOS ONE, 8(4), e61217. https://doi.org/10.1371/journal.pone.0061217",
+        "Davis, N. M., Proctor, D. M., Holmes, S. P., Relman, D. A., & Callahan, B. J. (2018). Simple statistical identification and removal of contaminant sequences in marker-gene and metagenomics data. Microbiome, 6, Article 226. https://doi.org/10.1186/s40168-018-0605-2",
+        "Hülpüsch, C., Rauer, L., Nussbaumer, T., Schwierzeck, V., Bhattacharyya, M., Erhart, V., Traidl-Hoffmann, C., Reiger, M., & Neumann, A. U. (2023). Benchmarking MicrobIEM – a user-friendly tool for decontamination of microbiome sequencing data. BMC Biology, 21, Article 269. https://doi.org/10.1186/s12915-023-01737-5",
+        "McKnight, D. T., Huerlimann, R., Bower, D. S., Schwarzkopf, L., Alford, R. A., & Zenger, K. R. (2019). microDecon: A highly accurate read-subtraction tool for the post-sequencing removal of contamination in metabarcoding studies. Environmental DNA, 1(1), 14-25. https://doi.org/10.1002/edn3.11"
       ),
       "Taxa Bar Plot" = c(
         "Wickham, H. (2016). ggplot2: Elegant graphics for data analysis. Springer. https://ggplot2.tidyverse.org"
@@ -121,7 +124,7 @@ mod_citation_server <- function(id) {
     )
 
     citation_guides <- c(
-      "Data Loading / Preprocessing" = "Data loading and preprocessing [1]",
+      "Data Loading / Preprocessing" = "Data loading and preprocessing [1] · decontam (Prevalence) [2] · MicrobIEM (Ratio) [3] · microDecon (Read Subtraction) [4]",
       "Taxa Bar Plot" = "Bar plots [1]",
       "Taxa Comparison" = "Comparison plots [1]",
       "Alpha Diversity" = "Diversity metrics [1] · Clustering [2]",
