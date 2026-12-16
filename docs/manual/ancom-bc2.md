@@ -44,9 +44,9 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 
 ### Statistical metric
 
-- Options: `q-value (FDR)` and `p-value`.
+- Choose **Adjusted p-value (q)** (default) or **p-value**.
 - This controls the volcano plot y-axis and the numeric labels shown on the bar plot.
-- It does not change ANCOM-BC2 fitting. ANCOM-BC2 is run with `alpha = 0.05`.
+- Switching the metric updates the plots without refitting. ANCOM-BC2 differential calls still use adjusted values.
 
 ### Prevalence filter
 
@@ -65,7 +65,13 @@ This module compares selected metadata levels and reports taxon-level log2 fold-
 - **Detect structural zeros** (`struc_zero`) and **Apply lower-bound criterion** (`neg_lb`) both default to off.
 - The lower-bound option is available only when detection is enabled.
 
+### Significance threshold
+
+The default is 0.05. Enter a value from 0.001 to 1. The threshold sets ANCOM-BC2 `alpha` and the volcano cutoff for the selected metric. Click **Run ANCOM-BC2** again after changing the threshold or correction method.
+
 ### Advanced options
+
+- **Multiple Testing Correction** sets `p_adj_method`. Choose Holm (default), BH, BY, or Bonferroni.
 
 - `Additional covariates for fix_formula`: metadata variables added as fixed effects.
 - `Interaction terms for fix_formula`: selected interaction terms among fixed effects.
@@ -90,12 +96,12 @@ Under **Download**, choose **Heatmap (PNG)**, **Volcano plot (PNG)**, **Bar plot
 - x-axis: log2FC for the selected contrast against the reference level.
 - y-axis: `-log10(q-value)` or `-log10(p-value)`, depending on the selected statistical metric.
 - Dashed vertical lines mark `|log2FC| = 0.5`.
-- Dashed horizontal line marks `p/q = 0.05`.
+- The dashed horizontal line marks the selected significance threshold.
 
 ### Bar plot
 
 - Bars show the top 10 taxa ranked by absolute log2FC.
-- The primary selection is ANCOM-BC2 `diff = TRUE`, which corresponds to taxa significant at `q < alpha` from ANCOM-BC2. In this module `alpha = 0.05`.
+- The primary selection is ANCOM-BC2 `diff = TRUE`, based on the adjusted value and the selected threshold.
 - If no `diff = TRUE` taxa are available, the plot falls back to the top 10 taxa by absolute finite log2FC.
 - The number printed beside each bar is the selected statistical metric (`q-value` or `p-value`).
 

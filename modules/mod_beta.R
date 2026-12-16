@@ -37,7 +37,25 @@ mod_beta_ui <- function(id) {
         hr(),
         h4(icon("sliders"), "Module Settings"),
         selectInput(ns("analysis_method"), "Analysis Method",
-                    choices = c("PCoA", "NMDS"), selected = "PCoA"),
+                    choices = c("PCoA", "NMDS", "Dissimilarity"), selected = "PCoA"),
+        conditionalPanel(
+          "input.analysis_method === 'Dissimilarity'", ns = ns,
+          selectInput(ns("distance_display"), "Display",
+                      c("Within & Between" = "both", "Within only" = "within", "Between only" = "between"))
+        ),
+        tags$script(HTML(sprintf("
+          $(document).on('shiny:inputchanged', function(e) {
+            if (e.name !== '%s') return;
+            const distances = e.value === 'Dissimilarity';
+            const sidebar = document.getElementById(e.name).closest('.well');
+            sidebar.querySelectorAll('.beta-ordination-only').forEach(function(panel) {
+              panel.inert = distances;
+              panel.style.opacity = distances ? '0.5' : '';
+            });
+            $('#%s-label').text(distances ? 'Primary Variable (Groups)' : 'Primary Variable (Color)');
+            $('#%s-label').text(distances ? 'Secondary Variable (Facets)' : 'Secondary Variable (Shape)');
+          });
+        ", ns("analysis_method"), ns("primary_group_var"), ns("secondary_group_var")))),
         selectInput(
           ns("distance_metric"),
           "Distance Metric",
@@ -83,6 +101,7 @@ mod_beta_ui <- function(id) {
           uiOutput(ns("pairwise_permdisp_control"))
         ),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
+          class = "beta-ordination-only",
           tags$summary(strong("EnvFit")),
           br(),
           uiOutput(ns("envfit_var_selector")),
@@ -180,7 +199,12 @@ mod_beta_ui <- function(id) {
         ),
         display_options_grid(
           numericInput(ns("base_size"), "Base Font Size", value = defaults$base_size, min = 6, max = 30, step = 1),
-          numericInput(ns("dot_size"), "Dot Size", value = defaults$dot_size, min = 0.5, max = 10, step = 0.5)
+          tags$div(
+            conditionalPanel("input.analysis_method !== 'Dissimilarity'", ns = ns,
+              numericInput(ns("dot_size"), "Dot Size", value = defaults$dot_size, min = 0.5, max = 10, step = 0.5)),
+            conditionalPanel("input.analysis_method === 'Dissimilarity'", ns = ns,
+              numericInput(ns("distance_dot_size"), "Dot Size (0 = Auto)", value = 0, min = 0, max = 10, step = 0.5))
+          )
         ),
         display_options_grid(
           selectInput(ns("primary_color_palette"), "Color Palette", group_plot_palettes,
@@ -192,6 +216,7 @@ mod_beta_ui <- function(id) {
           tags$div(
             class = "display-options-stack",
             tags$details(
+              class = "beta-ordination-only",
               tags$summary(strong("Plot Overlays & Annotations")),
               br(),
               checkboxInput(ns("show_dot_outline"), "Dot Outline", value = defaults$show_dot_outline),
@@ -216,6 +241,7 @@ mod_beta_ui <- function(id) {
               checkboxInput(ns("connect_subject_samples"), "Within-Subject Lines", value = defaults$connect_subject_samples)
             ),
             tags$details(
+              class = "beta-ordination-only",
               tags$summary(strong("Sample Color Overlay")),
               br(),
               selectInput(
@@ -243,6 +269,7 @@ mod_beta_ui <- function(id) {
             ),
             uiOutput(ns("primary_color_controls")),
             tags$details(
+              class = "beta-ordination-only",
               tags$summary(strong("Axis Limits")),
               br(),
               display_options_grid(
@@ -275,6 +302,10 @@ mod_beta_ui <- function(id) {
             id = ns("beta_tab_container"),
             style = "max-width: 100%;",
             conditionalPanel(
+              "input.analysis_method === 'Dissimilarity'", ns = ns,
+              diversity_plot_stage(ns, "distance_plot_stage", "distance_plot_ui", "Dissimilarity plot", 700, 500)
+            ),
+            conditionalPanel(
               "input.analysis_method === 'PCoA'", ns = ns,
               diversity_plot_stage(ns, "pcoa_plot_stage", "pcoa_plot_ui", "PCoA plot", 700, 500)
             ),
@@ -291,7 +322,7 @@ mod_beta_ui <- function(id) {
               )
             )
           ),
-          plot_legend_output(ns, "beta_legend_box", c("pcoa_plot_out", "nmds_plot_out")),
+          plot_legend_output(ns, "beta_legend_box", c("pcoa_plot_out", "nmds_plot_out", "distance_plot_out")),
 
           uiOutput(ns("beta_results_separator")),
           uiOutput(ns("beta_results_boxes")),
@@ -300,6 +331,86 @@ mod_beta_ui <- function(id) {
       )
     )
   )
+}
+
+beta_sample_means <- function(distance, metadata, primary, secondary, subject, display, order_config) {
+  ids <- attr(distance, "Labels")
+  validate(need(length(ids) > 1 && all(ids %in% rownames(metadata)),
+                "Sample IDs in the distance matrix must match the metadata."))
+  meta <- metadata[ids, , drop = FALSE]
+  group <- plot_order_factor(meta[[primary]], primary, order_config)
+  strata <- if (is.null(secondary)) factor(rep("All", length(ids))) else
+    plot_order_factor(meta[[secondary]], secondary, order_config)
+  valid <- function(x) !is.na(x) & nzchar(trimws(as.character(x)))
+  eligible <- valid(group) & valid(strata)
+  # A dist object stores the lower triangle column by column, without the diagonal.
+  n <- length(ids)
+  i <- rep.int(seq_len(n - 1L), rev(seq_len(n - 1L)))
+  j <- i + sequence(rev(seq_len(n - 1L)))
+  keep <- eligible[i] & eligible[j] & strata[i] == strata[j] & is.finite(distance)
+  if (!is.null(subject)) {
+    matched <- as.character(meta[[subject]])
+    keep <- keep & valid(matched)[i] & matched[i] == matched[j]
+  }
+  same <- group[i] == group[j]
+  if (display == "within") keep <- keep & same
+  if (display == "between") keep <- keep & !same
+  k <- which(keep)
+  validate(need(length(k) > 0L, "No eligible sample pairs. Check Display, groups, facets and matching IDs."))
+  # Each eligible distance contributes once to each endpoint's mean.
+  # Keep target groups separate so A vs B and A vs C have distinct means for A.
+  endpoints <- data.frame(
+    sample_index = c(i[k], j[k]),
+    target = as.integer(group[c(j[k], i[k])]),
+    value = rep(as.numeric(distance)[k], 2L)
+  )
+  means <- dplyr::summarise(
+    dplyr::group_by(endpoints, sample_index, target),
+    Distance = mean(value), .groups = "drop"
+  )
+  sample_index <- means$sample_index
+  a <- as.integer(group[sample_index])
+  b <- means$target
+  left <- pmin(a, b)
+  right <- pmax(a, b)
+  keys <- paste(left, right)
+  distinct <- !duplicated(keys)
+  idx <- data.frame(left = left[distinct], right = right[distinct])
+  idx <- idx[order(idx$left, idx$right), ]
+  first <- levels(group)[idx$left]
+  labels <- ifelse(idx$left == idx$right, first, paste(first, "vs", levels(group)[idx$right]))
+  data.frame(
+    SampleID = ids[sample_index],
+    Distance = means$Distance,
+    Panel = factor(ifelse(a == b, "Within-group", "Between-group"),
+                   levels = c("Within-group", "Between-group")),
+    Stratum = strata[sample_index],
+    Comparison = factor(keys, levels = paste(idx$left, idx$right), labels = make.unique(labels)),
+    Group = ifelse(a == b, levels(group)[a], NA_character_)
+  )
+}
+
+beta_mean_plot <- function(means, colors, metric, level, base_size, dot_size, faceted) {
+  if (dot_size == 0) {
+    largest <- max(dplyr::count(means, Stratum, Comparison)$n)
+    dot_size <- max(0.5, min(4, 24 / sqrt(largest)))
+  }
+  ggplot2::ggplot(means, ggplot2::aes(Comparison, Distance, fill = Group)) +
+    ggplot2::geom_boxplot(color = "black", outlier.shape = NA, alpha = 0.7, box.linewidth = 0.45) +
+    ggplot2::geom_point(
+      ggplot2::aes(fill = ggplot2::stage(start = Group, after_scale = colorspace::darken(fill, 0.25))),
+      position = ggplot2::position_jitter(width = 0.1, height = 0, seed = 42),
+      shape = 21, colour = "white", stroke = 0.25, alpha = 0.8, size = dot_size
+    ) +
+    ggplot2::scale_fill_manual(values = colors, na.value = "#ABB2BC", guide = "none") +
+    ggplot2::facet_grid(if (faceted) Stratum ~ Panel else . ~ Panel, scales = "free_x", space = "free_x") +
+    ggplot2::labs(title = paste0("Dissimilarity (", level, " Level)"), x = NULL,
+                  y = paste("Mean", metric, if (metric == "Bray-Curtis") "dissimilarity" else "distance")) +
+    ggplot2::theme_bw(base_size = base_size) +
+    plot_axis_label_theme(base_size, 14) + plot_title_theme(base_size) +
+    ggplot2::theme(strip.text = ggplot2::element_text(face = "bold"),
+                   axis.text.x = ggplot2::element_text(angle = 45, hjust = 1),
+                   axis.title.y = ggplot2::element_text(face = "bold", size = base_size + 1))
 }
 
 ## Server
@@ -608,7 +719,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
         input_id <- primary_color_id(i)
         input_id_ns <- ns(input_id)
         shiny_set_value_js <- sprintf(
-          "Shiny.setInputValue('%s', this.value, {priority: 'event'})",
+          "Shiny.setInputValue('%s', this.value)",
           input_id_ns
         )
         
@@ -619,7 +730,6 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
             type = "color",
             value = group_info$colors[[lvl]],
             style = "width: 100%; height: 40px; padding: 2px;",
-            oninput = shiny_set_value_js,
             onchange = shiny_set_value_js
           )
         )
@@ -632,6 +742,9 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       )
     })
     
+    # The sidebar hides empty outputs until their controls have rendered.
+    outputOptions(output, "primary_color_controls", suspendWhenHidden = FALSE)
+
     primary_color_map <- reactive({
       group_info <- default_group_colors()
       req(length(group_info$levels) > 0)
@@ -1874,8 +1987,15 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
     }
 
-    build_ordination_plot <- function(ps, ord, group_var, shape_var) {
-      plot_data <- phyloseq::plot_ordination(ps, ord, justDF = TRUE)
+    # Keep coordinate extraction independent of palette and styling changes.
+    pcoa_plot_data <- reactive({
+      phyloseq::plot_ordination(ps_plot_obj(), pcoa_ordination_reactive(), justDF = TRUE)
+    })
+    nmds_plot_data <- reactive({
+      phyloseq::plot_ordination(ps_plot_obj(), nmds_ordination_reactive(), justDF = TRUE)
+    })
+
+    build_ordination_plot <- function(plot_data, group_var, shape_var) {
       x_col <- names(plot_data)[1L]
       y_col <- names(plot_data)[2L]
       p <- ggplot2::ggplot(
@@ -1969,6 +2089,37 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
     }
     register_plot_area_size("pcoa_plot_stage", beta_plot_size)
     register_plot_area_size("nmds_plot_stage", beta_plot_size)
+    register_plot_area_size("distance_plot_stage", beta_plot_size)
+
+    output$distance_plot_ui <- renderUI({
+      plotOutput(session$ns("distance_plot_out"),
+                 height = paste0(req(input$plot_height_px), "px"),
+                 width = paste0(req(input$plot_width_px), "px"))
+    })
+
+    distance_means <- reactive({
+      req(identical(input$analysis_method, "Dissimilarity"))
+      data <- data_prepared()
+      subject <- NULL
+      if (isTRUE(input$enable_within_subject_pairing)) {
+        subject <- resolve_meta_colname(input$subject_id_var, names(data$metadata))
+        validate(need(isTruthy(subject) && subject %in% names(data$metadata),
+                      "Select a Subject ID Variable to match sample pairs."))
+      }
+      beta_sample_means(data$dist_mat, data$metadata, primary_group_var(), plot_shape_var(),
+                        subject, req(input$distance_display), plot_order())
+    })
+
+    distance_plot <- reactive({
+      size <- req(input$distance_dot_size)
+      validate(need(is.finite(size) && size >= 0 && size <= 10, "Use a dot size from 0 to 10."))
+      beta_mean_plot(distance_means(), primary_color_map(), distance_label(), input$beta_tax_level,
+                     req(input$base_size), size, !is.null(plot_shape_var()))
+    })
+    output$distance_plot_out <- renderPlot({
+      validate_taxa_plot_data(ps_obj(), "beta diversity plot")
+      distance_plot()
+    })
 
     output$pcoa_plot_ui <- renderUI({ 
       req(input$plot_width_px, input$plot_height_px)
@@ -2087,7 +2238,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       
       group_var <- primary_group_var()
-      p <- build_ordination_plot(ps_data_for_plot, ord, group_var, plot_shape_var())
+      p <- build_ordination_plot(pcoa_plot_data(), group_var, plot_shape_var())
       plot_data <- p$data
       
       if (input$show_ellipses) {
@@ -2200,10 +2351,11 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       
       if (input$show_sample_names) {
+        plot_data$.sample_label <- sample_plot_labels(session)(plot_data$SampleID)
         if (requireNamespace("ggrepel", quietly = TRUE)) {
           p <- p + ggrepel::geom_text_repel(
             data = plot_data,
-            mapping = ggplot2::aes(x = Axis.1, y = Axis.2, label = SampleID),
+            mapping = ggplot2::aes(x = Axis.1, y = Axis.2, label = .sample_label),
             color = "black",
             size = text_size_sample,
             box.padding = 0.25,
@@ -2214,7 +2366,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
         } else {
           p <- p + ggplot2::geom_text(
             data = plot_data,
-            mapping = ggplot2::aes(x = Axis.1, y = Axis.2, label = SampleID),
+            mapping = ggplot2::aes(x = Axis.1, y = Axis.2, label = .sample_label),
             color = "black",
             size = text_size_sample,
             hjust = -0.1,
@@ -2464,7 +2616,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       text_size_env_point <- max(2.0, base_size / 3.9)
       
       group_var <- primary_group_var()
-      p <- build_ordination_plot(ps_data_for_plot, ord, group_var, plot_shape_var())
+      p <- build_ordination_plot(nmds_plot_data(), group_var, plot_shape_var())
       plot_data <- p$data
       
       if (input$show_ellipses) {
@@ -2574,10 +2726,11 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       
       if (input$show_sample_names) {
+        plot_data$.sample_label <- sample_plot_labels(session)(plot_data$SampleID)
         if (requireNamespace("ggrepel", quietly = TRUE)) {
           p <- p + ggrepel::geom_text_repel(
             data = plot_data,
-            mapping = ggplot2::aes(x = NMDS1, y = NMDS2, label = SampleID),
+            mapping = ggplot2::aes(x = NMDS1, y = NMDS2, label = .sample_label),
             color = "black",
             size = text_size_sample,
             box.padding = 0.25,
@@ -2588,7 +2741,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
         } else {
           p <- p + ggplot2::geom_text(
             data = plot_data,
-            mapping = ggplot2::aes(x = NMDS1, y = NMDS2, label = SampleID),
+            mapping = ggplot2::aes(x = NMDS1, y = NMDS2, label = .sample_label),
             color = "black",
             size = text_size_sample,
             hjust = -0.1,
@@ -2762,18 +2915,15 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       return(p)
     })
     
-    nmds_legend_info <- reactiveVal(NULL)
+    nmds_legend_info <- reactive({
+      if (!identical(input$analysis_method, "NMDS")) return(NULL)
+      tryCatch(nmds_run_info(), error = function(e) NULL)
+    })
 
     output$nmds_plot_out <- renderPlot({
       validate_taxa_plot_data(ps_obj(), "beta diversity plot")
-      withCallingHandlers({
-        plot <- nmds_plot_reactive()
-        nmds_legend_info(tryCatch(nmds_run_info(), error = function(e) NULL))
-        plot <- add_marginal_density(plot)
-        if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
-      }, error = function(e) {
-        if (!inherits(e, "analysis-queue-pending")) nmds_legend_info(NULL)
-      })
+      plot <- add_marginal_density(nmds_plot_reactive())
+      if (inherits(plot, "gtable")) grid::grid.draw(plot) else plot
     })
     
     output$download_beta_plot <- downloadHandler(
@@ -2783,8 +2933,9 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       },
       content = function(file) {
         method <- req(input$analysis_method)
-        plot <- if (identical(method, "NMDS")) nmds_plot_reactive() else pcoa_plot_reactive()
-        plot <- add_marginal_density(plot)
+        plot <- switch(method, Dissimilarity = distance_plot(),
+                       NMDS = add_marginal_density(nmds_plot_reactive()),
+                       PCoA = add_marginal_density(pcoa_plot_reactive()))
         width_in <- input$plot_width_px / 72
         height_in <- input$plot_height_px / 72
         ggplot2::ggsave(file, plot = plot, device = "png",
@@ -3189,6 +3340,11 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
     })
 
     output$permanova_results_out <- renderUI({
+      if (identical(input$analysis_method, "Dissimilarity") &&
+          isTRUE(input$enable_within_subject_pairing) && !paired_ready()) {
+        return(tags$p("Paired PERMANOVA unavailable.", paired_ready_reason(),
+                      "Within-group replicate distances can still be displayed."))
+      }
       req(permanova_result <- permanova_reactive(), primary_group_var())
       if (!is.null(permanova_result$results)) {
         variables <- permanova_result$variables
@@ -3251,7 +3407,8 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       req_plot_legend_tab(session, "Beta Diversity")
       req(input$analysis_method)
       legend <- tryCatch({
-        if (identical(input$analysis_method, "NMDS")) nmds_plot_reactive() else pcoa_plot_reactive()
+        switch(input$analysis_method, Dissimilarity = distance_plot(),
+               NMDS = nmds_plot_reactive(), PCoA = pcoa_plot_reactive())
         beta_figure_legend()
       }, `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE))
       tags$div(
@@ -3280,6 +3437,19 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
           " Jaccard rarefaction depth: ", scales::comma(info$depth), " reads per sample.",
           if (!info$subsample) " Input samples were already at equal depth." else ""
         )
+      }
+      if (identical(input$analysis_method, "Dissimilarity")) {
+        means <- distance_means()
+        return(paste0(
+          metric_phrase, " at the ", input$beta_tax_level, " level, grouped by ", primary_group_var(), ". ",
+          if (!is.null(plot_shape_var())) paste0("Pairs share the same ", plot_shape_var(), ". "),
+          if (isTRUE(input$enable_within_subject_pairing)) paste0("Pairs are matched by ", input$subject_id_var, ". "),
+          "Each point shows one sample's mean distance to other eligible samples in its own group or to ",
+          "the opposite group in each comparison (", sum(means$Panel == "Within-group"), " within-group points, ",
+          sum(means$Panel == "Between-group"), " between-group points). Boxes show the median and interquartile range. ",
+          "Sample means can share distances. PERMANOVA and PERMDISP use the sample distance matrix and test ",
+          beta_test_group_var(), " separately from the displayed boxes.", rarefaction_sentence
+        ))
       }
       pairing_sentence <- if (isTRUE(input$enable_within_subject_pairing) && isTRUE(paired_ready()) && !is.null(input$subject_id_var) && nzchar(input$subject_id_var)) {
         paste0(" PERMANOVA uses ", input$subject_id_var, " as the within-subject blocking variable.")
@@ -3342,7 +3512,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
               paste0("Sample colors represent ", primary, ". ")
             },
             if (!is.null(secondary)) paste0("Point shapes represent ", secondary, ". ") else "",
-            if (isTRUE(input$show_sample_names)) "Sample labels show sample IDs. " else "",
+            if (isTRUE(input$show_sample_names)) "Sample labels follow the Preprocessing selection. " else "",
             if (isTRUE(input$show_cluster_labels) && !is.null(cluster_result_val()$result) &&
                   !cluster_results_stale()) "C labels identify PAM clusters. " else "",
             if (isTRUE(input$show_envfit_vectors) && isTRUE(input$run_envfit > 0) && !envfit_results_stale()) {
@@ -3439,7 +3609,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
             )
           )
         },
-        if (isTRUE(input$run_envfit > 0)) {
+        if (!identical(input$analysis_method, "Dissimilarity") && isTRUE(input$run_envfit > 0)) {
           tagList(
             tags$h5(icon("arrows-to-dot"), "EnvFit Results"),
             tags$div(

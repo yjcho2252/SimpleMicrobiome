@@ -298,10 +298,11 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       requested
     }
 
+    max_auto_width <- 1200
     auto_plot_width <- function(n_bars) {
       n_bars <- max(1, as.numeric(n_bars))
       per_bar_px <- min(26, max(6, 89.44 / sqrt(n_bars)))
-      ceiling(min(max(300, 220 + n_bars * per_bar_px), 2200))
+      ceiling(min(max(300, 220 + n_bars * per_bar_px), max_auto_width))
     }
 
     apply_disambiguated_taxrank <- function(ps, tax_level) {
@@ -827,6 +828,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       base_size <- input$base_size
       subgroup_label_size <- base_size / 3.6
       subgroup_headroom <- 0
+      subgroup_label_fraction <- 0.45
       group_columns <- unique(c(if (data$has_primary) primary_var, secondary_var_val))
       show_group_bars <- identical(plot_mode, "Sample") && length(group_columns) > 0L &&
         identical(input$group_display, "color_bars")
@@ -981,7 +983,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           subgroup_label_df <- subgroup_blocks %>%
             dplyr::mutate(
               xmid = (xmin + xmax) / 2,
-              y = 1 + subgroup_headroom / 2
+              y = 1 + subgroup_headroom * subgroup_label_fraction
             )
         }
       }
@@ -1125,6 +1127,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       p <- p +
         ggplot2::geom_bar(
           mapping = bar_mapping, stat = "identity", position = "fill",
+          width = 0.9,
           key_glyph = if (interactive) ggplot2::draw_key_rect else draw_bar_key
         ) +
         ggplot2::scale_fill_manual(values = taxa_colors) + 
@@ -1215,7 +1218,9 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         ggplot2::scale_y_continuous(
           breaks = if (show_tree || show_group_bars) seq(0, 1, by = 0.25) else ggplot2::waiver(),
           expand = if (subgroup_headroom > 0) {
-            ggplot2::expansion(add = c(0, subgroup_headroom / 2))
+            # Without a tree, the label sets the data maximum. Preserve the full band.
+            top_fraction <- if (show_tree) 0.5 else 1 - subgroup_label_fraction
+            ggplot2::expansion(add = c(0, subgroup_headroom * top_fraction))
           } else {
             ggplot2::expansion(mult = c(0, 0.03))
           }
@@ -1244,9 +1249,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           y = "Relative Abundance",
           fill = fill_label
         )
-      if (interactive) {
-        p <- p + ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = 0.5))
-      } else {
+      if (interactive || identical(x_var, "Sample")) {
+        p <- p + ggplot2::scale_x_discrete(
+          labels = if (identical(x_var, "Sample")) sample_plot_labels(session) else ggplot2::waiver(),
+          expand = if (interactive) ggplot2::expansion(add = 0.5) else ggplot2::waiver()
+        )
+      }
+      if (!interactive) {
         p <- p + ggplot2::theme(
           legend.key.size = legend_key_size,
           legend.key.spacing.y = grid::unit(0, "pt"),
@@ -1296,7 +1305,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       plot_width <- effective_plot_width()
       group_labels <- attr(plot, "group_labels")
       if (!is.null(group_labels) && is.null(size_overrides()$width)) {
-        plot_width <- max(plot_width, ceiling(group_labels$width + 190))
+        plot_width <- min(max_auto_width, max(plot_width, ceiling(group_labels$width + 190)))
       }
       widget <- plotly::ggplotly(
         plot, tooltip = "text", dynamicTicks = FALSE,
@@ -1374,17 +1383,6 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
             plain <- !startsWith(trace$text, "<b>")
             trace$text[plain] <- paste0("<b>", trace$text[plain], "</b>")
           }
-          trace
-        })
-      }
-      if (is.null(size_overrides()$width)) {
-        panel_width <- max(1, plot_width - layout$margin$l - layout$margin$r)
-        widget$x$data <- lapply(widget$x$data, function(trace) {
-          if (!identical(trace$type, "bar")) return(trace)
-          axis_name <- sub("^x", "xaxis", trace$xaxis)
-          axis <- layout[[axis_name]]
-          pixels_per_unit <- panel_width * diff(axis$domain) / diff(axis$range)
-          trace$width <- pmin(trace$width, 26 / pixels_per_unit)
           trace
         })
       }
@@ -1554,7 +1552,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           plot <- barplot_reactive()
           group_labels <- attr(plot, "group_labels")
           if (!is.null(group_labels) && is.null(size_overrides()$width)) {
-            plot_width_in <- max(plot_width_in, (group_labels$width + 190) / 72)
+            plot_width_in <- min(max_auto_width / 72, max(plot_width_in, (group_labels$width + 190) / 72))
           }
           plot_grob <- ggplot2::ggplotGrob(plot)
           legend_index <- match("guide-box-right", plot_grob$layout$name)

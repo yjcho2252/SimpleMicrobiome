@@ -1144,10 +1144,11 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       }
 
       if (isTRUE(input$show_sample_names)) {
+        site_df$.sample_label <- sample_plot_labels(session)(site_df$SampleID)
         if (requireNamespace("ggrepel", quietly = TRUE)) {
           p <- p + ggrepel::geom_text_repel(
             data = site_df,
-            ggplot2::aes(x = Axis1, y = Axis2, label = SampleID, color = Group),
+            ggplot2::aes(x = Axis1, y = Axis2, label = .sample_label, color = Group),
             size = text_size_sample,
             show.legend = FALSE,
             box.padding = 0.2,
@@ -1156,7 +1157,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         } else {
           p <- p + ggplot2::geom_text(
             data = site_df,
-            ggplot2::aes(x = Axis1, y = Axis2, label = SampleID, color = Group),
+            ggplot2::aes(x = Axis1, y = Axis2, label = .sample_label, color = Group),
             size = text_size_sample,
             hjust = -0.1,
             show.legend = FALSE

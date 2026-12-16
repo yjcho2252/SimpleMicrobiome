@@ -47,6 +47,7 @@ mod_preprocessing_ui <- function(id) {
       .well h5, .well .contaminant-screening-title { font-size: 13px; }
       .negative-control-count { font-size: 11px; margin-bottom: 6px; }
       .sample-read-plot { overflow-x: auto; }
+      [data-shiny-busy-spinners] .sample-selection-live .recalculating::after { content: none; }
       .sample-read-key { display: inline-block; width: 0.75em; height: 0.75em;
         margin-right: 0.35em; background: var(--read-color); }
       .sample-read-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
@@ -84,9 +85,9 @@ mod_preprocessing_ui <- function(id) {
             ns = ns,
             numericInput(ns("max_read_count"), "Maximum reads per sample",
                          value = 100000, min = 1, step = 1),
-            textOutput(ns("read_cap_info"))
+            div(class = "sample-selection-live", textOutput(ns("read_cap_info")))
           ),
-          div(style = "background: #f8f9fa; padding: 10px; border-radius: 5px;",
+          div(class = "sample-selection-live", style = "background: #f8f9fa; padding: 10px; border-radius: 5px;",
             verbatimTextOutput(ns("sample_count_info"))
           ),
           hr(),
@@ -171,7 +172,7 @@ mod_preprocessing_ui <- function(id) {
       column(
         width = 9,
         tags$details(
-          class = "well plot-order-settings",
+          class = "well plot-order-settings sample-selection-live",
           tags$summary(icon("list-ol"), "Plot Order"),
           fluidRow(
             column(
@@ -197,7 +198,9 @@ mod_preprocessing_ui <- function(id) {
         ),
         uiOutput(ns("contaminant_review")),
         tags$details(
-          class = "well plot-order-settings",
+          class = "well plot-order-settings sample-selection-live",
+          `data-quiet-plot-refresh` = "true",
+          ontoggle = sprintf("Shiny.setInputValue('%s', this.open, {priority: 'event'});", ns("sample_reads_open")),
           tags$summary(icon("chart-column"), "Selected Sample Read Counts"),
           uiOutput(ns("sample_read_chart"))
         ),
@@ -207,9 +210,12 @@ mod_preprocessing_ui <- function(id) {
           div(style = "display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin-bottom:8px;",
               h4(style = "margin:0;", icon("list-check"), "Individual Sample Selection (Click to Toggle)"),
               actionButton(ns("edit_metadata"), "Edit Metadata", icon = icon("pen"), class = "btn-sm")),
-          p("After finishing selection, click another analysis tab to continue.", style = "margin: 0 0 8px 0; color: #4b5563; font-size: 12px;"),
+          p("Click", tags$i(class = "fa fa-tag", style = "color: #075ba5;", role = "img", `aria-label` = "the tag icon"),
+            "next to a column name to set sample labels for downstream plots.",
+            "Drag metadata headers to reorder columns and variable lists across analyses.",
+            style = "margin: 0 0 8px 0; color: #4b5563; font-size: 12px;"),
           div(
-            style = "width: 100%; overflow-x: auto;",
+            class = "sample-selection-live", style = "width: 100%; overflow-x: auto;",
             DTOutput(ns("sample_table"))
           )
           )
@@ -233,14 +239,28 @@ register_sample_table <- function(output, id, initial, height, build, small_serv
       options$deferRender <- server
       options$scroller <- TRUE
     }
-    widget <- function(data, ..., extra = list()) {
+    widget <- function(data, ..., extra = list(), extensions = character()) {
       DT::datatable(data, ..., rownames = FALSE,
                     class = if (virtual) "display nowrap" else "display",
-                    extensions = if (virtual) "Scroller" else list(),
+                    extensions = c(if (virtual) "Scroller", extensions),
                     options = c(options, extra))
     }
     output[[id]] <- DT::renderDT(build(widget), server = server)
   }, ignoreNULL = FALSE)
+}
+
+# Capture the mapping while building a plot, before ggplot evaluates its scales.
+sample_plot_labels <- function(session) {
+  mapping <- session$userData$sample_label_map
+  labels <- if (!is.null(mapping)) mapping()
+  function(ids) {
+    ids <- as.character(ids)
+    if (is.null(labels)) return(ids)
+    values <- unname(labels[ids])
+    missing <- is.na(values) | !nzchar(trimws(values))
+    values[missing] <- ids[missing]
+    values
+  }
 }
 
 mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metadata, session_metadata) {
@@ -273,17 +293,54 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
     default_min_reads <- 2000
 
     order_metadata <- full_metadata
+    label_column <- reactiveVal("SampleID")
+    session$userData$sample_label_map <- reactive({
+      column <- label_column()
+      if (identical(column, "SampleID")) return(NULL)
+      metadata <- full_metadata()
+      if (!column %in% names(metadata)) return(NULL)
+      setNames(as.character(metadata[[column]]), rownames(metadata))
+    })
+
+    # ColReorder and tag buttons use the original indexes of the rendered table.
+    sample_table_source <- reactiveVal(NULL)
+    dragged_columns <- NULL
+    label_columns <- reactive(c("SampleID", NA_character_, setdiff(names(order_metadata()), "SampleID")))
+    observeEvent(input$sample_label_index, {
+      index <- input$sample_label_index
+      columns <- req(sample_table_source())$columns
+      if (index %in% which(!is.na(columns))) label_column(columns[index])
+    })
+    observeEvent(input$metadata_column_order, {
+      source <- req(sample_table_source())
+      positions <- input$metadata_column_order
+      if (!is.numeric(positions) || length(positions) != length(source$columns) ||
+          !setequal(positions, seq_along(source$columns))) return()
+      if (any(positions[1:2] != 1:2)) return()
+      columns <- source$columns[positions[-c(1, 2)]]
+      metadata <- order_metadata()
+      current <- setdiff(names(metadata), "SampleID")
+      if (!setequal(columns, current) || identical(columns, current)) return()
+      dragged_columns <<- columns
+      session_metadata(metadata[c(intersect("SampleID", names(metadata)), columns)])
+    })
+    observeEvent(label_columns(), {
+      if (!label_column() %in% label_columns()) label_column("SampleID")
+    })
     metadata_editor_server(input, output, session, ps_obj_initial, full_metadata, session_metadata,
                            applied_contaminant_filter, contaminant_result)
     sample_order <- reactiveVal(NULL)
     group_orders <- reactiveVal(list())
 
     observeEvent(ps_obj_initial(), {
+      sample_table_source(NULL)
+      dragged_columns <<- NULL
+      label_column("SampleID")
       sample_order(NULL)
       group_orders(list())
       updateSelectInput(session, "sample_order_mode", selected = "default")
       updateSelectInput(session, "sample_order_second", selected = "")
-    }, ignoreNULL = FALSE)
+    }, ignoreNULL = FALSE, priority = 20)
 
     observeEvent(if (is.null(ps_obj_initial())) character() else names(order_metadata()), {
       columns <- if (is.null(ps_obj_initial())) character() else
@@ -306,7 +363,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
 
     group_order_input_id <- reactive({
       req(group_order_levels())
-      paste0("group_order_text_", match(input$group_order_var, names(order_metadata())))
+      paste0("group_order_text_", digest::digest(input$group_order_var, algo = "xxhash64"))
     })
 
     output$group_order_editor <- renderUI({
@@ -404,10 +461,24 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
       return(df_for_dt)
     })
     
+    # A drag already moved the DOM columns. Keep the widget (including search,
+    # sort and selection) alive unless metadata values or the schema changed.
+    observeEvent(meta_df_for_dt(), {
+      df <- meta_df_for_dt()
+      columns <- label_columns()
+      previous <- sample_table_source()
+      moved <- identical(dragged_columns, columns[-c(1, 2)])
+      dragged_columns <<- NULL
+      if (moved && !is.null(previous) && setequal(previous$columns, columns) &&
+          identical(previous$data, df[match(previous$columns, columns)])) return()
+      sample_table_source(list(data = df, columns = columns))
+    }, priority = 10)
+
     rendered_sample_source <- NULL
     register_sample_table(output, "sample_table", ps_obj_initial, "65vh", function(widget) {
       ps <- ps_obj_initial()
-      df <- req(meta_df_for_dt())
+      source <- req(sample_table_source())
+      df <- source$data
       selected_rows <- if (identical(ps, rendered_sample_source)) isolate(input$sample_table_rows_selected)
       if (identical(ps, rendered_sample_source) && is.null(selected_rows)) {
         selected_rows <- integer()
@@ -425,10 +496,42 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
           selected = selected_rows,
           target = "row"
         ), 
-        extra = list(columnDefs = list(list(className = "dt-center", targets = "_all"))),
+        extensions = "ColReorder",
+        extra = list(processing = FALSE,
+                     columnDefs = list(list(className = "dt-center", targets = "_all")),
+                     colReorder = list(fixedColumnsLeft = 2L, realtime = FALSE)),
         callback = JS(
           sprintf(
             "var filterBox = $(table.table().container()).find('div.dataTables_filter');
+             var headers = $(table.table().header()).find('th');
+             var selected = %d;
+             function markLabel(index) {
+               headers.each(function(i) {
+                 var active = i + 1 === index;
+                 $(this).css('background-color', active ? '#e3f2ff' : '')
+                   .find('.sample-label-tag').attr('aria-pressed', String(active))
+                   .css('color', active ? '#075ba5' : '#697681');
+               });
+             }
+             headers.each(function(i) {
+               if (i === 1) return;
+               var name = $(this).text().trim();
+               $('<button type=\"button\" class=\"sample-label-tag\" title=\"Use as sample label\"><i class=\"fa fa-tag\" aria-hidden=\"true\"></i></button>')
+                 .attr('aria-label', 'Use ' + name + ' as sample label')
+                 .css({background:'transparent', border:0, padding:'2px 5px', cursor:'pointer'})
+                 .on('mousedown touchstart keydown keypress keyup', function(e) { e.stopPropagation(); })
+                 .on('click', function(e) {
+                   e.stopPropagation();
+                   markLabel(i + 1);
+                   Shiny.setInputValue('%s', i + 1, {priority:'event'});
+                 }).prependTo(this);
+             });
+             markLabel(selected);
+             table.on('column-reorder.dt', function() {
+               var order = table.colReorder.order().map(function(i) { return i + 1; });
+               Shiny.setInputValue('%s', order, {priority:'event'});
+             });
+             table.columns.adjust();
              if (filterBox.find('.toggle-selection-btn').length === 0) {
                $('<button type=\"button\" class=\"btn btn-secondary btn-sm toggle-selection-btn\" style=\"margin-left:8px;\">Toggle Selection</button>')
                  .appendTo(filterBox)
@@ -436,6 +539,9 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
                    Shiny.setInputValue('%s', Date.now(), {priority: 'event'});
                  });
              }",
+            match(isolate(label_column()), source$columns, nomatch = 1L),
+            session$ns("sample_label_index"),
+            session$ns("metadata_column_order"),
             session$ns("toggle_selection_all")
           )
         )
@@ -837,23 +943,25 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
       DT::selectRows(proxy, new_selected)
     })
 
+    # Column moves do not change the sample IDs, read counts or row selection.
+    sample_reads <- reactive(req(sample_table_source())$data[, c("SampleID", "Read Count"), drop = FALSE])
     selected_indices_for_apply <- reactive({
-      req(meta_df_for_dt())
+      req(sample_reads())
       selected_indices <- input$sample_table_rows_selected
       if (is.null(selected_indices)) {
         min_reads <- input$min_read_count
         if (is.null(min_reads)) {
           min_reads <- default_min_reads
         }
-        selected_indices <- which(meta_df_for_dt()$`Read Count` >= min_reads)
+        selected_indices <- which(sample_reads()$`Read Count` >= min_reads)
       }
       sort(unique(as.integer(selected_indices)))
     })
 
     sample_read_data <- reactive({
-      df <- meta_df_for_dt()
+      df <- sample_reads()
       rows <- intersect(selected_indices_for_apply(), seq_len(nrow(df)))
-      df <- df[rows, c("SampleID", "Read Count"), drop = FALSE]
+      df <- df[rows, , drop = FALSE]
       df <- df[order(df$`Read Count`, df$SampleID), , drop = FALSE]
       screening <- applied_contaminant_filter()
       df$Control <- df$SampleID %in% screening$controls
@@ -878,6 +986,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
     }
 
     output$sample_read_chart <- renderUI({
+      if (!isTRUE(input$sample_reads_open)) return(NULL)
       df <- sample_read_data()
       if (!nrow(df)) return(p("No samples selected."))
       slots <- max(10L, nrow(df))
@@ -902,11 +1011,15 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
       )
     })
 
+    # Let the wrapper unbind the old widget even after details becomes hidden.
+    outputOptions(output, "sample_read_chart", suspendWhenHidden = FALSE)
+
     output$sample_read_plot <- plotly::renderPlotly({
+      req(isTRUE(input$sample_reads_open))
       df <- sample_read_data()
       req(nrow(df) > 0L)
       threshold <- input$min_read_count
-      if (is.null(threshold)) threshold <- min(default_min_reads, max(meta_df_for_dt()$`Read Count`))
+      if (is.null(threshold)) threshold <- min(default_min_reads, max(sample_reads()$`Read Count`))
       positions <- seq_len(nrow(df))
       sample_labels <- as.character(htmltools::htmlEscape(df$SampleID))
       format_reads <- function(reads) format(reads, big.mark = ",", scientific = FALSE, trim = TRUE)
@@ -966,6 +1079,9 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
             }
             el.sampleLabelObserver = new ResizeObserver(updateLabels);
             el.sampleLabelObserver.observe(el);
+            $(el).off('shiny:unbound.sampleReads').one('shiny:unbound.sampleReads', function() {
+              el.sampleLabelObserver.disconnect();
+            });
             updateLabels();
           }",
           data = list(slots = slots, horizontalMargin = margins$l + margins$r,
@@ -993,7 +1109,7 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
     output$read_cap_info <- renderText({
       cap <- read_cap()
       if (is.na(cap)) return("Enter a positive whole number.")
-      depths <- meta_df_for_dt()$`Read Count`[selected_indices_for_apply()]
+      depths <- sample_reads()$`Read Count`[selected_indices_for_apply()]
       sprintf("Selected samples above the cap: %d", sum(depths > cap))
     })
 
@@ -1073,9 +1189,8 @@ mod_preprocessing_server <- function(id, ps_obj_initial, active_tab, full_metada
     }, ignoreInit = TRUE)
     
     output$sample_count_info <- renderText({
-      req(ps_obj_initial(), meta_df_for_dt())
-      total_samples <- nrow(meta_df_for_dt())
-      selected_ids <- meta_df_for_dt()$SampleID[selected_indices_for_apply()]
+      total_samples <- nrow(sample_reads())
+      selected_ids <- sample_reads()$SampleID[selected_indices_for_apply()]
       screening <- applied_contaminant_filter()
       selected_count <- if (is.null(screening)) length(selected_ids) else
         sum(selected_ids %in% phyloseq::sample_names(screening$ps))

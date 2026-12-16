@@ -384,7 +384,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
       n_columns <- nrow(unique(cells[cells$samples > 0L, c("x", "panel")]))
       n_columns <- max(1L, n_columns)
       per_column <- min(50, max(28, 110 / sqrt(n_columns)))
-      ceiling(min(2200, max(500, 350 + n_columns * per_column)))
+      ceiling(min(1200, max(500, 350 + n_columns * per_column)))
     })
 
     size_overrides <- plot_size_overrides(

@@ -1,5 +1,11 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.4.1 Highlights
+
+- Select **Beta Diversity → Dissimilarity** to view each sample’s mean distance within or between groups.
+- In **Preprocessing**, drag column headers to reorder metadata and click a tag icon to set sample labels for plots.
+- Review explanations for unavailable tests in **Taxa Comparison** and heatmap details. Set the significance threshold and multiple testing correction in **ANCOM-BC2**.
+
 ## v1.4.0 Highlights
 
 - Open **Taxa Profiles → Taxonomic Tree** to compare groups and trace significant taxa through their lineages.

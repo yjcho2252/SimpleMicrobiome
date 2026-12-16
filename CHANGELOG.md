@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-16] v1.4.1
+
+- Added within-group and between-group dissimilarity plots showing mean distances per sample.
+- Added metadata column reordering and sample label selection in Preprocessing. Improved plot sizing and loading feedback.
+- Clarified unavailable tests, added ANCOM-BC2 significance controls and changed the MaAsLin2 display threshold to 0.1. See the [release notes](docs/releases/2026-12-16-v1.4.1.md).
+
 ## [2026-12-13] v1.4.0
 
 - Added **Taxonomic Tree** to compare abundance across groups and highlight significant taxa using Wilcoxon, ANCOM-BC2, MaAsLin2 or MaAsLin3 results.

@@ -73,6 +73,36 @@ heatmap_metadata_variable <- function(group) {
   if (is.null(level_order)) factor(group) else droplevels(factor(group, levels = level_order))
 }
 
+# Explain missing results from the original observations without rerunning a test.
+heatmap_test_reason <- function(values, group = NULL, prevalence = FALSE) {
+  keep <- is.finite(values)
+  if (!is.null(group)) {
+    keep <- keep & !is.na(group)
+    if (sum(keep) < 3L) return(sprintf("Valid observations: %d. At least 3 are required.", sum(keep)))
+    if (length(unique(group[keep])) < 2L) return("The metadata variable has fewer than two distinct values.")
+  }
+  values <- values[keep]
+  if (prevalence) {
+    if (!any(values > 0)) return("The taxon was not detected in any sample.")
+    if (all(values > 0)) return("The taxon was detected in every sample.")
+  }
+  if (length(unique(values)) < 2L) return("All observed values are identical.")
+  "The test did not return a finite p-value."
+}
+
+heatmap_cell_test_reason <- function(plan, taxon, column) {
+  values <- plan$values[taxon, ]
+  if (identical(plan$type, "continuous")) return(heatmap_test_reason(values, plan$group))
+  groups <- plan$groups[[match(column, plan$columns)]]
+  a <- values[groups$inside]
+  b <- values[groups$outside]
+  if (min(length(a), length(b)) < 2L) {
+    return(sprintf("Sample counts: %d vs %d. Each side needs at least 2 samples.", length(a), length(b)))
+  }
+  if (!any(is.finite(a)) || !any(is.finite(b))) return("One side has no valid observations.")
+  heatmap_test_reason(c(a, b), prevalence = plan$prevalence)
+}
+
 heatmap_metadata_test <- function(taxon, group, prevalence, correlation_method) {
   keep <- is.finite(taxon) & !is.na(group)
   taxon <- taxon[keep]
@@ -129,6 +159,8 @@ heatmap_metadata_test <- function(taxon, group, prevalence, correlation_method) 
         result$effect <- fit$coefficients[2L]
         result$unit_effect <- result$effect / spread
       }
+    } else {
+      result$reason <- "Logistic regression did not produce a valid converged fit."
     }
   } else {
     result$method <- paste(tools::toTitleCase(correlation_method), "correlation test")
@@ -143,7 +175,13 @@ heatmap_metadata_results <- function(values, metadata, prevalence, correlation_m
   groups <- lapply(metadata, heatmap_metadata_variable)
   tests <- lapply(groups, function(group) {
     lapply(seq_len(nrow(values)), function(i) {
-      heatmap_metadata_test(values[i, ], group, prevalence, correlation_method)
+      tryCatch(
+        heatmap_metadata_test(values[i, ], group, prevalence, correlation_method),
+        error = function(e) {
+          list(p = NA_real_, n = sum(is.finite(values[i, ]) & !is.na(group)), method = "Unavailable",
+               effect = NA_real_, unit_effect = NA_real_, reason = "The statistical test could not be completed.")
+        }
+      )
     })
   })
   test_matrix <- function(field) {
@@ -1228,10 +1266,27 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       } else if (identical(settings$value_scale, "zscore")) {
         "Z-score\n(by taxa)"
       } else if (identical(settings$transform_method, "clr")) {
-        "CLR\nvalue"
+        "CLR value"
       } else {
         "TSS\nvalue"
       }
+    }
+
+    # Reserve the same legend space across abundance transforms and display scales.
+    layout_legend_titles <- function(payload) {
+      settings <- payload$run_settings
+      if (settings$all_metadata || !identical(settings$association_mode, "abundance")) {
+        return(heatmap_legend_title(payload))
+      }
+      payload$run_settings$transform_method <- "clr"
+      payload$run_settings$value_scale <- "raw"
+      clr_title <- heatmap_legend_title(payload)
+      payload$run_settings$transform_method <- "tss"
+      scales <- c("raw", "zscore", if (is_tss_abundance(payload)) tss_value_scales)
+      c(clr_title, vapply(scales, function(scale) {
+        payload$run_settings$value_scale <- scale
+        heatmap_legend_title(payload)
+      }, character(1)))
     }
 
     sample_tree_height_pt <- function(base_size) max(36, base_size * 4)
@@ -1476,7 +1531,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       legend_fonts <- heatmap_legend_font_sizes()
       legend_params <- c(list(
         title = legend_title,
-        title_position = "topcenter",
+        title_position = if (identical(legend_title, "CLR value")) "topleft" else "topcenter",
         border = "black",
         tick_length = grid::unit(0, "mm"),
         legend_gp = grid::gpar(lineend = "butt"),
@@ -1617,7 +1672,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         panel_titles <- do.call(ComplexHeatmap::HeatmapAnnotation, c(annotations, annotation_options))
       }
       if (!is.null(panels)) {
-        grouped_labels <- if (by_sample) panels$sample else panels$secondary
+        grouped_labels <- if (by_sample) sample_plot_labels(session)(panels$sample) else panels$secondary
       }
       row_gap <- grid::unit(1, "mm")
       if (transpose && by_sample && !is.null(panels)) {
@@ -1705,8 +1760,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
     })
 
     heatmap_legend_font_sizes <- reactive({
-      # Match the apparent size of legend text in plots rendered at 96 DPI.
-      plot_legend_font_sizes(heatmap_base_size() * 96 / heatmap_display_dpi)
+      plot_legend_font_sizes(heatmap_base_size())
     })
 
     fit_heatmap_width <- function(width) {
@@ -1760,12 +1814,16 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         max(grid::convertWidth(grid::stringWidth(labels), "inches", valueOnly = TRUE)) * heatmap_display_dpi
       }
       label_cap_px <- 60 / 25.4 * heatmap_display_dpi
+      if (by_sample) {
+        if (transpose) row_labels <- sample_plot_labels(session)(row_labels)
+        else column_labels <- sample_plot_labels(session)(column_labels)
+      }
       row_labels_px <- min(label_cap_px, text_width_px(row_labels, label_size))
       column_label_width <- text_width_px(column_labels, label_size)
       label_height <- label_size * heatmap_display_dpi / 72
       legend_fonts <- heatmap_legend_font_sizes()
       legend_px <- max(
-        text_width_px(heatmap_legend_title(payload), legend_fonts[["title"]]),
+        text_width_px(layout_legend_titles(payload), legend_fonts[["title"]]),
         text_width_px("-100.00", legend_fonts[["labels"]]) + 36
       )
       row_dendrogram <- (!transpose || is.null(panels)) && isTRUE(input$show_row_dendrogram)
@@ -1799,9 +1857,13 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
 
     size_overrides <- plot_size_overrides(
       input, session,
-      reactive(list(ps_obj(), current_analysis_settings(), input$selected_taxa, taxa_on_x_axis(),
-                    group_bars(), input$cluster_sample_columns, input$show_row_dendrogram, input$show_col_dendrogram,
-                    if (isTRUE(input$apply_sig_filter)) input$q_cutoff)),
+      reactive({
+        settings <- current_analysis_settings()
+        settings$transform_method <- settings$value_scale <- NULL
+        list(ps_obj(), settings, input$selected_taxa, taxa_on_x_axis(),
+             group_bars(), input$cluster_sample_columns, input$show_row_dendrogram, input$show_col_dendrogram,
+             if (isTRUE(input$apply_sig_filter)) input$q_cutoff)
+      }),
       function() {
         req(active(), heatmap_axis_metrics())
         dims <- plot_dims_px()
@@ -2074,7 +2136,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       list(taxon = taxon, column = column, rank = settings$tax_level,
            primary_group = settings$group_var, secondary_group = settings$secondary_var,
            data = points[keep, , drop = FALSE], mode = mode, scale = settings$value_scale,
-           cell_value = cell$Association, cell_q = cell$QValue,
+           by_sample = settings$samples, cell_value = cell$Association, cell_q = cell$QValue,
+           cell_reason = if (payload$sig_tested && !is.finite(cell$QValue)) {
+             heatmap_cell_test_reason(payload$test_plan, taxon, column)
+           },
            cell_comparison = cell_comparison, q_cutoff = payload$q_cutoff,
            cell_mark = payload$show_marks && identical(cell$SigMark, "*"),
            cell_label = gsub("\n", " ", heatmap_legend_title(payload)),
@@ -2148,7 +2213,7 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
       cell_significance <- if (!comparison$sig_tested) {
         "Significance was not calculated."
       } else if (!is.finite(comparison$cell_q)) {
-        paste(comparison$cell_comparison, "· BH-adjusted q unavailable")
+        paste(comparison$cell_comparison, "·", comparison$cell_reason)
       } else {
         meets_cutoff <- comparison$cell_q <= comparison$q_cutoff
         paste(comparison$cell_comparison, "· BH-adjusted q =", format_value(comparison$cell_q),
@@ -2173,10 +2238,11 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
           class = "app-result-card",
           tags$h5("Significance legend", style = "font-size: inherit; line-height: inherit; font-weight: 600;"),
           bracket_legend,
-          tags$div(tags$strong("Selected heatmap cell"), " · ", cell_significance),
+          if (!comparison$by_sample) tags$div(tags$strong("Selected heatmap cell"), " · ", cell_significance),
           tags$div(sprintf("%s · %s = %s", comparison$column, comparison$cell_label, cell_value))
         ),
-        uiOutput(NS(session$ns("taxon_comparison"), "taxa_detection_summary"))
+        uiOutput(NS(session$ns("taxon_comparison"), "taxa_detection_summary")),
+        uiOutput(NS(session$ns("taxon_comparison"), "test_notices"))
       )
     })
 
@@ -2231,6 +2297,10 @@ mod_heatmap_server <- function(id, ps_obj, meta_vars = NULL, plot_order = functi
         ),
         tags$p(test$method, " \u00b7 Samples: ", test$n, " \u00b7 p: ", format_stat(test$p),
                " \u00b7 q: ", format_stat(results$q[cell$taxon, cell$variable])),
+        if (!is.finite(test$p)) tags$p(
+          tags$strong("Statistical Test Notice"), " ",
+          if (!is.null(test$reason)) test$reason else heatmap_test_reason(results$values[row, ], group, prevalence)
+        ),
         summary
       )
     })

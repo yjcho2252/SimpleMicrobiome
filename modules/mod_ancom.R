@@ -46,7 +46,7 @@ mod_ancom_ui <- function(id) {
                     choices = c("ASV", "Genus", "Species", "Strain"), selected = "Genus"),
 
         selectInput(ns("volcano_y_axis"), "5. Statistical Metric",
-                    choices = c("q-value (FDR)" = "q_val",
+                    choices = c("Adjusted p-value (q)" = "q_val",
                                 "p-value" = "p_val"),
                     selected = "q_val"),
 
@@ -66,12 +66,14 @@ mod_ancom_ui <- function(id) {
           div(style = "margin-left: 18px;",
               checkboxInput(ns("neg_lb"), "Apply lower-bound criterion", value = FALSE))
         ),
+        numericInput(ns("plot_alpha"), "8. Significance Threshold (q)", 0.05,
+                     min = 0.001, max = 1, step = 0.001),
         tags$details(style = "margin-bottom: 12px;",
           tags$summary(strong("Advanced Options")),
           br(),
           selectizeInput(
             ns("fix_covariates"),
-            "8. Additional Covariates for fix_formula (Optional)",
+            "9. Additional Covariates for fix_formula (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -81,7 +83,7 @@ mod_ancom_ui <- function(id) {
           ),
           selectizeInput(
             ns("fix_interactions"),
-            "9. Interaction Terms for fix_formula (Optional)",
+            "10. Interaction Terms for fix_formula (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -91,7 +93,7 @@ mod_ancom_ui <- function(id) {
           ),
           selectizeInput(
             ns("rand_covariates"),
-            "10. Random-Effect Grouping Variables (Optional)",
+            "11. Random-Effect Grouping Variables (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -101,10 +103,13 @@ mod_ancom_ui <- function(id) {
           ),
           checkboxInput(
             ns("enable_trend_test"),
-            "11. Enable Ordered Trend Test",
+            "12. Enable Ordered Trend Test",
             value = FALSE
           ),
-          uiOutput(ns("formula_preview"))
+          uiOutput(ns("formula_preview")),
+          selectInput(ns("correction"), "13. Multiple Testing Correction",
+                      c("BH", "BY", "Holm" = "holm", "Bonferroni" = "bonferroni"),
+                      selected = "holm")
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
@@ -334,6 +339,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         paste0("Explanatory variable levels to compare: ", paste(info$selected_levels, collapse = ", ")),
         paste0("Total selected samples: ", length(info$selected_ids)),
         paste0("Prevalence filter: >= ", input$prevalence_filter_pct, "%"),
+        paste0("Significance threshold (alpha): ", input$plot_alpha),
+        paste0("Multiple testing correction: ", input$correction),
         "Zero-variance taxa: removed before ANCOM-BC2 fitting",
         paste0("Structural zero detection: ", if (isTRUE(input$struc_zero)) "Enabled" else "Disabled"),
         paste0("Lower-bound criterion: ", if (isTRUE(input$struc_zero) && isTRUE(input$neg_lb)) "Enabled" else "Disabled")
@@ -440,6 +447,11 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       )
     }
 
+    observeEvent(input$volcano_y_axis, {
+      metric <- if (identical(input$volcano_y_axis, "p_val")) "p" else "q"
+      updateNumericInput(session, "plot_alpha", label = sprintf("8. Significance Threshold (%s)", metric))
+    })
+
     current_analysis_settings <- reactive({
       req(ps_obj())
       use_subgroup <- groups$subgroup_active()
@@ -453,6 +465,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         reference_level = input$reference_level,
         tax_level = input$tax_level,
         prevalence_filter_pct = as.numeric(input$prevalence_filter_pct),
+        alpha = input$plot_alpha,
+        correction = input$correction,
         struc_zero = isTRUE(input$struc_zero),
         neg_lb = isTRUE(input$struc_zero) && isTRUE(input$neg_lb),
         fix_covariates = as.character(input$fix_covariates),
@@ -486,6 +500,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         return(invisible(NULL))
       }
 
+      if (!isTRUE(is.finite(input$plot_alpha) & input$plot_alpha >= 0.001 & input$plot_alpha <= 1)) {
+        showNotification("Enter a significance threshold between 0.001 and 1.", type = "error")
+        return(invisible(NULL))
+      }
       ancom_next_allowed_at(now_ts + 10)
       ancom_run_nonce(ancom_run_nonce() + 1L)
     }, ignoreInit = TRUE)
@@ -632,7 +650,8 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         global = use_multi_group_tests,
         pairwise = use_multi_group_tests,
         trend = use_trend_test,
-        alpha = 0.05,
+        alpha = config$alpha,
+        p_adj_method = config$correction,
         n_cl = 1
       )
       if (!is.null(trend_control_arg)) {
@@ -907,7 +926,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         se_values <- if (!is.na(se_col)) to_numeric(res[[se_col]]) else rep(NA_real_, nrow(res))
         w_values <- if (!is.na(w_col)) to_numeric(res[[w_col]]) else rep(NA_real_, nrow(res))
         p_values <- if (!is.na(p_col)) to_numeric(res[[p_col]]) else rep(NA_real_, nrow(res))
-        q_values <- if (!is.na(q_col)) to_numeric(res[[q_col]]) else p.adjust(p_values, method = "holm")
+        q_values <- if (!is.na(q_col)) to_numeric(res[[q_col]]) else p.adjust(p_values, method = last_run_settings()$correction)
 
         diff_values <- if (!is.na(diff_col) && diff_col %in% colnames(res)) res[[diff_col]] else res[["diff_abn"]]
         if (is.null(diff_values)) {
@@ -1254,8 +1273,9 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       target_levels <- setdiff(selected_levels, input$reference_level)
       target_label <- if (length(target_levels) == 1) target_levels[1] else "selected comparison levels"
 
+      threshold <- last_run_settings()$alpha
       y_col_name <- input$volcano_y_axis
-      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10] * "(FDR-adjusted p-value)") else expression("-log"[10] * "(p-value)")
+      y_axis_label <- if (y_col_name == "q_val") expression("-log"[10] * "(Adjusted p-value)") else expression("-log"[10] * "(p-value)")
       y_data <- res[[y_col_name]]
 
       valid <- is.finite(res$lfc) & is.finite(y_data) & y_data >= 0 & y_data <= 1
@@ -1270,12 +1290,12 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       zero_metric <- y_data[valid] == 0
       zero_caption <- NULL
       if (any(zero_metric)) {
-        peak <- max(-log10(0.05), plot_df$y_metric[!zero_metric])
+        peak <- max(-log10(threshold), plot_df$y_metric[!zero_metric])
         cap <- peak + max(1, peak * 0.05)
         plot_df$y_metric[zero_metric] <- cap
         zero_caption <- sprintf("Zero %s-values are shown at y = %.2f.", substr(y_col_name, 1, 1), cap)
       }
-      is_significant <- !is.na(plot_df[[y_col_name]]) & is.finite(plot_df[[y_col_name]]) & (plot_df[[y_col_name]] < 0.05)
+      is_significant <- !is.na(plot_df[[y_col_name]]) & is.finite(plot_df[[y_col_name]]) & (plot_df[[y_col_name]] < threshold)
       plot_df$diffexpressed <- dplyr::case_when(
         is_significant & !is.na(plot_df$lfc) & is.finite(plot_df$lfc) & (plot_df$lfc >= effect_cutoff) ~ "Increased",
         is_significant & !is.na(plot_df$lfc) & is.finite(plot_df$lfc) & (plot_df$lfc <= -effect_cutoff) ~ "Decreased",
@@ -1296,7 +1316,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
 
       p <- ggplot(plot_df, aes(x = lfc, y = y_metric, col = diffexpressed, label = delabel)) +
         geom_vline(xintercept = c(-effect_cutoff, effect_cutoff), col = "gray", linetype = "dashed", linewidth = 0.4) +
-        geom_hline(yintercept = -log10(0.05), col = "gray", linetype = "dashed", linewidth = 0.4) +
+        geom_hline(yintercept = -log10(threshold), col = "gray", linetype = "dashed", linewidth = 0.4) +
         geom_point(size = 2.8, alpha = 0.9) +
         scale_color_manual(
           values = c("Decreased" = "#00AFBB", "Not significant" = "grey", "Increased" = "#bb0c00"),
@@ -1532,7 +1552,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       req(input$tax_level, input$reference_level)
       active_tab <- if (is.null(input$ancom_active_tab) || !nzchar(input$ancom_active_tab)) "Summary Plot" else input$ancom_active_tab
       y_metric_label <- if (identical(input$volcano_y_axis, "q_val")) {
-        "FDR-adjusted p-value (q-value)"
+        "Adjusted p-value (q-value)"
       } else {
         "raw p-value"
       }
@@ -1580,9 +1600,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
           input$reference_level,
           ", and the y-axis is -log10(",
           y_metric_label,
-          "). Dashed lines mark log2FC of -0.5 and 0.5 and a significance cutoff of 0.05 on the selected p-value scale. ",
+          "). Dashed lines mark log2FC of -0.5 and 0.5 and a significance cutoff of ",
+          last_run_settings()$alpha, " on the selected scale. ",
           "Red marks positive effects and teal marks negative effects with |log2FC| at least 0.5 ",
-          "and a selected p-value below 0.05. Gray marks other points."
+          "and a value below this cutoff. Gray marks other points."
         )
       }
       tags$div(

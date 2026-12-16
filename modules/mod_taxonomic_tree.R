@@ -183,7 +183,8 @@ mod_taxonomic_tree_ui <- function(id) {
       ),
       conditionalPanel("input.mode == 'heat'", ns = ns,
         selectInput(ns("heat_palette"), "Heatmap Palette",
-                    c("Automatic" = "auto", sequential_plot_palettes), selected = "auto"),
+                    c("White to Blue" = "white_blue", "Automatic" = "auto", sequential_plot_palettes),
+                    selected = "white_blue"),
         sliderInput(ns("ring_width"), "Ring Thickness (% of Tree Radius)", 3, 30, 10, step = 1)
       ),
       display_options_end(
@@ -229,8 +230,8 @@ tree_ranks <- function(ps) {
   c(setdiff(ranks, "ASV"), "ASV")
 }
 
-tree_summary <- function(ps, rank, groups, selected, outer, inner, top, min_ra, prev,
-                         alpha = .05, sig_only = FALSE, da = NULL, tested_only = FALSE) {
+# Compute statistics for all detected taxa before applying any display filters.
+tree_summary <- function(ps, rank, groups, selected, external) {
   counts <- as(phyloseq::otu_table(ps), "matrix")
   if (!phyloseq::taxa_are_rows(ps)) counts <- t(counts)
   totals <- colSums(counts)
@@ -259,29 +260,44 @@ tree_summary <- function(ps, rank, groups, selected, outer, inner, top, min_ra, 
   abundance <- matrix(abundance, nrow(ra), dimnames = list(NULL, selected))
   avg <- rowMeans(ra)
   prevalence <- rowMeans(ra > 0) * 100
+  tests <- NULL
+  if (length(selected) == 2L && !external) {
+    first <- groups == selected[1]
+    detected <- avg > 0
+    p <- adj <- rep(NA_real_, nrow(ra))
+    p[detected] <- apply(ra[detected, , drop = FALSE], 1, function(x) {
+      if (all(x == x[1])) return(1)
+      stats::wilcox.test(x[first], x[!first], exact = FALSE)$p.value
+    })
+    adj[detected] <- stats::p.adjust(p[detected], "BH")
+    delta <- abundance[,2] - abundance[,1]
+    tests <- data.frame(P_value = p, BH_adjusted_P = adj, Significant = FALSE,
+                        Higher_mean = ifelse(delta == 0, "Tie", selected[1L + (delta > 0)]),
+                        row.names = NULL)
+  }
+  list(paths = paths, abundance = abundance, avg = avg, prevalence = prevalence,
+       sizes = sizes, tests = tests)
+}
+
+tree_display <- function(summary, outer, inner, top, min_ra, prev, alpha, sig_only,
+                         da = NULL, tested_only = FALSE) {
+  paths <- summary$paths
+  abundance <- summary$abundance
+  selected <- colnames(abundance)
+  avg <- summary$avg
+  prevalence <- summary$prevalence
+  tests <- summary$tests
   totals_by_rank <- rowsum(abundance, paths[[outer]])
   show <- which(avg > 0 & avg >= min_ra & prevalence >= prev)
-  tests <- NULL
   if (length(selected) == 2L) {
     validate(need(is.finite(alpha) && alpha > 0 && alpha <= 1, "Choose a threshold above 0 and at most 1."))
     if (!is.null(da)) {
-      keys <- if (rank == "ASV") paths$ASV else da_lineage(paths)
+      keys <- if ("ASV" %in% names(paths)) paths$ASV else da_lineage(paths)
       tests <- da_tests(da, keys, selected, alpha)
       validate(need(any(tests$Status != "Not tested"), "No tested taxa match this tree."))
       if (tested_only) show <- intersect(show, which(tests$Status != "Not tested"))
     } else {
-      first <- groups == selected[1]
-      detected <- avg > 0
-      p <- adj <- rep(NA_real_, nrow(ra))
-      p[detected] <- apply(ra[detected, , drop = FALSE], 1, function(x) {
-        if (all(x == x[1])) return(1)
-        stats::wilcox.test(x[first], x[!first], exact = FALSE)$p.value
-      })
-      adj[detected] <- stats::p.adjust(p[detected], "BH")
-      delta <- abundance[,2] - abundance[,1]
-      tests <- data.frame(P_value = p, BH_adjusted_P = adj, Significant = adj < alpha,
-                          Higher_mean = ifelse(delta == 0, "Tie", selected[1L + (delta > 0)]),
-                          row.names = NULL)
+      tests$Significant <- tests$BH_adjusted_P < alpha
     }
     if (sig_only) show <- intersect(show, which(tests$Significant))
   }
@@ -290,7 +306,7 @@ tree_summary <- function(ps, rank, groups, selected, outer, inner, top, min_ra, 
   show <- show[do.call(order, unname(paths[show, , drop = FALSE]))]
   list(paths = paths[show, , drop = FALSE], values = abundance[show, , drop = FALSE],
        tests = if (!is.null(tests)) tests[show, , drop = FALSE], alpha = alpha,
-       prevalence = prevalence[show], totals = totals_by_rank, sizes = sizes,
+       prevalence = prevalence[show], totals = totals_by_rank, sizes = summary$sizes,
        source = da$source, joint = da$joint,
        direction = if (!is.null(da)) tests$Direction[show] else tests$Higher_mean[show],
        outer = outer, inner = inner)
@@ -433,11 +449,36 @@ tree_polar_coord <- function(coord) {
   })
 }
 
+# Measure on the target device so SVG, PNG and PDF use their own font metrics.
+tree_plot_grob <- function(plot) {
+  g <- ggplot2::ggplotGrob(plot)
+  scale <- 1
+  for (attempt in 1:3) {
+    i <- match("guide-box-right", g$layout$name)
+    if (is.na(i) || !inherits(g$grobs[[i]], "gtable")) break
+    available <- grid::convertHeight(grid::unit(1, "npc") - sum(g$heights), "mm", valueOnly = TRUE) - 2
+    needed <- grid::convertHeight(sum(g$grobs[[i]]$heights), "mm", valueOnly = TRUE)
+    if (needed <= available || available <= 0) break
+    # Tighten spacing first. Reduce only legend text if the keys still overflow.
+    if (attempt > 1L) scale <- scale * (available / needed)^1.4 * 0.92
+    plot <- plot + ggplot2::theme(
+      legend.margin = ggplot2::margin(1, 1, 1, 1),
+      legend.spacing.y = grid::unit(scale, "mm"),
+      legend.key.spacing.y = grid::unit(0.1 * scale, "mm"),
+      legend.key.height = grid::unit(3 * scale, "mm"),
+      legend.title = ggplot2::element_text(size = ggplot2::rel(0.9 * scale)),
+      legend.text = ggplot2::element_text(size = ggplot2::rel(0.85 * scale))
+    )
+    g <- ggplot2::ggplotGrob(plot)
+  }
+  g
+}
+
 # A fixed-aspect panel otherwise centers itself in the space left by the legend.
 print_taxonomic_tree <- function(plot) {
-  if (!inherits(plot$coordinates, "CoordPolar")) return(print(plot))
   grid::grid.newpage()
-  g <- ggplot2::ggplotGrob(plot)
+  g <- tree_plot_grob(plot)
+  if (!inherits(plot$coordinates, "CoordPolar")) return(grid::grid.draw(g))
   fixed_width <- grid::convertWidth(sum(g$widths), "inches")
   fixed_height <- grid::convertHeight(sum(g$heights), "inches")
   height <- grid::convertHeight(grid::unit(1, "npc"), "inches")
@@ -448,7 +489,7 @@ print_taxonomic_tree <- function(plot) {
 
 draw_taxonomic_tree <- function(d, mode, scale, gap, labels, layout = "fan",
                                 highlight = FALSE, prevalence = FALSE, palette = "Paired",
-                                heat_palette = "auto", ring_labels = TRUE, zoom = 1, ring_width = .1,
+                                heat_palette = "white_blue", ring_labels = TRUE, zoom = 1, ring_width = .1,
                                 sig_style = "dots", base_size = 12, family = "sans") {
   font_scale <- base_size / 10
   paths <- d$paths
@@ -649,6 +690,7 @@ draw_taxonomic_tree <- function(d, mode, scale, gap, labels, layout = "fan",
     # Map all groups in one layer so identical values have identical colors.
     k <- length(groups)
     if (heat_palette == "auto") heat_palette <- "viridis"
+    ramp <- if (heat_palette == "white_blue") c("#FFFFFF", "#0057B8") else sequential_plot_colors(heat_palette)
     span <- (ring_width + spacing) * (k - 1)
     track <- rep(seq_len(k), each = n)
     tab <- data.frame(tip = ids, track = factor(track, levels = seq_len(k)), score = as.vector(z),
@@ -659,7 +701,7 @@ draw_taxonomic_tree <- function(d, mode, scale, gap, labels, layout = "fan",
       ggtreeExtra::geom_fruit(data = tab, geom = geom_tile_interactive, offset = tile_offset(offset),
         pwidth = span, width = ring_width * ncol(paths),
         mapping = aes(y = tip, x = track, fill = score, tooltip = hover_text)) +
-      scale_fill_gradientn(name = "Mean abundance", colours = sequential_plot_colors(heat_palette),
+      scale_fill_gradientn(name = "Mean abundance", colours = ramp,
                            limits = c(0, 1), breaks = ticks, labels = sprintf("%.3g%%", scores))
     order_label <- paste(if (layout == "rectangular") "Left to right" else "Inner to outer",
                          paste(groups, collapse = " > "), sep = " | ")
@@ -863,18 +905,17 @@ mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_s
       updateSelectInput(session, "ref", choices = choices, selected = head(choices, 1))
       updateSelectInput(session, "cmp", choices = choices, selected = head(choices[-1], 1))
     })
-    result <- reactive({
-      req(active())
+    # Subscribe to tab changes only while waiting to start work.
+    analysis <- cached_analysis(function() {
+      if (!isolate(active())) req(active())
       run <- imported()
       req(is.null(da_prompt()))
       ps <- if (external()) run$ps else ps_obj()
       validate_taxa_plot_data(ps, "taxonomic tree")
       g <- if (external()) run$groups else groups()
       selected <- "All samples"
-      da <- NULL
       if (external()) {
-        da <- da_contrast(run, input$source, input$contrast,
-                          if (input$source == "MaAsLin3") req(input$model) else "main")
+        req(input$contrast %in% run$choices)
         selected <- c(run$reference, input$contrast)
       } else if (input$mode == "heat") {
         selected <- unique(input$heat_groups)
@@ -885,16 +926,23 @@ mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_s
         validate(need(length(unique(selected)) == 2 && all(selected %in% g),
                       "Select two distinct groups."))
       }
-      ranks <- tree_ranks(ps)
-      req(depth() %in% ranks)
-      ranks <- ranks[seq_len(match(depth(), ranks))]
+      req(depth() %in% tree_ranks(ps))
+      list(ps = ps, rank = depth(), groups = g, selected = selected, external = external())
+    }, function(args) do.call(tree_summary, args))
+    comparison <- reactive({
+      if (!external()) return(NULL)
+      da_contrast(req(imported()), input$source, input$contrast,
+                  if (input$source == "MaAsLin3") req(input$model) else "main")
+    })
+    result <- reactive({
+      summary <- analysis()
+      ranks <- names(summary$paths)
       req(input$outer %in% ranks, input$inner %in% c("None", ranks))
       req(input$top, input$min_ra, input$prev)
       validate(need(input$top >= 1 && input$top <= 1000 && input$top == floor(input$top),
                     "Choose 1 to 1000 tips."))
-      tree_summary(ps, depth(), g, selected, input$outer, input$inner,
-                   input$top, input$min_ra, input$prev, input$alpha,
-                   isTRUE(input$sig_only), da, isTRUE(input$tested_only))
+      tree_display(summary, input$outer, input$inner, input$top, input$min_ra, input$prev,
+                   input$alpha, isTRUE(input$sig_only), comparison(), isTRUE(input$tested_only))
     })
     display_data <- reactive({
       d <- result()

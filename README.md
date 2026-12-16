@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.4.0**. See the [release notes](docs/releases/2026-12-13-v1.4.0.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.4.1**. See the [release notes](docs/releases/2026-12-16-v1.4.1.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -42,7 +42,7 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
   - **Taxa Comparison** shows group-wise abundance distributions and supports regression trend lines, paired comparisons, q-value filtering, and plot-only outlier exclusion.
 - **Diversity**
   - **Alpha Diversity** compares richness and diversity indices, with within-subject pairing available.
-  - **Beta Diversity** provides PCoA and NMDS with optional marginal density displays, clustering, and EnvFit. Results include PERMANOVA and PERMDISP with optional pairwise comparisons.
+  - **Beta Diversity** provides PCoA, NMDS, sample-wise dissimilarity plots, clustering, and EnvFit. Results include PERMANOVA and PERMDISP with optional pairwise comparisons.
   - **Constrained Ordination** uses dbRDA or CCA to model community composition with primary, additional, and conditioning variables. Plots can show taxa scores, explanatory vectors, and marginal densities.
 - **Differential Abundance**
   - **ANCOM-BC2** tests differential abundance and provides forest plots, contrast heatmaps, and sample-level plots linked to the results.
@@ -60,10 +60,11 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.4.0 Highlights
+## v1.4.1 Highlights
 
-- **Taxonomic Tree** brings group comparisons and differential abundance results into one interactive view. Use Wilcoxon tests or reuse ANCOM-BC2, MaAsLin2 and MaAsLin3 results.
-- Edit sample metadata in Preprocessing and customize filtering and statistical settings for differential abundance analyses.
+- Compare mean distances per sample within and between groups in **Beta Diversity**.
+- Reorder metadata columns and choose sample labels for plots in **Preprocessing**.
+- See why statistical tests are unavailable and customize significance settings in **ANCOM-BC2**.
 
 ## How to Use
 

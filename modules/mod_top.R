@@ -5,6 +5,7 @@ mod_top_ui <- function(id) {
 
   recent_count <- 5L
   version_history <- c(
+    "261216: v1.4.1 - Added sample-wise dissimilarity plots in Beta Diversity. Reorder metadata columns, choose sample labels and see why statistical tests are unavailable.",
     "261213: v1.4.0 - Added Taxonomic Tree to explore abundance and highlight significant taxa across lineages. Added metadata editing and expanded differential abundance settings.",
     "261212: v1.3.8 - Added reusable Beta Diversity cluster assignments and clearer Global BEST results. Refined plot and analysis controls, and labeled method references by feature.",
     "261211: v1.3.7 - Added sample clustering and group color bars to Taxa Bar Plot. Improved startup and plot refresh messages, standardized plot widths, and refined UpSet plots.",

@@ -98,7 +98,7 @@ Under **Download**, use **Heatmap (PNG)**, **Volcano plot (PNG)**, or **Bar plot
 - y-axis: `-log10(q-value)` or `-log10(p-value)`, depending on the selected statistical metric.
 - Positive log2FC means increased in the comparison level versus the reference level.
 - Continuous predictors use the fitted coefficient scale. The minimum absolute effect defaults to 0 for continuous predictors and 0.5 for categorical comparisons.
-- The volcano and bar plots use the selected metric below the display threshold (default 0.05). Volcano colors also require a nonzero effect meeting the absolute effect cutoff. These display settings do not require refitting.
+- The volcano and bar plots use the selected metric below the display threshold (default 0.1). Volcano colors also require a nonzero effect meeting the absolute effect cutoff. These display settings do not require refitting.
 - Both axes include all finite estimates. A caption identifies the display height for exact zero p-values or adjusted p-values.
 
 ### Bar plot

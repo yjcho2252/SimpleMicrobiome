@@ -60,18 +60,20 @@ mod_maaslin2_ui <- function(id) {
         ),
 
         numericInput(ns("min_abundance"), "7. Minimum Abundance (Reads)", 0, min = 0, step = 1),
+        numericInput(ns("plot_alpha"), "8. Significance Threshold (q)", 0.1,
+                     min = 0.001, max = 1, step = 0.001),
         tags$details(style = "margin-bottom: 12px;",
           tags$summary(strong("Advanced Options")),
           br(),
           selectInput(
             ns("analysis_method"),
-            "8. Analysis Method",
+            "9. Analysis Method",
             choices = c("LM" = "LM", "ZINB" = "ZINB"),
             selected = "LM"
           ),
           selectizeInput(
             ns("fix_covariates"),
-            "9. Additional Covariates for Fixed Effects (Optional)",
+            "10. Additional Covariates for Fixed Effects (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -81,7 +83,7 @@ mod_maaslin2_ui <- function(id) {
           ),
           selectizeInput(
             ns("fix_interactions"),
-            "10. Interaction Terms for Fixed Effects (Optional)",
+            "11. Interaction Terms for Fixed Effects (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -91,7 +93,7 @@ mod_maaslin2_ui <- function(id) {
           ),
           selectizeInput(
             ns("random_effects"),
-            "11. Random Effects (Optional)",
+            "12. Random Effects (Optional)",
             choices = NULL,
             multiple = TRUE,
             options = list(
@@ -99,15 +101,13 @@ mod_maaslin2_ui <- function(id) {
               plugins = list("remove_button")
             )
           ),
-          selectInput(ns("correction"), "Multiple Testing Correction",
+          selectInput(ns("correction"), "13. Multiple Testing Correction",
                       c("BH", "BY", "Holm" = "holm", "Bonferroni" = "bonferroni")),
           checkboxInput(ns("standardize"), "Standardize Continuous Variables", FALSE),
           uiOutput(ns("model_formula_preview"))
         ),
         hr(),
         h4(icon("up-right-and-down-left-from-center"), "Display Options"),
-        numericInput(ns("plot_alpha"), "Volcano and Bar Plot Significance Threshold", 0.05,
-                     min = 0.001, max = 1, step = 0.001),
         numericInput(ns("effect_cutoff"), "Volcano Minimum Absolute Effect", 0.5, min = 0, step = 0.1),
         plot_size_controls(
           numericInput(ns("plot_width"), "Plot Width (px)", value = 700, min = 400, max = 2000, step = 50),
@@ -290,6 +290,11 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
     observeEvent(continuous_primary(), {
       updateNumericInput(session, "effect_cutoff", value = if (continuous_primary()) 0 else 0.5)
     })
+    observeEvent(input$volcano_y_axis, {
+      metric <- if (identical(input$volcano_y_axis, "p_val")) "p" else "q"
+      updateNumericInput(session, "plot_alpha", label = sprintf("8. Significance Threshold (%s)", metric))
+    })
+
     plot_alpha <- reactive({
       alpha <- input$plot_alpha
       validate(need(length(alpha) == 1L && is.finite(alpha) && alpha > 0 && alpha <= 1,

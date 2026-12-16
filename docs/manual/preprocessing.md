@@ -11,6 +11,16 @@ Use Preprocessing to edit sample metadata, select samples, and filter the data f
 3. Confirm the sample and group counts. Set **Plot Order** if needed.
 4. Open an analysis tab to apply the selection.
 
+### Reorder metadata columns
+
+In **Individual Sample Selection**, drag a metadata column header left or right. **SampleID** and **Read Count** stay in the first two positions. The new order applies to **Edit Metadata**, **Download Draft**, and metadata variable lists in downstream analyses. The selected label stays with its column. Loading a new dataset restores the order from that dataset.
+
+### Choose sample labels
+
+In **Individual Sample Selection**, click the tag icon beside a column name to use its values as sample labels. The blue tag marks the current choice. Click the column name to sort, or click the **SampleID** tag to restore the original labels. **Read Count** is excluded.
+
+This choice updates individual sample labels in Taxa Bar Plot and Heatmap, and point labels when **Sample Names** is enabled in Beta Diversity or Biplot. It also applies to downloaded plots. Blank or missing values use the original sample ID. Samples with the same label remain separate. Changing labels preserves the sample selection, order, and analysis results.
+
 ### Screen for contaminants
 
 1. Open **Contaminant Screening** above **Group-Based Toggle**. Choose **Negative Control Column**, then select the **Negative Control Values** that identify sequenced controls such as extraction blanks.

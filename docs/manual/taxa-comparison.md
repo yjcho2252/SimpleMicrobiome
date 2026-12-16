@@ -98,7 +98,7 @@ For this example, set **Primary Variable** to `Timepoint`, leave **Secondary Var
 
 ### Statistical Method
 
-- **Options**: `Wilcoxon`, `T-test`.
+- **Wilcoxon** is selected by default. You can also choose **T-test**.
 - **Selection logic**:
   - `Wilcoxon`: robust for non-normal/heavy-tailed data.
   - `T-test`: suitable when approximate normality assumptions are acceptable.
@@ -164,6 +164,12 @@ The plot applies the selected scale after calculating group summaries and regres
   - Numeric p-value labels use scientific notation with three significant digits for nonzero values.
   - Significance marks are better for compact slides.
   - If `Pairwise Multiple Testing Correction` is `None`, the displayed/filtering value is the raw pairwise p-value. Otherwise it is the adjusted pairwise p-value.
+
+### Statistical Test Notice
+
+When a requested test cannot produce a p-value, check **Statistical Test Notice** below **Detection Summary**. It lists the affected taxon, panel, and comparison. For example, a paired test needs at least two subjects with valid observations in both groups. A prevalence filter applies to the taxon across the selected samples.
+
+Other comparisons still run. **Only p-values < 0.05** hides nonsignificant brackets but leaves these notices visible. Turning off **p-value Bars** removes pairwise notices. Trend tests have separate notices.
 
 ### Manual facet rows/cols (ncol/nrow)
 

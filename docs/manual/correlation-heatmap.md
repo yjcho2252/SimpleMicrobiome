@@ -133,6 +133,12 @@ Use **Plot (PNG)** to preserve the displayed order, color strips, and dendrogram
 
 - Click a taxon cell in **Group Summary** or **Individual Samples** to open a **Taxa Comparison** preview using the heatmap's samples and transformed values. The card shows the clicked cell's value and q-value when available. Plot brackets follow the Taxa Comparison pairwise settings.
 
+### Unavailable tests in cell details
+
+Click a cell to inspect its test. For grouped columns, **Selected heatmap cell** compares that group with the remaining groups in its panel. The preview brackets compare individual pairs. A cell test can succeed even when a pair has too few samples. Check **Statistical Test Notice** below **Detection Summary** for affected pairs.
+
+In **All Metadata Variables**, the cell details explain missing test results, such as too few valid observations or a variable with only one observed value.
+
 ## Presets
 
 ### Preset A: Abundance association scan

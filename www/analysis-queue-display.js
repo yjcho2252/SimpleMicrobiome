@@ -60,7 +60,7 @@
   document.addEventListener("shown.bs.tab", scheduleRefresh);
 
   function beginRefresh(output, awaitingValue = true) {
-    if (!output.querySelector(renderedPlot)) return;
+    if (output.closest("[data-quiet-plot-refresh]") || !output.querySelector(renderedPlot)) return;
     let state = refreshing.get(output);
     if (!state) {
       const template = document.getElementById("plot-status-template-loading");

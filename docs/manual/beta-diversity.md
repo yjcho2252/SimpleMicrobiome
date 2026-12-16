@@ -7,11 +7,24 @@ It is used to assess whether groups differ in community composition.
 
 ## Quick Start
 
-1. Choose an ordination method, distance, and taxonomic level in **Module Settings**.
+1. Choose an analysis method, distance, and taxonomic level in **Module Settings**.
 2. Choose grouping variables for the plot.
-3. Inspect the ordination and open the relevant statistical or exploratory analysis section.
+3. Inspect the plot and open the relevant statistical or exploratory analysis section.
 
-The ordination updates automatically. Clustering, EnvFit, and BIOENV have their own run controls.
+The plot updates automatically. Clustering, EnvFit, and BIOENV have their own run controls.
+
+## Dissimilarity
+
+Select **Analysis Method → Dissimilarity** to see one point per eligible sample in each comparison. **Display** defaults to **Within & Between**. Choose **Within only** or **Between only** to focus on one type of comparison. All panels share a vertical scale.
+
+- **Within-group** boxes use the primary group colors. Each point shows the sample's mean distance to all other eligible samples in its group, excluding itself.
+- **Between-group** boxes are gray. Each sample contributes its mean distance to eligible samples in the opposite group. For groups A, B and C with five samples each, each within-group box contains five points and each between-group box contains ten. A sample in A contributes separate means to A vs B and A vs C.
+
+With a secondary variable, each row includes only pairs from the same secondary level. Set **Dot Size** to zero for automatic sizing or enter a positive size to override it.
+
+For technical replicates, enable **Advanced Analysis → PERMANOVA → Within-Subject Pairing** and select the original sample ID under **Subject ID Variable**. Choose **Within only** when replicates share a group. Each replicate contributes one point. Two matched replicates have identical means. Samples without an eligible partner are omitted. For longitudinal data, select the subject ID and use time as the primary variable to compare visits with **Between only**.
+
+Sample means can share distances and are not independent observations. PERMANOVA and PERMDISP use the original distance matrix independently of the display filter. Paired PERMANOVA requires subjects spanning multiple levels of the tested variable.
 
 ## Inputs and Settings
 
@@ -106,10 +119,10 @@ Set **X-Axis Min**, **X-Axis Max**, **Y-Axis Min**, and **Y-Axis Max** to use th
 
 ### Ordination
 
-- **Module Settings** contains the ordination method, distance metric, and taxonomic level.
+- **Module Settings** contains the analysis method, distance metric, and taxonomic level.
 - **Advanced Analysis** contains PERMANOVA, PERMDISP, EnvFit, BIOENV, and Clustering.
-- Use **Analysis Method** at the top of **Module Settings** to switch between PCoA (the default) and NMDS.
-- Use **Plot (PNG)** at the bottom of the left panel to download the selected ordination.
+- Use **Analysis Method** to switch between PCoA (the default), NMDS, and Dissimilarity.
+- Use **Plot (PNG)** at the bottom of the left panel to download the selected plot.
 - Selecting NMDS runs the ordination. Use **Re-run NMDS** below the plot to run it again. **NMDS Run Details** appears when an NMDS plot and its run details are available.
 - **Clustering Results**, **EnvFit Results**, and **BIOENV Results** appear independently after you click their respective Run buttons.
 

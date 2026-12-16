@@ -21,7 +21,7 @@ taxa_comparison_y_transform <- function(scale) {
 }
 
 compute_taxa_comparison_auto_dims <- function(n_x_positions, n_facet_rows) { # nolint: object_length_linter.
-  width <- min(max(300, 220 + n_x_positions * 20), 2200)
+  width <- min(max(300, 220 + n_x_positions * 20), 1200)
   height <- min(max(360, 220 + n_facet_rows * 200), 1600)
   list(width = width, height = height)
 }
@@ -213,7 +213,7 @@ mod_taxa_comparison_ui <- function(id) {
               "Wilcoxon" = "wilcox.test",
               "T-test" = "t.test"
             ),
-            selected = "t.test"
+            selected = "wilcox.test"
           ),
           selectInput(
             ns("p_adjust_method"),
@@ -297,6 +297,7 @@ mod_taxa_comparison_ui <- function(id) {
             "output.taxa_comparison_plot_ready === 'ready'", ns = ns,
             plot_legend_output(ns, "taxa_legend_box", c("taxa_comparison_plot")),
             uiOutput(ns("taxa_detection_summary")),
+            uiOutput(ns("test_notices")),
             uiOutput(ns("taxa_status_separator")),
             h5(icon("circle-info"), "Comparison Status"),
             uiOutput(ns("comparison_status_box"))
@@ -308,6 +309,68 @@ mod_taxa_comparison_ui <- function(id) {
 }
 
 ## Server
+# Keep the reason beside each p-value in both inline and queued panel results.
+taxa_pairwise_results <- function(request) {
+  skipped <- function(reason) list(p = NA_real_, reason = reason)
+  compare <- function(data, groups) {
+    if (request$paired) {
+      ids <- data$LongitudinalSubject
+      data <- data[!is.na(ids) & nzchar(ids), , drop = FALSE]
+      paired_values <- function(group) {
+        data[data$Group == group, , drop = FALSE] |>
+          dplyr::group_by(LongitudinalSubject) |>
+          dplyr::summarise(value = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
+      }
+      pairs <- dplyr::inner_join(paired_values(groups[1]), paired_values(groups[2]),
+                                 by = "LongitudinalSubject", suffix = c(".a", ".b"))
+      pairs <- pairs[is.finite(pairs$value.a) & is.finite(pairs$value.b), , drop = FALSE]
+      if (nrow(pairs) < 2L) {
+        return(skipped(sprintf("Matched subjects: %d. At least 2 are required.", nrow(pairs))))
+      }
+      data <- data[data$LongitudinalSubject %in% pairs$LongitudinalSubject, , drop = FALSE]
+      a <- pairs$value.a
+      b <- pairs$value.b
+    } else {
+      a <- data$AbundancePlot[data$Group == groups[1]]
+      b <- data$AbundancePlot[data$Group == groups[2]]
+      if (length(a) < 2L || length(b) < 2L) {
+        return(skipped(sprintf("Sample counts: %d vs %d. Each group needs at least 2 samples.", length(a), length(b))))
+      }
+    }
+    if (request$is_clr && !any(data$Detected & is.finite(data$AbundancePlot) & data$Group %in% groups)) {
+      return(skipped("The taxon was not detected in either group among the samples used for this comparison."))
+    }
+
+    p <- tryCatch({
+      if (request$method == "fisher.test") {
+        detected <- c(sum(a == 1), sum(b == 1))
+        stats::fisher.test(cbind(detected, c(length(a), length(b)) - detected))$p.value
+      } else if (request$method == "wilcox.test") {
+        stats::wilcox.test(a, b, paired = request$paired)$p.value
+      } else {
+        stats::t.test(a, b, paired = request$paired)$p.value
+      }
+    }, error = function(e) NA_real_)
+    if (is.finite(p)) return(list(p = p, reason = ""))
+    if (request$paired && isTRUE(all(a == b))) return(skipped("All paired differences are zero."))
+    values <- c(a, b)
+    if (!request$paired && all(values == 0, na.rm = TRUE) && any(is.finite(values))) {
+      return(skipped("All observed values are zero."))
+    }
+    if (length(unique(values[is.finite(values)])) == 1L) return(skipped("All observed values are identical."))
+    if (request$method == "t.test") {
+      if (min(sum(is.finite(a)), sum(is.finite(b))) < 2L) return(skipped("The t-test requires 2 valid observations per group."))
+      return(skipped("The t-test could not estimate a reliable standard error."))
+    }
+    skipped("The test did not return a finite p-value.")
+  }
+  lapply(request$data, function(panel) {
+    tests <- lapply(panel$comparisons, function(groups) compare(panel$data, groups))
+    list(p = vapply(tests, `[[`, numeric(1), "p"),
+         reason = vapply(tests, `[[`, character(1), "reason"))
+  })
+}
+
 mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_order = function() NULL,
                                        preview = NULL) {
   moduleServer(id, function(input, output, session) {
@@ -893,80 +956,15 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
     }
 
-    pairwise_taxa_tests <- taxa_panel_tests("Taxa Comparison / Pairwise tests", function(request) {
-      compute_pairwise_p <- function(sub_data, comp_levels) {
-        if (!request$paired) {
-          if (request$is_clr && !any(sub_data$Detected & is.finite(sub_data$AbundancePlot) &
-                                     sub_data$Group %in% comp_levels)) {
-            return(NA_real_)
-          }
-          d1 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[1]]
-          d2 <- sub_data$AbundancePlot[sub_data$Group == comp_levels[2]]
-          if (length(d1) <= 1 || length(d2) <= 1) {
-            return(NA_real_)
-          }
-          return(
-            tryCatch({
-              if (request$method == "fisher.test") {
-                detected <- c(sum(d1 == 1), sum(d2 == 1))
-                stats::fisher.test(cbind(detected, c(length(d1), length(d2)) - detected))$p.value
-              } else if (request$method == "wilcox.test") {
-                stats::wilcox.test(d1, d2)$p.value
-              } else {
-                stats::t.test(d1, d2)$p.value
-              }
-            }, error = function(e) NA_real_)
-          )
-        }
-
-        validate_subject <- !is.na(sub_data$LongitudinalSubject) & nzchar(sub_data$LongitudinalSubject)
-        sub_data <- sub_data[validate_subject, , drop = FALSE]
-        if (nrow(sub_data) == 0) {
-          return(NA_real_)
-        }
-
-        g1 <- sub_data[sub_data$Group == comp_levels[1], c("LongitudinalSubject", "AbundancePlot"), drop = FALSE]
-        g2 <- sub_data[sub_data$Group == comp_levels[2], c("LongitudinalSubject", "AbundancePlot"), drop = FALSE]
-        if (nrow(g1) == 0 || nrow(g2) == 0) {
-          return(NA_real_)
-        }
-
-        g1 <- g1 %>%
-          dplyr::group_by(LongitudinalSubject) %>%
-          dplyr::summarise(v1 = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
-        g2 <- g2 %>%
-          dplyr::group_by(LongitudinalSubject) %>%
-          dplyr::summarise(v2 = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
-
-        paired_df <- dplyr::inner_join(g1, g2, by = "LongitudinalSubject")
-        paired_df <- paired_df[is.finite(paired_df$v1) & is.finite(paired_df$v2), , drop = FALSE]
-        if (nrow(paired_df) <= 1) {
-          return(NA_real_)
-        }
-        if (request$is_clr && !any(sub_data$Detected & is.finite(sub_data$AbundancePlot) &
-                                   sub_data$Group %in% comp_levels &
-                                   sub_data$LongitudinalSubject %in% paired_df$LongitudinalSubject)) {
-          return(NA_real_)
-        }
-
-        tryCatch({
-          if (request$method == "wilcox.test") {
-            stats::wilcox.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
-          } else {
-            stats::t.test(paired_df$v1, paired_df$v2, paired = TRUE)$p.value
-          }
-        }, error = function(e) NA_real_)
+    pairwise_taxa_tests <- taxa_panel_tests(
+      "Taxa Comparison / Pairwise tests", taxa_pairwise_results, can_run_inline = function(data, settings) {
+        if (settings$paired) return(FALSE)
+        # Keep synchronous work within the small unpaired benchmark on the Shiny process.
+        comparisons <- sum(vapply(data, function(panel) length(panel$comparisons), integer(1)))
+        samples <- vapply(data, function(panel) nrow(panel$data), integer(1))
+        comparisons <= 72L && all(samples <= 200L)
       }
-      lapply(request$data, function(panel) {
-        vapply(panel$comparisons, function(comparison) compute_pairwise_p(panel$data, comparison), numeric(1))
-      })
-    }, can_run_inline = function(data, settings) {
-      if (settings$paired) return(FALSE)
-      # Keep synchronous work within the small unpaired benchmark on the Shiny process.
-      comparisons <- sum(vapply(data, function(panel) length(panel$comparisons), integer(1)))
-      samples <- vapply(data, function(panel) nrow(panel$data), integer(1))
-      comparisons <= 72L && all(samples <= 200L)
-    })
+    )
 
     taxa_trend_tests <- taxa_panel_tests("Taxa Comparison / Trend tests", function(request) {
       vapply(request$data, function(sub_data) {
@@ -1092,6 +1090,28 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           "Excluded from plot: 0"
         }
       }
+      notices <- list()
+      panel_name <- function(panel) {
+        taxon <- as.character(panel$Taxa[1L])
+        if (is_secondary) paste(taxon, panel$PrimaryGroup[1L], sep = " / ") else taxon
+      }
+      add_notice <- function(panel, comparison, reason) {
+        notices[[length(notices) + 1L]] <<- data.frame(
+          panel = panel, comparison = comparison, reason = reason, stringsAsFactors = FALSE
+        )
+      }
+      show_pairs <- isTRUE(input$show_p_val) && !(is_preview && use_continuous_x)
+      show_trend <- !is_preview && isTRUE(input$show_trend_line)
+      facet_vars <- if (is_secondary) c("PrimaryGroup", "Taxa") else "Taxa"
+      if (show_pairs || show_trend) {
+        totals <- taxa_detection_totals()
+        low <- totals[totals$prevalence < min_prevalence(), , drop = FALSE]
+        if (nrow(low)) {
+          add_notice(as.character(low$Taxa), "Prevalence filter",
+                     sprintf("Detected in %d of %d samples (%.2f%%). Minimum prevalence is %g%%.",
+                             low$detected, low$samples, low$prevalence, min_prevalence()))
+        }
+      }
       test_df <- df
       df <- df[!df$.plot_outlier, , drop = FALSE]
       x_var <- if (isTRUE(use_continuous_x)) "GroupContinuous" else "Group"
@@ -1215,7 +1235,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         }
       }
 
-      if (!is_preview && isTRUE(input$show_trend_line)) {
+      if (show_trend) {
         trend_df <- test_df
         trend_group_type <- input$trend_group_type
         if (is.null(trend_group_type) || !trend_group_type %in% c("categorical", "continuous")) {
@@ -1229,7 +1249,17 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           # Keep the original group coding for the categorical trend test.
           trend_df$TrendX <- as.numeric(factor(trend_df$Group, levels = group_levels))
         }
-        trend_df <- trend_df[is.finite(trend_df$TrendX) & is.finite(trend_df[[y_plot_col]]), , drop = FALSE]
+        valid_trend <- is.finite(trend_df$TrendX) & is.finite(trend_df[[y_plot_col]])
+        trend_counts <- trend_df |>
+          dplyr::mutate(.valid = valid_trend) |>
+          dplyr::filter(Taxa %in% testable_taxa()) |>
+          dplyr::group_by(dplyr::across(dplyr::all_of(facet_vars))) |>
+          dplyr::summarise(n = sum(.valid), .groups = "drop")
+        for (i in which(trend_counts$n < 3L)) {
+          add_notice(panel_name(trend_counts[i, ]), "Trend",
+                     sprintf("Valid observations: %d. At least 3 are required.", trend_counts$n[i]))
+        }
+        trend_df <- trend_df[valid_trend, , drop = FALSE]
         if (is_secondary && !use_continuous_x) {
           # All taxa in a primary-group column use the same displayed x positions.
           x_positions <- df %>%
@@ -1260,7 +1290,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             linewidth = 0.8
           )
 
-          facet_vars <- if (is_secondary) c("PrimaryGroup", "Taxa") else c("Taxa")
           trend_test_df <- dplyr::filter(trend_df, Taxa %in% testable_taxa())
           facet_split <- interaction(trend_test_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
           trend_facet_data <- split(trend_test_df, facet_split)
@@ -1279,7 +1308,17 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
 
           for (facet_i in seq_along(trend_p_vals)) {
             sub_data <- trend_facet_data[[facet_i]]
-            if (!is.finite(trend_p_vals[[facet_i]])) next
+            if (!is.finite(trend_p_vals[[facet_i]])) {
+              if (nrow(sub_data) >= 3L) {
+                reason <- if (length(unique(sub_data$TrendX)) < 2L) {
+                  "The grouping variable has no variation."
+                } else if (length(unique(sub_data[[y_plot_col]])) < 2L) {
+                  "All observed values are identical."
+                } else "The correlation test did not return a finite p-value."
+                add_notice(panel_name(sub_data), "Trend", reason)
+              }
+              next
+            }
             y_vals <- sub_data[[y_plot_col]]
             ok <- is.finite(sub_data$TrendX) & is.finite(y_vals)
 
@@ -1385,7 +1424,10 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         p <- p + ggplot2::coord_transform(y = y_transform)
       }
 
-      if (isTRUE(input$show_p_val) && num_groups >= 2 && !(is_preview && use_continuous_x)) {
+      if (show_pairs && num_groups < 2L && any(test_df$Taxa %in% testable_taxa())) {
+        add_notice("All eligible taxa", "Pairwise", "At least two groups are required.")
+      }
+      if (show_pairs && num_groups >= 2) {
         all_comps <- utils::combn(group_levels, 2, simplify = FALSE)
         sig_only <- isTRUE(input$show_sig_only)
         sig_as_marks <- isTRUE(input$show_sig_as_marks)
@@ -1405,7 +1447,6 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           "ns"
         }
 
-        facet_vars <- if (is_secondary) c("PrimaryGroup", "Taxa") else c("Taxa")
         pairwise_df <- dplyr::filter(test_df, Taxa %in% testable_taxa())
         facet_split <- interaction(pairwise_df[, facet_vars, drop = FALSE], drop = TRUE, lex.order = TRUE)
         facet_data <- split(pairwise_df, facet_split)
@@ -1433,7 +1474,19 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         for (i in seq_along(facet_data)) {
           sub_data <- facet_data[[i]]
           if (nrow(sub_data) == 0) next
-          adj_p <- p_values[[i]]
+          if (!length(panel_comparisons[[i]])) {
+            add_notice(panel_name(sub_data), "Pairwise", "At least two groups are required in this panel.")
+            next
+          }
+          result <- p_values[[i]]
+          if (is.null(result)) next  # The worker has not returned this panel yet.
+          unavailable <- which(nzchar(result$reason))
+          if (length(unavailable)) {
+            pairs <- all_comps[panel_comparisons[[i]][unavailable]]
+            add_notice(panel_name(sub_data), vapply(pairs, paste, character(1), collapse = " vs "),
+                       result$reason[unavailable])
+          }
+          adj_p <- result$p
           if (p_adjust_method != "none") {
             ok <- is.finite(adj_p)
             if (any(ok)) {
@@ -1518,7 +1571,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         pairwise_taxa_tests()
       }
 
-      list(plot = p, labels = group_levels, label_size = plot_axis_label_size(base_size, 14),
+      list(plot = p, notices = dplyr::bind_rows(notices), labels = group_levels, label_size = plot_axis_label_size(base_size, 14),
            continuous_x = use_continuous_x, secondary = is_secondary)
     })
 
@@ -1594,6 +1647,23 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         plot_dimensions()
       }, active = is_active_tab)
     }
+
+    output$test_notices <- renderUI({
+      req(comparison_plot_ready())
+      notes <- taxa_plot_base()$notices
+      if (!nrow(notes)) return(NULL)
+      tags$div(class = "app-result-card",
+        tags$h5(icon("circle-info"), " Statistical Test Notice"),
+        tags$div(class = "table-responsive", style = "max-height: 180px;",
+          tags$table(class = "table table-sm mb-0",
+            tags$thead(tags$tr(tags$th("Taxon / Panel"), tags$th("Comparison"), tags$th("Reason"))),
+            tags$tbody(lapply(seq_len(nrow(notes)), function(i) {
+              tags$tr(tags$td(notes$panel[i]), tags$td(notes$comparison[i]), tags$td(notes$reason[i]))
+            }))
+          )
+        )
+      )
+    })
 
     output$taxa_detection_summary <- renderUI({
       req(comparison_plot_ready())

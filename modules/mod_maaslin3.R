@@ -1,19 +1,20 @@
 # Count features separately for each primary contrast, before display filters.
-maaslin3_test_counts <- function(run) {
+maaslin3_test_counts <- function(run, metric = "q") {
   features <- names(run$filtered)
   tab <- run$table
   tab <- tab[tab$metadata %in% run$model$primary, , drop = FALSE]
   lines <- c(paste("Taxa after model filtering:", length(features)),
-             "Primary variable tests (individual q-values)")
+             sprintf("Primary variable tests (individual %s-values)", metric))
   if (!nrow(tab)) return(c(lines, "No primary variable results available."))
   for (term in unique(tab$value)) {
     rows <- tab[tab$value %in% term, , drop = FALSE]
     if (!is.na(term) && nzchar(term)) lines <- c(lines, paste("Term:", term))
     for (model in c("Abundance", "Prevalence")) {
       fit <- rows[tolower(rows$model) %in% tolower(model), , drop = FALSE]
-      valid <- is.finite(fit$qval_individual)
+      values <- fit[[paste0(metric, "val_individual")]]
+      valid <- is.finite(values)
       tested <- length(unique(fit$feature[valid]))
-      significant <- length(unique(fit$feature[valid & fit$qval_individual <= run$settings$q]))
+      significant <- length(unique(fit$feature[valid & values <= run$settings$q]))
       lines <- c(lines, sprintf("  %s | Valid: %d | Unavailable: %d | Significant: %d",
                                 model, tested, length(features) - tested, significant))
     }
@@ -30,27 +31,29 @@ mod_maaslin3_ui <- function(id) {
       hr(),
       differential_group_selectors_ui(ns, primary_id = "primary", show_primary_type = TRUE),
       selectInput(ns("rank"), "4. Taxonomic Level", choices = NULL),
-      numericInput(ns("q"), "5. Significance Threshold (q)", 0.1, min = 0.001, max = 1, step = 0.01),
+      selectInput(ns("metric"), "5. Statistical Metric",
+                  choices = c("Adjusted p-value (q)" = "q", "p-value" = "p"), selected = "q"),
       numericInput(ns("prevalence"), "6. Prevalence Filter (%)", 10, min = 0, max = 100, step = 1),
       numericInput(ns("zero_threshold"), "7. Zero Threshold (%)", 0, min = 0, max = 99.999, step = 0.001),
+      numericInput(ns("q"), "8. Significance Threshold (q)", 0.1, min = 0.001, max = 1, step = 0.01),
       tags$details(
         class = "maaslin3-model-options",
         style = "margin-bottom: 12px;",
         tags$summary(strong("Advanced Options")),
         br(),
-        selectizeInput(ns("covariates"), "8. Additional Covariates (Optional)", choices = NULL,
+        selectizeInput(ns("covariates"), "9. Additional Covariates (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectizeInput(ns("interactions"), "9. Interaction Terms (Optional)", choices = NULL,
+        selectizeInput(ns("interactions"), "10. Interaction Terms (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectizeInput(ns("subject"), "10. Random Intercepts (Optional)", choices = NULL,
+        selectizeInput(ns("subject"), "11. Random Intercepts (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        checkboxInput(ns("depth"), "11. Adjust for Input Read Depth", TRUE),
-        selectizeInput(ns("group"), "12. Group Tests (Optional)", choices = NULL,
+        checkboxInput(ns("depth"), "12. Adjust for Input Read Depth", TRUE),
+        selectizeInput(ns("group"), "13. Group Tests (Optional)", choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectInput(ns("ordered"), "13. Ordered Contrasts (Optional)", choices = c("None" = "")),
+        selectInput(ns("ordered"), "14. Ordered Contrasts (Optional)", choices = c("None" = "")),
         uiOutput(ns("ordered_levels_ui")),
-        selectInput(ns("strata"), "14. Matched Strata (Optional)", choices = c("None" = "")),
-        selectInput(ns("correction"), "Multiple Testing Correction",
+        selectInput(ns("strata"), "15. Matched Strata (Optional)", choices = c("None" = "")),
+        selectInput(ns("correction"), "16. Multiple Testing Correction",
                     c("BH", "BY", "Holm" = "holm", "Bonferroni" = "bonferroni")),
         checkboxInput(ns("median_abundance"), "Median Comparison for Abundance", TRUE),
         checkboxInput(ns("median_prevalence"), "Median Comparison for Prevalence", FALSE),
@@ -141,7 +144,7 @@ mod_maaslin3_ui <- function(id) {
               "Results Table",
               div(
                 style = "margin-top: 12px; margin-bottom: 18px;",
-                p("Abundance effects are relative fold changes among detected samples. Prevalence effects are detection odds ratios. Individual q-values apply to each model. Joint q-values combine evidence across both models."),
+                p("Abundance effects are relative fold changes among detected samples. Prevalence effects are detection odds ratios. Individual tests apply to each model. Joint tests combine evidence across both models."),
                 fluidRow(
                   column(6,
                     selectInput(ns("view"), "Model", c("Abundance", "Prevalence", "All results"), width = "100%"),
@@ -178,6 +181,11 @@ mod_maaslin3_ui <- function(id) {
 
 mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
   moduleServer(id, function(input, output, session) {
+    metric <- reactive(if (identical(input$metric, "p")) "p" else "q")
+    observeEvent(metric(), {
+      updateNumericInput(session, "q", label = sprintf("8. Significance Threshold (%s)", metric()))
+    })
+
     result <- reactiveVal(NULL)
     status <- reactiveVal("")
     running <- reactiveVal(FALSE)
@@ -500,7 +508,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         if (!isTruthy(config$rank)) stop("Select a taxonomic level.")
         spec <- model()
         if (length(config$q) != 1L || !is.finite(config$q) || config$q <= 0 || config$q > 1) {
-          stop("Enter a q-value threshold greater than 0 and at most 1.")
+          stop("Enter a significance threshold greater than 0 and at most 1.")
         }
         if (length(config$prevalence) != 1L || !is.finite(config$prevalence) ||
               config$prevalence < 0 || config$prevalence > 100) {
@@ -634,8 +642,8 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         paste("Median comparison | Abundance:", run$settings$median_abundance,
               "| Prevalence:", run$settings$median_prevalence),
         paste("Augment prevalence model:", run$settings$augment),
-        sprintf("Significance threshold (q): %g", run$settings$q),
-        maaslin3_test_counts(run)
+        sprintf("Significance threshold (%s): %g", metric(), run$settings$q),
+        maaslin3_test_counts(run, metric())
       )
       paste(lines, collapse = "\n")
     })
@@ -665,11 +673,11 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
             paste(
               "The panels separate abundance and prevalence models.",
               "Each point shows a model coefficient relative to its tested null value on the x-axis",
-              "and −log10(individual q-value) on the y-axis.",
-              "The dashed line marks the run's q-value cutoff (%g).",
+              "and −log10(individual %s-value) on the y-axis.",
+              "The dashed line marks the run's %s-value cutoff (%g).",
               "Red and blue indicate positive and negative effects at or below that cutoff."
             ),
-            run$settings$q
+            metric(), metric(), run$settings$q
           )
         )
       } else if (identical(tab, "Results Table")) {
@@ -688,7 +696,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         }
         plot_legend_box(
           "MaAsLin3 association detail",
-          paste(observations, "Effect sizes and individual q-values come from the adjusted model.")
+          paste(observations, sprintf("Effect sizes and individual %s-values come from the adjusted model.", metric()))
         )
       }
     })
@@ -802,27 +810,27 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       models <- c(abundance = "Abundance", prevalence = "Prevalence")
       tab$model_label <- factor(unname(models[tolower(tab$model)]), levels = unname(models))
       tab$effect <- tab$coef - tab$null_hypothesis
-      q <- tab$qval_individual
+      tab$stat_value <- tab[[paste0(metric(), "val_individual")]]
       valid <- !is.na(tab$model_label) & !tab$metadata %in% run$model$group &
-        is.finite(tab$effect) & is.finite(q) & q >= 0 & q <= 1
+        is.finite(tab$effect) & is.finite(tab$stat_value) & tab$stat_value >= 0 & tab$stat_value <= 1
       tab <- tab[valid, , drop = FALSE]
-      validate(need(nrow(tab) > 0L, "No results with finite effects and individual q-values to plot."))
+      validate(need(nrow(tab) > 0L, "No results with finite effects and individual test values to plot."))
 
       threshold <- run$settings$q
-      q <- tab$qval_individual
-      q_floor <- max(.Machine$double.xmin, min(c(q[q > 0], threshold)) / 10)
-      tab$log_q <- -log10(ifelse(q == 0, q_floor, q))
+      values <- tab$stat_value
+      value_floor <- max(.Machine$double.xmin, min(c(values[values > 0], threshold)) / 10)
+      tab$log_value <- -log10(ifelse(values == 0, value_floor, values))
       tab$significance <- factor(
-        ifelse(q > threshold, "Above q cutoff",
+        ifelse(values > threshold, "Above cutoff",
                ifelse(tab$effect >= 0, "Positive effect", "Negative effect")),
-        levels = c("Positive effect", "Negative effect", "Above q cutoff")
+        levels = c("Positive effect", "Negative effect", "Above cutoff")
       )
-      labels <- tab[which(q <= threshold), , drop = FALSE] %>%
+      labels <- tab[which(values <= threshold), , drop = FALSE] %>%
         dplyr::group_by(model_label) %>%
-        dplyr::arrange(qval_individual, dplyr::desc(abs(effect)), .by_group = TRUE) %>%
+        dplyr::arrange(stat_value, dplyr::desc(abs(effect)), .by_group = TRUE) %>%
         dplyr::slice_head(n = 5) %>%
         dplyr::ungroup()
-      ggplot2::ggplot(tab, ggplot2::aes(effect, log_q, colour = significance)) +
+      ggplot2::ggplot(tab, ggplot2::aes(effect, log_value, colour = significance)) +
         ggplot2::geom_vline(xintercept = 0, colour = "grey55", linetype = "dotted") +
         ggplot2::geom_hline(yintercept = -log10(threshold), colour = "grey55", linetype = "dashed") +
         ggplot2::geom_point(alpha = 0.75, size = 2) +
@@ -831,14 +839,14 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         ggplot2::facet_wrap(~ model_label, scales = "free_x", drop = FALSE) +
         ggplot2::scale_colour_manual(values = c("Positive effect" = "#B54443",
                                                 "Negative effect" = "#3568A7",
-                                                "Above q cutoff" = "#808080")) +
+                                                "Above cutoff" = "#808080")) +
         ggplot2::labs(
           x = "Model coefficient minus the tested null value",
-          y = expression(-log[10]("individual q-value")),
+          y = bquote(-log[10](.(paste0("individual ", metric(), "-value")))),
           colour = NULL,
           caption = paste0(
-            sprintf("Dashed line marks the run's q-value cutoff (%g).", threshold),
-            if (any(q == 0)) " Zero q-values are shown above the smallest positive q-value or the cutoff."
+            sprintf("Dashed line marks the run's %s-value cutoff (%g).", metric(), threshold),
+            if (any(values == 0)) " Zero values are shown above the smallest positive value or the cutoff."
           )
         ) +
         ggplot2::theme_bw(base_size = req(input$summary_font)) +
@@ -877,9 +885,10 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (!identical(input$view, "All results")) {
         tab <- tab[tolower(tab$model) %in% tolower(input$view), , drop = FALSE]
       }
-      q_col <- if (identical(input$test, "Joint")) "qval_joint" else "qval_individual"
-      if (isTRUE(input$significant)) tab <- tab[which(tab[[q_col]] <= run$settings$q), , drop = FALSE]
-      tab[order(tab[[q_col]], na.last = TRUE), , drop = FALSE]
+      stat_col <- paste0(metric(), if (identical(input$test, "Joint")) "val_joint" else "val_individual")
+      validate(need(stat_col %in% names(tab), paste("Missing result column:", stat_col)))
+      if (isTRUE(input$significant)) tab <- tab[which(tab[[stat_col]] <= run$settings$q), , drop = FALSE]
+      tab[order(tab[[stat_col]], na.last = TRUE), , drop = FALSE]
     })
 
     output$results <- DT::renderDT({
@@ -887,7 +896,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       test_column <- if (any(nzchar(tab$test_type))) "test_type"
       columns <- c("feature", "metadata", "value", "reference", test_column, "model", "coef", "effect_size",
                    "effect_unit", "null_hypothesis", "pval_individual", "qval_individual",
-                   "qval_joint", "N", "N_not_zero", "error")
+                   "pval_joint", "qval_joint", "N", "N_not_zero", "error")
       table_data <- tab[, intersect(columns, names(tab)), drop = FALSE]
       widget <- DT::datatable(
         table_data, rownames = FALSE, selection = "single",
@@ -940,11 +949,12 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (nrow(fit) != 1L || !is.finite(fit$coef)) return("Model estimate unavailable")
       abundance <- identical(model, "abundance")
       effect <- if (abundance) 2^fit$coef else exp(fit$coef)
-      q <- if (is.finite(fit$qval_individual)) format(fit$qval_individual, digits = 3) else "unavailable"
+      value <- fit[[paste0(metric(), "val_individual")]]
+      value <- if (is.finite(value)) format(value, digits = 3) else "unavailable"
       warning <- if (!is.na(fit$error) && nzchar(fit$error)) paste0(" | ", fit$error) else ""
-      sprintf("Adjusted %s: %s | Individual q: %s%s",
+      sprintf("Adjusted %s: %s | Individual %s: %s%s",
               if (abundance) "fold change" else "odds ratio",
-              format(effect, digits = 3), q, warning)
+              format(effect, digits = 3), metric(), value, warning)
     }
 
     volcano_dimensions <- reactive({
