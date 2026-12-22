@@ -1,7 +1,7 @@
 # SimpleMicrobiome
 
 <p align="center">
-  <img src="www/260617_SimpleMicrobiome_icon.png" alt="SimpleMicrobiome icon" width="200" />
+  <img src="www/261222_SimpleMicrobiome_icon_180.png" alt="SimpleMicrobiome icon" width="180" />
 </p>
 
 [![R](https://img.shields.io/badge/R-4.5.1-276DC3)](https://www.r-project.org/)
@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.4.1**. See the [release notes](docs/releases/2026-12-16-v1.4.1.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.4.2**. See the [release notes](docs/releases/2026-12-23-v1.4.2.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -60,11 +60,10 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.4.1 Highlights
+## v1.4.2 Highlights
 
-- Compare mean distances per sample within and between groups in **Beta Diversity**.
-- Reorder metadata columns and choose sample labels for plots in **Preprocessing**.
-- See why statistical tests are unavailable and customize significance settings in **ANCOM-BC2**.
+- **Alpha Diversity** and **Taxa Comparison** now show which tests apply to paired samples.
+- View package versions and download R session information from **Citation**.
 
 ## How to Use
 

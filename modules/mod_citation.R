@@ -21,6 +21,39 @@ simplemicrobiome_citation_ui <- function() {
   )
 }
 
+citation_package_versions <- function() {
+  packages <- list(
+    "Data Loading / Preprocessing" = c("phyloseq", "readr", "readxl", "vegan", "decontam", "microDecon"),
+    "Metadata Editor" = "phyloseq",
+    "Taxa Bar Plot" = c("phyloseq", "vegan", "plotly"),
+    "Taxa Bubble Plot" = c("phyloseq", "plotly"),
+    "Taxonomic Tree" = c("phyloseq", "ape", "ggtree", "ggtreeExtra", "ggiraph"),
+    "Taxa Comparison" = c("phyloseq", "ggpubr", "ggpattern", "stats"),
+    "Alpha Diversity" = c("phyloseq", "vegan", "ggpubr", "stats"),
+    "Beta Diversity" = c("phyloseq", "vegan", "cluster", "permute"),
+    "ANCOM-BC2" = c("ANCOMBC", "phyloseq"),
+    "MaAsLin2" = c("Maaslin2", "phyloseq"),
+    "MaAsLin3" = c("maaslin3", "phyloseq"),
+    "Random Forest" = c("randomForest", "shapr", "ComplexHeatmap", "phyloseq"),
+    "SPIEC-EASI" = c("SpiecEasi", "NetCoMi", "igraph", "phyloseq"),
+    "SparCC" = c("NetCoMi", "igraph", "phyloseq"),
+    "Association Heatmap" = c("ComplexHeatmap", "circlize", "phyloseq", "stats"),
+    "Taxa Correlogram" = c("phyloseq", "stats", "ggplot2"),
+    "Constrained Ordination (dbRDA / CCA)" = c("vegan", "phyloseq"),
+    "Core & Indicator Taxa" = c("indicspecies", "permute", "ComplexHeatmap", "phyloseq"),
+    "General Visualization / Reporting" = c("shiny", "ggplot2", "ggrepel", "DT")
+  )
+  rows <- utils::stack(packages)
+  versions <- vapply(unique(rows$values), function(pkg) {
+    tryCatch({
+      version <- if (isNamespaceLoaded(pkg)) getNamespaceVersion(pkg) else utils::packageVersion(pkg)
+      as.character(version)
+    }, error = function(e) "Unavailable")
+  }, character(1))
+  data.frame(Module = as.character(rows$ind), Package = rows$values,
+             Version = unname(versions[rows$values]))
+}
+
 mod_citation_ui <- function(id) {
   ns <- NS(id)
   tagList(
@@ -31,6 +64,18 @@ mod_citation_ui <- function(id) {
         strong("Method References"),
         " below and cite the relevant references."
       ),
+      hr(),
+      h4("Software Versions"),
+      textOutput(ns("runtime")),
+      p("Versions reflect the current R environment. Each module lists key packages, including optional tools. ",
+        "The list does not track which tools you used."),
+      tags$details(
+        tags$summary("Package Versions by Module"),
+        div(class = "table-responsive", style = "max-height: 420px;",
+            tableOutput(ns("versions")))
+      ),
+      br(),
+      downloadButton(ns("session_info"), "Download Session Info (.txt)"),
       hr(),
       h4("Method References"),
       p("References are grouped by module (APA style)."),
@@ -55,8 +100,26 @@ mod_citation_ui <- function(id) {
 }
 
 ## Server
-mod_citation_server <- function(id) {
+mod_citation_server <- function(id, app_version) {
   moduleServer(id, function(input, output, session) {
+    runtime <- paste("SimpleMicrobiome", app_version, "|", R.version.string)
+    versions <- reactive(citation_package_versions())
+    output$runtime <- renderText(runtime)
+    output$versions <- renderTable(versions(), striped = TRUE, spacing = "xs")
+    output$session_info <- downloadHandler(
+      filename = function() paste0("SimpleMicrobiome-session-", Sys.Date(), ".txt"),
+      contentType = "text/plain",
+      content = function(file) {
+        table <- utils::capture.output(utils::write.table(
+          versions(), sep = "\t", row.names = FALSE, quote = FALSE
+        ))
+        writeLines(c(runtime, format(Sys.time(), tz = "UTC", usetz = TRUE), "",
+                     "Key packages by module (includes optional tools, no usage tracking)",
+                     table, "", "R session at download time",
+                     utils::capture.output(utils::sessionInfo())), file)
+      }
+    )
+
     citations_by_module <- list(
       "Data Loading / Preprocessing" = c(
         "McMurdie, P. J., & Holmes, S. (2013). phyloseq: An R package for reproducible interactive analysis and graphics of microbiome census data. PLOS ONE, 8(4), e61217. https://doi.org/10.1371/journal.pone.0061217",

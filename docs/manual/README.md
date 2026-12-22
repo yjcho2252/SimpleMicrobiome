@@ -1,5 +1,10 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.4.2 Highlights
+
+- Enable **Within-Subject Pairing** in **Alpha Diversity** or **Taxa Comparison** to see paired test names. For three or more groups, use the Friedman test for the overall comparison.
+- Open **Citation → Software Versions** to check package versions by module. Select **Download Session Info (.txt)** to save the app and R environment details.
+
 ## v1.4.1 Highlights
 
 - Select **Beta Diversity → Dissimilarity** to view each sample’s mean distance within or between groups.

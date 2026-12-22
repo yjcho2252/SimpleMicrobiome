@@ -1,3 +1,12 @@
+alpha_stat_choices <- function(paired = FALSE) {
+  labels <- if (paired) {
+    c("Wilcoxon signed-rank", "Paired t-test", "Friedman")
+  } else {
+    c("Wilcoxon", "T-test", "Kruskal-Wallis")
+  }
+  setNames(c("wilcox.test", "t.test", "kruskal.test"), labels)
+}
+
 ## UI
 mod_alpha_ui <- function(id) {
   ns <- NS(id)
@@ -75,9 +84,7 @@ mod_alpha_ui <- function(id) {
           ),
 
           selectInput(ns("stat_method"), "Statistical Method",
-                      choices = c("Wilcoxon" = "wilcox.test",
-                                  "T-test" = "t.test",
-                                  "Kruskal-Wallis" = "kruskal.test"),
+                      choices = alpha_stat_choices(),
                       selected = "wilcox.test"),
           selectInput(
             ns("p_adjust_method"),
@@ -173,6 +180,12 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       }
       current_tab <- tryCatch(active_tab(), error = function(e) NULL)
       identical(current_tab, "Alpha Diversity")
+    })
+
+    observeEvent(input$enable_within_subject_pairing, {
+      updateSelectInput(session, "stat_method",
+                        choices = alpha_stat_choices(isTRUE(input$enable_within_subject_pairing)),
+                        selected = input$stat_method)
     })
 
     observeEvent(input$stat_method, {
@@ -383,7 +396,8 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       alpha_long <- request$data
       x_axis_col <- request$x_axis
       group_levels <- request$groups
-      all_comps <- utils::combn(group_levels, 2, simplify = FALSE)
+      pairwise <- request$method %in% c("wilcox.test", "t.test")
+      if (pairwise) all_comps <- utils::combn(group_levels, 2, simplify = FALSE)
       p_adjust_method <- request$adjust
       if (is.null(p_adjust_method) || !p_adjust_method %in% c("none", "holm", "BH", "bonferroni")) {
         p_adjust_method <- "none"
@@ -405,7 +419,13 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
 
       for (sub_data in facet_data) {
         if (nrow(sub_data) == 0) next
-        if (identical(request$method, "friedman.test") && request$paired) {
+        if (identical(request$method, "kruskal.test")) {
+          overall <- tryCatch(
+            stats::kruskal.test(sub_data$Value, sub_data[[x_axis_col]]),
+            error = function(e) NULL
+          )
+        } else if (identical(request$method, "friedman.test")) {
+          if (!request$paired) next
           paired_subjects <- sub_data[!is.na(sub_data$SubjectID) & nzchar(sub_data$SubjectID), , drop = FALSE]
           if (nrow(paired_subjects) == 0) next
           paired_subjects$SubjectID <- as.character(paired_subjects$SubjectID)
@@ -418,26 +438,17 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
             dplyr::group_by(SubjectID) %>%
             dplyr::filter(dplyr::n_distinct(Group) == expected_groups) %>%
             dplyr::ungroup()
-          kw_res <- tryCatch(
+          overall <- tryCatch(
             stats::friedman.test(Value ~ Group | SubjectID, data = paired_subjects),
             error = function(e) NULL
           )
-          if (!is.null(kw_res) && is.finite(kw_res$p.value)) {
-            observed_groups <- group_levels[group_levels %in% paired_subjects$Group]
-            ann_df <- data.frame(
-              group1 = observed_groups[1L],
-              group2 = observed_groups[2L],
-              p.adj = kw_res$p.value,
-              stringsAsFactors = FALSE
-            )
-            ann_df$p.signif <- signif_mark(ann_df$p.adj)
-            ann_df$p.format <- paste0('"p-value" == ', format_plot_p_value(ann_df$p.adj))
-            for (fv in facet_vars) {
-              ann_df[[fv]] <- sub_data[[fv]][1]
-            }
-            row_idx <- row_idx + 1L
-            annotation_rows[[row_idx]] <- ann_df
-          }
+        }
+        if (!pairwise) {
+          if (is.null(overall) || !is.finite(overall$p.value)) next
+          ann_df <- data.frame(
+            p.adj = overall$p.value,
+            p.format = paste0('"p-value" == ', format_plot_p_value(overall$p.value))
+          )
         } else {
           comp_pvals <- vapply(all_comps, function(this_comp) {
             if (!request$paired) {
@@ -501,13 +512,10 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
           )
           ann_df$p.signif <- vapply(ann_df$p.adj, signif_mark, character(1))
           ann_df$p.format <- vapply(ann_df$p.adj, format_plot_p_value, character(1))
-          for (fv in facet_vars) {
-            ann_df[[fv]] <- sub_data[[fv]][1]
-          }
-
-          row_idx <- row_idx + 1L
-          annotation_rows[[row_idx]] <- ann_df
         }
+        for (fv in facet_vars) ann_df[[fv]] <- sub_data[[fv]][1]
+        row_idx <- row_idx + 1L
+        annotation_rows[[row_idx]] <- ann_df
       }
 
       annotation_rows <- annotation_rows[seq_len(row_idx)]

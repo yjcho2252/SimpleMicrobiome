@@ -200,7 +200,11 @@ mod_taxa_comparison_ui <- function(id) {
             h4(icon("sliders"), "Statistical Testing", style = "display: inline; margin: 0;")
           ),
           br(),
-          checkboxInput(ns("show_p_val"), "p-value Bars", value = TRUE),
+          conditionalPanel(
+            condition = sprintf("!input['%s']", ns("show_trend_line")),
+            checkboxInput(ns("show_overall"), "Show Kruskal-Wallis p-value (3+ groups)", FALSE)
+          ),
+          checkboxInput(ns("show_p_val"), "Pairwise p-value Bars", value = TRUE),
           conditionalPanel(
             condition = sprintf("input['%s'] == true", ns("show_p_val")),
             checkboxInput(ns("show_sig_only"), "Only p-values < 0.05", value = TRUE),
@@ -208,7 +212,7 @@ mod_taxa_comparison_ui <- function(id) {
           ),
           selectInput(
             ns("stat_method"),
-            "Statistical Method",
+            "Pairwise Statistical Method",
             choices = c(
               "Wilcoxon" = "wilcox.test",
               "T-test" = "t.test"
@@ -309,6 +313,19 @@ mod_taxa_comparison_ui <- function(id) {
 }
 
 ## Server
+taxa_overall_p <- function(values, groups, subjects = NULL) {
+  if (is.null(subjects)) return(stats::kruskal.test(values, groups)$p.value)
+
+  # Reduce replicate measurements before retaining complete subject blocks.
+  valid <- !is.na(subjects) & nzchar(as.character(subjects))
+  if (!any(valid)) return(NA_real_)
+  blocks <- tapply(values[valid], list(as.character(subjects[valid]), as.character(groups[valid])),
+                   stats::median, na.rm = TRUE)
+  blocks <- blocks[complete.cases(blocks), , drop = FALSE]
+  if (nrow(blocks) < 2L || ncol(blocks) < 3L) return(NA_real_)
+  stats::friedman.test(blocks)$p.value
+}
+
 # Keep the reason beside each p-value in both inline and queued panel results.
 taxa_pairwise_results <- function(request) {
   skipped <- function(reason) list(p = NA_real_, reason = reason)
@@ -376,6 +393,14 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
   moduleServer(id, function(input, output, session) {
     is_preview <- !is.null(preview)
     if (is_preview) input <- preview$input
+    if (!is_preview) observeEvent(input$enable_longitudinal, {
+      paired <- isTRUE(input$enable_longitudinal)
+      labels <- if (paired) c("Wilcoxon signed-rank", "Paired t-test") else c("Wilcoxon", "T-test")
+      updateSelectInput(session, "stat_method", choices = setNames(c("wilcox.test", "t.test"), labels),
+                        selected = input$stat_method)
+      method <- if (paired) "Friedman" else "Kruskal-Wallis"
+      updateCheckboxInput(session, "show_overall", label = paste("Show", method, "p-value (3+ groups)"))
+    })
     tax_level <- reactive(if (is_preview) preview$selection()$rank else input$tax_level)
     primary_group <- reactive(if (is_preview) preview$selection()$primary_group else input$group_var)
     secondary_group <- reactive({
@@ -694,30 +719,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
                 }
               }
             } else if (n_groups > 2) {
-              if (!has_subject) {
-                stats::kruskal.test(AbundancePlot ~ Group)$p.value
-              } else {
-                sub_df <- dplyr::cur_data_all()
-                valid_subject <- !is.na(sub_df[[subject_col]]) & nzchar(as.character(sub_df[[subject_col]]))
-                sub_df <- sub_df[valid_subject, , drop = FALSE]
-                if (nrow(sub_df) == 0) {
-                  return(NA_real_)
-                }
-                sub_df$Subject <- as.character(sub_df[[subject_col]])
-                sub_df$Group <- factor(sub_df$Group)
-                sub_df <- sub_df %>%
-                  dplyr::group_by(Subject, Group) %>%
-                  dplyr::summarise(AbundancePlot = stats::median(AbundancePlot, na.rm = TRUE), .groups = "drop")
-                expected_groups <- dplyr::n_distinct(sub_df$Group)
-                sub_df <- sub_df %>%
-                  dplyr::group_by(Subject) %>%
-                  dplyr::filter(dplyr::n_distinct(Group) == expected_groups) %>%
-                  dplyr::ungroup()
-                if (dplyr::n_distinct(sub_df$Subject) <= 1 || dplyr::n_distinct(sub_df$Group) <= 2) {
-                  return(NA_real_)
-                }
-                stats::friedman.test(AbundancePlot ~ Group | Subject, data = sub_df)$p.value
-              }
+              taxa_overall_p(AbundancePlot, Group, if (has_subject) .data[[subject_col]])
             } else {
               NA_real_
             }
@@ -740,7 +742,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       out_stats
     },
     helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data,
-                   taxa_detection_counts = taxa_detection_counts))
+                   taxa_detection_counts = taxa_detection_counts, taxa_overall_p = taxa_overall_p))
     
     tax_level_ps_raw <- queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
       req(opened())
@@ -1102,8 +1104,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       show_pairs <- isTRUE(input$show_p_val) && !(is_preview && use_continuous_x)
       show_trend <- !is_preview && isTRUE(input$show_trend_line)
+      show_overall <- !is_preview && !show_trend && isTRUE(input$show_overall) && num_groups >= 3L
       facet_vars <- if (is_secondary) c("PrimaryGroup", "Taxa") else "Taxa"
-      if (show_pairs || show_trend) {
+      if (show_pairs || show_trend || show_overall) {
         totals <- taxa_detection_totals()
         low <- totals[totals$prevalence < min_prevalence(), , drop = FALSE]
         if (nrow(low)) {
@@ -1122,7 +1125,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         ggplot2::scale_y_continuous(
           breaks = y_breaks,
           labels = y_labels_fn,
-          expand = ggplot2::expansion(mult = c(0, 0.08))
+          expand = ggplot2::expansion(mult = c(0, if (show_overall) 0.25 else 0.08))
         ) +
         ggplot2::theme_bw(base_size = base_size) +
         plot_axis_label_theme(base_size, 14) +
@@ -1566,9 +1569,32 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           )
         }
 
-        # Do not add the overall test label (e.g., "t-test, p=...") to avoid duplicate p-value text.
       } else {
         pairwise_taxa_tests()
+      }
+
+      if (show_overall) {
+        method <- if (enable_longitudinal) "Friedman" else "Kruskal-Wallis"
+        eligible <- dplyr::filter(test_df, Taxa %in% testable_taxa())
+        panels <- split(eligible, interaction(eligible[facet_vars], drop = TRUE))
+        labels <- lapply(panels, function(panel) {
+          if (dplyr::n_distinct(panel$Group) < 3L) return(NULL)
+          pv <- if (enable_longitudinal && !has_subject) NA_real_ else
+            taxa_overall_p(panel$AbundancePlot, panel$Group, if (has_subject) panel$LongitudinalSubject)
+          if (!is.finite(pv)) {
+            add_notice(panel_name(panel), method, "Overall test unavailable. Check groups and subject IDs.")
+            return(NULL)
+          }
+          row <- panel[1L, facet_vars, drop = FALSE]
+          row$label <- sprintf("%s p = %.3g", method, pv)
+          row
+        })
+        labels <- dplyr::bind_rows(labels)
+        if (nrow(labels)) {
+          p <- p + ggplot2::geom_text(data = labels, ggplot2::aes(label = label),
+            x = -Inf, y = Inf, hjust = -0.03, vjust = 1.2, inherit.aes = FALSE,
+            size = max(2, base_size / 3.5))
+        }
       }
 
       list(plot = p, notices = dplyr::bind_rows(notices), labels = group_levels, label_size = plot_axis_label_size(base_size, 14),
@@ -1898,7 +1924,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         NULL
       )
       pairwise_sentence <- if (isTRUE(input$show_p_val)) {
-        test_label <- if (identical(input$stat_method, "t.test")) "t-test" else "Wilcoxon test"
+        test_label <- if (identical(input$stat_method, "t.test")) {
+          if (isTRUE(input$enable_longitudinal)) "paired t-test" else "t-test"
+        } else if (isTRUE(input$enable_longitudinal)) "Wilcoxon signed-rank test" else "Wilcoxon rank-sum test"
         paste0(
           " When shown, brackets summarize pairwise comparisons using the ", test_label, ".",
           if (is.null(correction)) {
@@ -1947,6 +1975,11 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
             ". The y-axis represents ",
             abundance_label,
             ".",
+            if (isTRUE(input$show_overall) && !isTRUE(input$show_trend_line)) {
+              paste0(" Overall labels show unadjusted ",
+                     if (isTRUE(input$enable_longitudinal)) "Friedman" else "Kruskal-Wallis",
+                     " p-values for panels with at least three groups.")
+            },
             pairwise_sentence,
             taxa_filter_sentence,
             longitudinal_sentence,

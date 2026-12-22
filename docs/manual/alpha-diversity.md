@@ -82,7 +82,8 @@ All four indices are selected by default. Expand **Index Selection** to change t
 
 ### Statistical Method
 
-- **Options**: `Wilcoxon`, `T-test`, `Kruskal-Wallis`
+- **Independent groups**: `Wilcoxon`, `T-test`, `Kruskal-Wallis`
+- **Paired groups**: `Wilcoxon signed-rank`, `Paired t-test`, `Friedman`
 - **When to use**:
   - `Wilcoxon`: safer for non-normal/skewed distributions.
   - `T-test`: use when normality/variance assumptions are acceptable.

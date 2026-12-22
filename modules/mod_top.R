@@ -5,6 +5,7 @@ mod_top_ui <- function(id) {
 
   recent_count <- 5L
   version_history <- c(
+    "261223: v1.4.2 - Clarified paired tests in Alpha Diversity and Taxa Comparison. Added package versions and a session info download to Citation.",
     "261216: v1.4.1 - Added sample-wise dissimilarity plots in Beta Diversity. Reorder metadata columns, choose sample labels and see why statistical tests are unavailable.",
     "261213: v1.4.0 - Added Taxonomic Tree to explore abundance and highlight significant taxa across lineages. Added metadata editing and expanded differential abundance settings.",
     "261212: v1.3.8 - Added reusable Beta Diversity cluster assignments and clearer Global BEST results. Refined plot and analysis controls, and labeled method references by feature.",
@@ -58,12 +59,20 @@ mod_top_ui <- function(id) {
         "#", ns("top_wrap"), " .top-title {",
         "  display: inline-flex;",
         "  align-items: center;",
+        "  gap: 12px;",
         "  margin-bottom: 14px;",
         "}",
         "#", ns("top_wrap"), " .top-title img {",
-        "  height: 42px;",
-        "  width: auto;",
+        "  height: 44px;",
+        "  width: 44px;",
         "  display: block;",
+        "}",
+        "#", ns("top_wrap"), " .top-title-name {",
+        "  font-size: 28px;",
+        "  font-weight: 700;",
+        "  color: #2c3e50;",
+        "  letter-spacing: 0.01em;",
+        "  line-height: 1;",
         "}",
         "#", ns("top_wrap"), " .top-subtitle {",
         "  font-size: 14px;",
@@ -144,7 +153,8 @@ mod_top_ui <- function(id) {
         class = "top-hero",
         div(
           class = "top-title",
-          tags$img(src = "brand-wordmark-dark.svg", alt = "SimpleMicrobiome")
+          tags$img(src = "favicon.svg", alt = ""),
+          tags$span("SimpleMicrobiome", class = "top-title-name")
         ),
         p(
           class = "top-subtitle",

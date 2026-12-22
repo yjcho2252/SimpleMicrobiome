@@ -1,4 +1,5 @@
 library(shiny)
+simplemicrobiome_version <- "v1.4.2"
 library(phyloseq)
 library(tidyverse)
 library(ANCOMBC)
@@ -77,11 +78,12 @@ ui <- page_navbar(
     "go_home",
     label = tagList(
       tags$img(
-        src = "brand-wordmark.svg",
-        alt = "SimpleMicrobiome",
-        style = "height: 30px; width: auto; display: block;"
+        src = "favicon.svg",
+        alt = "",
+        class = "navbar-brand-icon"
       ),
-      tags$span("v1.4.1", class = "navbar-app-version")
+      tags$span("SimpleMicrobiome", class = "navbar-brand-name"),
+      tags$span(simplemicrobiome_version, class = "navbar-app-version")
     ),
     style = "display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; padding: 0;"
   ),
@@ -94,8 +96,10 @@ ui <- page_navbar(
   ),
   header = tagList(tags$head(
     tags$title("SimpleMicrobiome"),
-    tags$link(rel = "icon", type = "image/png", sizes = "64x64", href = "260617_SimpleMicrobiome_icon_64.png"),
-    tags$link(rel = "shortcut icon", type = "image/png", href = "260617_SimpleMicrobiome_icon_64.png"),
+    tags$link(rel = "icon", type = "image/svg+xml", href = "favicon.svg"),
+    tags$link(rel = "icon", type = "image/png", sizes = "32x32", href = "261222_SimpleMicrobiome_icon_32.png"),
+    tags$link(rel = "icon", type = "image/png", sizes = "64x64", href = "261222_SimpleMicrobiome_icon_64.png"),
+    tags$link(rel = "apple-touch-icon", sizes = "180x180", href = "261222_SimpleMicrobiome_icon_180.png"),
     tags$script(src = "plot-scroll-layout.js", defer = NA),
     tags$script(src = "plot-size-controls.js", defer = NA),
     tags$script(src = "analysis-queue-display.js", defer = NA),
@@ -388,6 +392,9 @@ ui <- page_navbar(
       .navbar { min-height: 40px; z-index: 1030; }
       .navbar-brand { font-size: 15px; padding-top: 6px; padding-bottom: 6px; line-height: 1.1; }
       .navbar-app-version { color: #fff; font-size: 11px; white-space: nowrap; }
+      #go_home, #go_home .action-label { display: inline-flex; align-items: center; gap: 0.4rem; }
+      .navbar-brand-icon { height: 26px; width: 26px; display: block; }
+      .navbar-brand-name { color: #fff; font-size: 18px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap; }
       .navbar .container-fluid { gap: 0.2rem; }
       .navbar-brand { margin-right: 0.2rem !important; }
       .navbar-nav .nav-link { font-size: 13px; padding-top: 6px; padding-bottom: 6px; line-height: 1.1; }
@@ -614,7 +621,7 @@ server <- function(input, output, session) {
   mod_upset_server("mod_upset", ps_obj_filtered_raw, plot_order,
                    active = reactive(identical(active_tab(), "mod_upset")))
   mod_biplot_server("mod_biplot", ps_obj_filtered_raw, meta_vars)
-  mod_citation_server("mod_citation")
+  mod_citation_server("mod_citation", simplemicrobiome_version)
   mod_top_server("mod_top")
   
   observeEvent(input[["mod_fileload-reset_all_app"]], {

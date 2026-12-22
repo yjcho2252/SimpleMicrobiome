@@ -589,18 +589,13 @@ draw_taxonomic_tree <- function(d, mode, scale, gap, labels, layout = "fan",
       if (k > n) p <- p + ggtree::geom_hilight(node = k, fill = colors[outer[match(k, phy$clades)]], alpha = .12)
     }
   }
-  if (labels) {
-    p$data$tip_name <- paths[[ncol(paths)]][match(p$data$label, ids)]
-    p <- p + ggtree::geom_tiplab(aes(label = tip_name), size = 2.3 * font_scale,
-                                 family = family, colour = "grey20")
-  }
   # External panels join by unique tip IDs, independent of the displayed names.
   # Discrete fruit tracks apply offset twice and measure from the last center.
   # Bars instead start at the previous extent and apply offset once.
   uniform <- mode == "heat"
   spacing <- if (uniform) .012 else .035
   tile_offset <- function(distance) if (uniform) (distance + ring_width / 2) / 2 else distance
-  offset <- if (labels) .45 else spacing
+  offset <- spacing
   tile <- function(plot, category, palette, title, offset, width, legend = TRUE) {
     if (uniform) width <- ring_width
     tab <- data.frame(tip = ids, track = title, category = category)
@@ -808,12 +803,35 @@ draw_taxonomic_tree <- function(d, mode, scale, gap, labels, layout = "fan",
   totals <- d$totals[names(colors), , drop = FALSE]
   key <- if (length(groups) > 2L) names(colors) else
     paste(names(colors), apply(totals, 1, function(x) paste(sprintf("%.1f%%", x), collapse = " / ")))
+  tip_colors <- unname(colors[outer])
   names(colors) <- key
   p <- tile(p, key[match(outer, rownames(totals))], colors, d$outer, next_offset, .045)
   p <- p + labs(caption = note) + plot_legend_theme() +
     theme(text = element_text(family = family, size = base_size), legend.position = "right",
     legend.key.size = grid::unit(3.6, "mm"), plot.margin = ggplot2::margin(4, 8, 8, 2))
   if (layout %in% c("fan", "circular")) p$coordinates <- tree_polar_coord(p$coordinates)
+  if (labels) {
+    # Measure the final tile edge after all optional tracks have been laid out.
+    built <- ggplot2::ggplot_build(p)
+    edge <- max(built$data[[length(p$layers)]]$xmax)
+    tips <- nodes[match(ids, nodes$label), ]
+    tip_names <- paths[[ncol(paths)]]
+    polar <- layout != "rectangular"
+    angle <- rep(0, n)
+    if (polar) {
+      point <- p$coordinates$transform(data.frame(x = edge, y = tips$y),
+                                       built$layout$panel_params[[1]])
+      angle <- atan2(point$y - .5, point$x - .5) * 180 / pi
+    }
+    left <- abs(angle) > 90
+    # Reserve space for the longest name at the current tree and font sizes.
+    fraction <- min(.75, max(nchar(tip_names, type = "width")) * font_scale /
+                      (zoom * (if (polar) 58 else 130)))
+    p <- p + ggplot2::annotate("text", x = edge * 1.015, y = tips$y, label = tip_names,
+      angle = ifelse(left, angle + 180, angle), hjust = as.numeric(left),
+      size = 2.3 * font_scale, family = family, colour = tip_colors) +
+      ggplot2::expand_limits(x = edge * 1.015 / (1 - fraction))
+  }
   if (layout == "fan" && gap > 0 && ring_labels) {
     titles <- c(if (d$inner != "None") d$inner,
                 switch(mode, all = "Mean RA", paired = "Paired RA", rings = groups,

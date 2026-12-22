@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-23] v1.4.2
+
+- Clarified paired test names and overall p-values in Alpha Diversity and Taxa Comparison.
+- Added software version reporting and session downloads to Citation. Refined plot colors and tree label spacing. See the [release notes](docs/releases/2026-12-23-v1.4.2.md).
+
 ## [2026-12-16] v1.4.1
 
 - Added within-group and between-group dissimilarity plots showing mean distances per sample.

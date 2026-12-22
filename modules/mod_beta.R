@@ -386,7 +386,8 @@ beta_sample_means <- function(distance, metadata, primary, secondary, subject, d
                    levels = c("Within-group", "Between-group")),
     Stratum = strata[sample_index],
     Comparison = factor(keys, levels = paste(idx$left, idx$right), labels = make.unique(labels)),
-    Group = ifelse(a == b, levels(group)[a], NA_character_)
+    GroupLeft = levels(group)[left],
+    GroupRight = levels(group)[right]
   )
 }
 
@@ -395,14 +396,21 @@ beta_mean_plot <- function(means, colors, metric, level, base_size, dot_size, fa
     largest <- max(dplyr::count(means, Stratum, Comparison)$n)
     dot_size <- max(0.5, min(4, 24 / sqrt(largest)))
   }
-  ggplot2::ggplot(means, ggplot2::aes(Comparison, Distance, fill = Group)) +
+  pairs <- means[!duplicated(means$Comparison), ]
+  left <- colors[pairs$GroupLeft]
+  right <- colors[pairs$GroupRight]
+  # Average RGB channels once per comparison, including identical within-group colors.
+  channels <- (grDevices::col2rgb(left) + grDevices::col2rgb(right)) / 2
+  fills <- grDevices::rgb(t(channels) / 255)
+  names(fills) <- as.character(pairs$Comparison)
+  ggplot2::ggplot(means, ggplot2::aes(Comparison, Distance, fill = Comparison)) +
     ggplot2::geom_boxplot(color = "black", outlier.shape = NA, alpha = 0.7, box.linewidth = 0.45) +
     ggplot2::geom_point(
-      ggplot2::aes(fill = ggplot2::stage(start = Group, after_scale = colorspace::darken(fill, 0.25))),
+      ggplot2::aes(fill = ggplot2::stage(start = Comparison, after_scale = colorspace::darken(fill, 0.25))),
       position = ggplot2::position_jitter(width = 0.1, height = 0, seed = 42),
       shape = 21, colour = "white", stroke = 0.25, alpha = 0.8, size = dot_size
     ) +
-    ggplot2::scale_fill_manual(values = colors, na.value = "#ABB2BC", guide = "none") +
+    ggplot2::scale_fill_manual(values = fills, guide = "none") +
     ggplot2::facet_grid(if (faceted) Stratum ~ Panel else . ~ Panel, scales = "free_x", space = "free_x") +
     ggplot2::labs(title = paste0("Dissimilarity (", level, " Level)"), x = NULL,
                   y = paste("Mean", metric, if (metric == "Bray-Curtis") "dissimilarity" else "distance")) +
