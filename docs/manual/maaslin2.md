@@ -85,7 +85,7 @@ Expand **Plot Size** to adjust **Plot Width (px)** and **Plot Height (px)**. The
 
 ## Results and Exports
 
-Under **Download**, use **Heatmap (PNG)**, **Volcano plot (PNG)**, or **Bar plot (PNG)** to save a figure. **Results table (TSV)** exports the results table with p-values and q-values at their original precision. Other numeric columns are rounded to two decimal places.
+Under **Download**, use **Heatmap (PNG)**, **Volcano plot (PNG)**, **Bar plot (PNG)**, or **Forest plot (PNG)** to save a figure. **Results table (TSV)** exports the results table with p-values and q-values at their original precision. Other numeric columns are rounded to two decimal places.
 
 ### Summary Plot
 
@@ -107,6 +107,11 @@ Under **Download**, use **Heatmap (PNG)**, **Volcano plot (PNG)**, or **Bar plot
 - If no significant rows are available, the plot falls back to the top 10 finite log2FC rows.
 - The number printed beside each bar is the selected statistical metric (`q-value` or `p-value`).
 - For a continuous predictor, bars use the model coefficient and are ranked by its absolute magnitude.
+
+### Forest plot
+
+- Points show regression coefficients and lines show approximate 95% Wald confidence intervals. Each panel shows up to 10 taxa ranked by absolute coefficient, regardless of the display threshold.
+- The intervals do not account for multiple testing. Use q-values to assess significance across taxa.
 
 ### Table and Association Detail
 

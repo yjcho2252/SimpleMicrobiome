@@ -1,22 +1,17 @@
 library(shiny)
-simplemicrobiome_version <- "v1.4.2"
+simplemicrobiome_version <- "v1.4.3"
 library(phyloseq)
 library(tidyverse)
-library(ANCOMBC)
 library(DT)
 library(bslib)
 library(ggplot2)
 library(ggiraph)
 library(ggpubr)
 library(shinyWidgets)
-library(Maaslin2)
-library(maaslin3)
-library(microbiome)
 library(cluster)
 library(vegan)
 library(randomForest)
 library(ComplexHeatmap)
-library(NetCoMi)
 library(igraph)
 library(ggraph)
 library(ggrepel)
@@ -26,6 +21,7 @@ library(httr2)
 library(readr)
 library(dplyr)
 library(microDecon)
+# ANCOMBC, Maaslin2, maaslin3, and NetCoMi are slow to load. Call them with `pkg::` so they load on first use.
 
 app_script_path <- tryCatch({
   normalizePath(sys.frame(1)$ofile, winslash = "/", mustWork = FALSE)
@@ -545,6 +541,11 @@ ui <- page_navbar(
 
 ## App Server
 server <- function(input, output, session) {
+  # Compiling every module server delays the first session by about 10 seconds.
+  # Pause the JIT compiler during setup. Functions still compile later when they are reused.
+  jit_level <- compiler::enableJIT(0)
+  on.exit(compiler::enableJIT(jit_level), add = TRUE)
+
   observeEvent(input$go_home, {
     updateTabsetPanel(session, inputId = "tab_panel_main", selected = "Top")
   })

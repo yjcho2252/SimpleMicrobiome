@@ -107,7 +107,7 @@ Under **Download**, choose **Heatmap (PNG)**, **Volcano plot (PNG)**, **Bar plot
 
 ### Forest plot
 
-- The forest plot shows log fold-change estimates and one standard error on each side, with up to 10 taxa per contrast. The forest plot can be downloaded as PNG.
+- Points show adjusted log fold changes for up to 10 taxa per contrast. Lines show approximate 95% Wald confidence intervals. Teal marks taxa that ANCOM-BC2 identifies as differentially abundant.
 
 ### Table
 

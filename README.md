@@ -12,7 +12,7 @@ SimpleMicrobiome is an R Shiny application for downstream microbiome analysis wi
 It integrates data loading, preprocessing, taxa profiling, diversity, differential abundance, network analysis, and association analysis in a single workflow.
 Public app: https://simplemicrobiome.mglab.org/
 
-Current version **v1.4.2**. See the [release notes](docs/releases/2026-12-23-v1.4.2.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
+Current version **v1.4.3**. See the [release notes](docs/releases/2026-12-27-v1.4.3.md), [changelog](CHANGELOG.md), [user manual](docs/manual/README.md), and [versioning policy](CONTRIBUTING.md#versioning-policy).
 
 ## About the App
 
@@ -46,7 +46,7 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
   - **Constrained Ordination** uses dbRDA or CCA to model community composition with primary, additional, and conditioning variables. Plots can show taxa scores, explanatory vectors, and marginal densities.
 - **Differential Abundance**
   - **ANCOM-BC2** tests differential abundance and provides forest plots, contrast heatmaps, and sample-level plots linked to the results.
-  - **MaAsLin2** tests multivariable associations with categorical or continuous predictors and provides association heatmaps and sample-level plots.
+  - **MaAsLin2** tests multivariable associations with categorical or continuous predictors and provides forest plots, association heatmaps, and sample-level plots.
   - **MaAsLin3** models abundance among detected samples and prevalence of detection. It provides summary and volcano plots, a filterable results table, and row-linked plots for both models.
   - **Random Forest** supports classification and regression with validation, feature importance, and SHAP visualizations.
 - **Network**
@@ -60,10 +60,10 @@ Na, S.-I., Kim, J., Kim, S.-Y., Park, J., & Cho, Y.-J. (2026). SimpleMicrobiome:
 - **Citation**
   - SimpleMicrobiome publication and method/package references
 
-## v1.4.2 Highlights
+## v1.4.3 Highlights
 
-- **Alpha Diversity** and **Taxa Comparison** now show which tests apply to paired samples.
-- View package versions and download R session information from **Citation**.
+- The new **MaAsLin2** forest plot and the updated **ANCOM-BC2** forest plot show approximate 95% confidence intervals. Both are available as PNG files.
+- The app now loads several analysis packages on first use to reduce startup time.
 
 ## How to Use
 

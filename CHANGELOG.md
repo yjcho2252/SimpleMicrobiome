@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [2026-12-27] v1.4.3
+
+- Added MaAsLin2 forest plots with PNG export. Forest plots in MaAsLin2 and ANCOM-BC2 now show approximate 95% confidence intervals.
+- Reduced startup work by loading selected analysis packages on demand. See the [release notes](docs/releases/2026-12-27-v1.4.3.md).
+
 ## [2026-12-23] v1.4.2
 
 - Clarified paired test names and overall p-values in Alpha Diversity and Taxa Comparison.

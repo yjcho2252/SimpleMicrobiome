@@ -5,6 +5,7 @@ mod_top_ui <- function(id) {
 
   recent_count <- 5L
   version_history <- c(
+    "261227: v1.4.3 - Added MaAsLin2 forest plots and updated ANCOM-BC2 forest plots. Both show approximate 95% confidence intervals. Streamlined app startup.",
     "261223: v1.4.2 - Clarified paired tests in Alpha Diversity and Taxa Comparison. Added package versions and a session info download to Citation.",
     "261216: v1.4.1 - Added sample-wise dissimilarity plots in Beta Diversity. Reorder metadata columns, choose sample labels and see why statistical tests are unavailable.",
     "261213: v1.4.0 - Added Taxonomic Tree to explore abundance and highlight significant taxa across lineages. Added metadata editing and expanded differential abundance settings.",

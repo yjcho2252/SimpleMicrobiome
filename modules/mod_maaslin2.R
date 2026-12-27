@@ -142,6 +142,7 @@ mod_maaslin2_ui <- function(id) {
           ns, "run_maaslin2_btn",
           differential_download_button(ns("download_association_heatmap"), "Heatmap (PNG)"),
           differential_download_button(ns("download_volcano"), "Volcano plot (PNG)"),
+          differential_download_button(ns("download_forest"), "Forest plot (PNG)"),
           differential_download_button(ns("download_barplot"), "Bar plot (PNG)"),
           differential_download_button(ns("download_maaslin2_table"), "Results table (TSV)")
         )
@@ -172,6 +173,7 @@ mod_maaslin2_ui <- function(id) {
                          style = "margin-top: 8px;",
                          uiOutput(ns("maaslin2_barplot_ui"))
                        )),
+              tabPanel("Forest plot", uiOutput(ns("maaslin2_forest_ui"))),
               tabPanel("Table",
                        tags$div(
                          style = "position: relative; z-index: 1; margin-bottom: 18px;",
@@ -181,7 +183,7 @@ mod_maaslin2_ui <- function(id) {
                        uiOutput(ns("table_association_detail")))
             )
           ),
-          plot_legend_output(ns, "maaslin2_legend_box", c("maaslin2_plot", "maaslin2_barplot", "association_heatmap", "maaslin2_table")),
+          plot_legend_output(ns, "maaslin2_legend_box", c("maaslin2_plot", "maaslin2_barplot", "maaslin2_forest", "association_heatmap", "maaslin2_table")),
           div(
             style = "clear: both; margin-top: 16px;",
             uiOutput(ns("maaslin2_status_separator")),
@@ -921,6 +923,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       rownames(res) <- row_key
       attr(res, "da_input") <- list(ids = rownames(input_metadata), group = current_group_var,
                                     taxonomy = model_taxonomy, features = source_id)
+      attr(res, "adjusted") <- length(covariates) > 0
       attr(res, "association_results") <- association_results
       transformed_path <- file.path(out_dir, "features", "filtered_data_norm_transformed.tsv")
       if (file.exists(transformed_path)) {
@@ -1417,6 +1420,44 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       paste0(group, "_ref_", gsub("[^A-Za-z0-9_]+", "_", input$reference_level))
     }
 
+    forest_plot_reactive <- reactive({
+      res <- selected_plot_data()
+      predictor <- group_selection_info()$group_var
+      if (continuous_primary()) res$contrast <- predictor
+      res <- res %>%
+        dplyr::filter(is.finite(coef), is.finite(se), se >= 0) %>%
+        dplyr::group_by(contrast) %>%
+        dplyr::arrange(dplyr::desc(abs(coef)), feature_id, .by_group = TRUE) %>%
+        dplyr::slice_head(n = 10) %>%
+        dplyr::ungroup()
+      validate(need(nrow(res) > 0, "No estimates with finite standard errors are available."))
+      res$margin <- stats::qnorm(0.975) * res$se
+      res$plot_row <- factor(res$feature_id, levels = rev(res$feature_id))
+      labels <- stats::setNames(resolve_current_taxa_labels(res, input$tax_level), res$feature_id)
+      ggplot2::ggplot(res, ggplot2::aes(coef, plot_row)) +
+        ggplot2::geom_vline(xintercept = 0, colour = "grey55", linetype = "dotted") +
+        ggplot2::geom_segment(ggplot2::aes(x = coef - margin, xend = coef + margin, yend = plot_row),
+                              linewidth = 0.55, colour = "#007782") +
+        ggplot2::geom_point(size = 2.5, colour = "#007782") +
+        ggplot2::facet_wrap(~ contrast, scales = "free_y") +
+        ggplot2::scale_y_discrete(labels = labels) +
+        ggplot2::labs(x = "Regression coefficient (\u03b2)", y = NULL,
+                      subtitle = if (!continuous_primary()) paste(predictor, "| Reference group", input$reference_level),
+                      caption = "Up to 10 estimates per contrast. Lines show approximate 95% Wald CIs.") +
+        ggplot2::theme_bw(base_size = req(input$base_size)) +
+        plot_legend_theme() +
+        plot_axis_label_theme(input$base_size, 11)
+    })
+
+    output$maaslin2_forest_ui <- fixed_size_plot_ui("maaslin2_forest", 700, 400,
+                                                    plot_label = "MaAsLin2 forest plot")
+    output$maaslin2_forest <- renderPlot({
+      if (isTRUE(maaslin2_running())) {
+        plot_status_stop(plot_loading_message("MaAsLin2 forest plot"), "loading")
+      }
+      forest_plot_reactive()
+    }, width = function() req(input$plot_width), height = function() req(input$plot_height))
+
     volcano_plot_reactive <- reactive({
       req(selected_plot_data(), input$volcano_y_axis, input$base_size)
       res <- selected_plot_data()
@@ -1658,6 +1699,15 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
     )
 
+    output$download_forest <- downloadHandler(
+      filename = function() paste0("maaslin2_forest_", maaslin2_download_tag(), ".png"),
+      content = function(file) {
+        ggplot2::ggsave(file, plot = forest_plot_reactive(), device = "png",
+                        width = req(input$plot_width) / 100, height = req(input$plot_height) / 100,
+                        dpi = 300)
+      }
+    )
+
     output$download_barplot <- downloadHandler(
       filename = function() {
         paste0("maaslin2_barplot_", maaslin2_download_tag(), ".png")
@@ -1707,7 +1757,9 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       } else {
         "raw p-value"
       }
-      legend_title <- if (identical(active_tab, "Summary Plot")) {
+      legend_title <- if (identical(active_tab, "Forest plot")) {
+        "MaAsLin2 forest plot"
+      } else if (identical(active_tab, "Summary Plot")) {
         "MaAsLin2 association heatmap"
       } else if (identical(active_tab, "Bar plot")) {
         "MaAsLin2 differential taxa bar plot"
@@ -1716,7 +1768,10 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       } else {
         "MaAsLin2 volcano plot"
       }
-      legend_body <- if (identical(active_tab, "Summary Plot")) {
+      legend_body <- if (identical(active_tab, "Forest plot")) {
+        sprintf("Points show %sregression coefficients with approximate 95%% confidence intervals (normal approximation). Each panel shows up to 10 taxa ranked by absolute coefficient.",
+                if (isTRUE(attr(display_maaslin2_res(), "adjusted"))) "adjusted " else "")
+      } else if (identical(active_tab, "Summary Plot")) {
         sprintf(
           "Cell colors show model coefficients. Red is positive, blue is negative, and gray indicates an unavailable estimate. An asterisk (*) marks a coefficient with q ≤ %g.",
           association_cells()$q

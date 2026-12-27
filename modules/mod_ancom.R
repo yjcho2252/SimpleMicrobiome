@@ -1090,9 +1090,10 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
       validate(need(nrow(res) > 0, "No estimates with finite standard errors are available."))
       res$plot_row <- factor(res$feature_id, levels = rev(res$feature_id))
       labels <- stats::setNames(res$taxon_label, res$feature_id)
+      res$margin <- stats::qnorm(0.975) * res$se
       ggplot2::ggplot(res, ggplot2::aes(lfc, plot_row, colour = diff)) +
         ggplot2::geom_vline(xintercept = 0, colour = "grey55", linetype = "dotted") +
-        ggplot2::geom_segment(ggplot2::aes(x = lfc - se, xend = lfc + se, yend = plot_row), linewidth = 0.55) +
+        ggplot2::geom_segment(ggplot2::aes(x = lfc - margin, xend = lfc + margin, yend = plot_row), linewidth = 0.55) +
         ggplot2::geom_point(size = 2.5) +
         ggplot2::facet_wrap(~ contrast, scales = "free_y") +
         ggplot2::scale_y_discrete(labels = labels) +
@@ -1100,7 +1101,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
                                      labels = c("TRUE" = "Differential", "FALSE" = "Other")) +
         ggplot2::labs(x = "Adjusted log fold change (natural log)", y = NULL, colour = NULL,
                       subtitle = paste("Reference group", input$reference_level),
-                      caption = "Up to 10 estimates per contrast. Lines show ±1 SE.") +
+                      caption = "Up to 10 estimates per contrast. Lines show approximate 95% Wald CIs.") +
         ggplot2::theme_bw(base_size = req(input$base_size)) +
         plot_legend_theme() +
         plot_axis_label_theme(req(input$base_size), 11)
@@ -1568,7 +1569,7 @@ mod_ancom_server <- function(id, ps_obj, plot_order = function() NULL) {
         "ANCOM-BC2 volcano plot"
       }
       legend_body <- if (identical(active_tab, "Forest plot")) {
-        "Points show adjusted log fold changes relative to the reference group. Lines extend one standard error on either side of each estimate. Teal marks taxa called differential by ANCOM-BC2."
+        "Points show adjusted log fold changes relative to the reference group. Lines show approximate 95% confidence intervals (normal approximation). Teal marks taxa called differential by ANCOM-BC2."
       } else if (identical(active_tab, "Summary Plot")) {
         "Cell colors show adjusted log fold changes relative to the reference group. Red is positive, blue is negative, and gray indicates an unavailable estimate. An asterisk (*) marks a taxon called differential by ANCOM-BC2 for that contrast."
       } else if (identical(active_tab, "Bar plot")) {

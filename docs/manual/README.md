@@ -1,5 +1,9 @@
 ﻿# SimpleMicrobiome Guide
 
+## v1.4.3 Highlights
+
+- Open **Forest plot** in **MaAsLin2** or **ANCOM-BC2** to compare effect estimates and approximate 95% confidence intervals. Select **Download → Forest plot (PNG)** to save the figure.
+
 ## v1.4.2 Highlights
 
 - Enable **Within-Subject Pairing** in **Alpha Diversity** or **Taxa Comparison** to see paired test names. For three or more groups, use the Friedman test for the overall comparison.
