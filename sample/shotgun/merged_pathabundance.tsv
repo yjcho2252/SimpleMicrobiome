@@ -1,0 +1,19 @@
+# Pathway	S01_Abundance	S02_Abundance	S03_Abundance	S04_Abundance	S05_Abundance	S06_Abundance
+UNMAPPED	15	21	8	19	9	40
+UNINTEGRATED	10	7	10	5	3	20
+UNINTEGRATED|unclassified	4	1	3	2	0	8
+DEMO-01: Carbohydrate metabolism	30	20	8	12	15	0
+DEMO-01: Carbohydrate metabolism|g__Example.s__Example_A	10	5	2	10	4	0
+DEMO-01: Carbohydrate metabolism|g__Example.s__Example_B	5	12	6	4	9	0
+DEMO-01: Carbohydrate metabolism|g__Example.s__Example_C	2	1	0	0	2	0
+DEMO-01: Carbohydrate metabolism|unclassified	8	0	0	1	2	0
+DEMO-02: Amino acid metabolism	15	25	22	8	0	0
+DEMO-02: Amino acid metabolism|g__Example.s__Example_A	6	8	3	2	0	0
+DEMO-02: Amino acid metabolism|g__Example.s__Example_B	2	5	9	2	0	0
+DEMO-02: Amino acid metabolism|unclassified	1	4	1	2	0	0
+DEMO-03: Lipid metabolism	5	5	10	20	30	0
+DEMO-03: Lipid metabolism|g__Example.s__Example_A	1	2	6	9	16	0
+DEMO-03: Lipid metabolism|g__Example.s__Example_C	3	1	2	7	6	0
+DEMO-04: Vitamin biosynthesis	0	0	10	10	15	0
+DEMO-04: Vitamin biosynthesis|g__Example.s__Example_B	0	0	8	2	7	0
+DEMO-04: Vitamin biosynthesis|g__Example.s__Example_C	0	0	1	6	4	0

@@ -16,7 +16,7 @@ differential_download_button <- function(output_id, label) {
     style = paste(
       "width: 144px; max-width: 100%; min-height: 34px; margin-bottom: 4px;",
       "display: flex; align-items: center; justify-content: center; gap: 4px;",
-      "font-size: 11px; line-height: 1.2; padding: 3px 6px; white-space: normal;"
+      "line-height: 1.2; padding: 3px 6px; white-space: normal;"
     )
   )
 }

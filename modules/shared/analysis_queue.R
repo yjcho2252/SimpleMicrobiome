@@ -269,7 +269,7 @@ analysis_queue_client <- function(service, session) {
       DBI::dbWithTransaction(db, {
         # Both lists must describe the same queue state.
         own <- DBI::dbGetQuery(db, "
-          SELECT id, label, state, submitted, started FROM analysis_jobs WHERE owner = ? ORDER BY id",
+          SELECT id, label, state, submitted, started, finished FROM analysis_jobs WHERE owner = ? ORDER BY id",
                                params = list(owner))
         active <- DBI::dbGetQuery(db, "
           SELECT id, label, state, started FROM analysis_jobs
@@ -466,8 +466,22 @@ analysis_queue_start_bounds <- function(queued, running, worker_count, timings, 
   starts
 }
 
-analysis_queue_summary <- function(own, active, worker_count) {
-  if (!nrow(own)) return("No analyses in progress or waiting to start")
+# Short jobs can start and finish between two polls. Naming the last one shows that it ran.
+analysis_queue_last_result <- function(jobs) {
+  jobs <- jobs[jobs$state %in% c("done", "failed") & is.finite(jobs$finished), , drop = FALSE]
+  if (!nrow(jobs)) return(NULL)
+  job <- jobs[which.max(jobs$finished), , drop = FALSE]
+  if (job$state == "failed") return(sprintf("Last analysis did not complete: %s", job$label))
+  seconds <- job$finished - job$started
+  if (!is.finite(seconds)) return(sprintf("Last completed: %s", job$label))
+  sprintf("Last completed: %s (%s)", job$label,
+          if (seconds < 0.1) "under 0.1 s" else sprintf("%.1f s", seconds))
+}
+
+analysis_queue_summary <- function(own, active, worker_count, last = NULL) {
+  if (!nrow(own)) {
+    return(paste(c("No analyses in progress or waiting to start", last), collapse = " \u00b7 "))
+  }
 
   job <- own[which.max(own$id), , drop = FALSE]
   analysis <- sub(" / .*", "", job$label)
@@ -514,16 +528,18 @@ analysis_queue_panel <- function(client) {
     shiny::req(!is.null(snapshot), cancelOutput = TRUE)
     active <- snapshot$active
     own <- snapshot$own[snapshot$own$id %in% active$id, , drop = FALSE]
-    list(active = active, own = own)
+    list(active = active, own = own, last = analysis_queue_last_result(snapshot$own))
   })
   list(summary = shiny::renderText({
     current <- state()
-    analysis_queue_summary(current$own, current$active, client$worker_count)
+    analysis_queue_summary(current$own, current$active, client$worker_count, current$last)
   }), details = shiny::renderUI({
     current <- state()
     active <- current$active
     own <- current$own
-    if (!nrow(own)) return(shiny::tags$p(class = "mb-0", "No active analyses in this session."))
+    if (!nrow(own)) {
+      return(shiny::tags$p(class = "mb-0", "No active analyses in this session.", current$last))
+    }
     queued <- active[active$state == "queued", , drop = FALSE]
     running <- active[active$state == "running", , drop = FALSE]
 

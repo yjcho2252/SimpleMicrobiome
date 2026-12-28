@@ -82,16 +82,10 @@ taxa_comparison_bar_layer <- function(data, group_levels, use_pattern) {
 }
 
 ## UI
-mod_taxa_comparison_ui <- function(id) {
+mod_taxa_comparison_ui <- function(id, shotgun = FALSE, functional = FALSE) {
   ns <- NS(id)
   tagList(
     tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
       /* Loading and wait messages follow the computed plot size (see register_plot_area_size()). */
       .taxa-comparison-stage {
         --taxa-plot-loading-width: var(--plot-area-width, 900px);
@@ -108,25 +102,25 @@ mod_taxa_comparison_ui <- function(id) {
     plot_scroll_layout(
       sidebarPanel(
         width = 2,
-        h4(icon("square-poll-vertical"), "Taxa Comparison"),
+        h4(icon("square-poll-vertical"), if (functional) "Functional Comparison" else "Taxa Comparison"),
         hr(),
         profile_group_selectors(ns, "group_var", "Primary Variable",
                                 "secondary_group_var", "Secondary Variable"),
         hr(),
         h4(icon("sliders"), "Module Settings"),
-        selectInput(
+        if (!functional) selectInput(
           ns("tax_level"),
           "Taxonomic Level",
-          choices = c("ASV", "Phylum", "Class", "Order", "Family", "Genus", "Species"),
+          choices = if (shotgun) NULL else c("ASV", "Phylum", "Class", "Order", "Family", "Genus", "Species"),
           selected = "Genus"
         ),
         selectizeInput(
           ns("taxa_selected"),
-          "Taxa to Compare",
+          if (functional) "Features to Compare" else "Taxa to Compare",
           choices = NULL,
           multiple = TRUE,
           options = list(
-            placeholder = "Select one or more taxa",
+            placeholder = if (functional) "Select one or more features" else "Select one or more taxa",
             plugins = list("remove_button")
           )
         ),
@@ -138,12 +132,14 @@ mod_taxa_comparison_ui <- function(id) {
         selectInput(
           ns("abundance_mode"),
           "Transformation",
-          choices = c(
+          choices = if (shotgun) c("Relative abundance (%)" = "relative",
+                                   "Log10(percent + 1)" = "log_tss",
+                                   if (!functional) c("Centered log-ratio (CLR)" = "clr")) else c(
             "Centered log-ratio (CLR)" = "clr",
             "Relative abundance (TSS)" = "relative",
             "Log TSS (plot and tests)" = "log_tss"
           ),
-          selected = "clr"
+          selected = if (shotgun) "relative" else "clr"
         ),
         conditionalPanel(
           "input.abundance_mode === 'relative'", ns = ns,
@@ -275,19 +271,20 @@ mod_taxa_comparison_ui <- function(id) {
           downloadButton(
             ns("download_taxa_plot"),
             "Plot (PNG)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           ),
           downloadButton(
             ns("download_taxa_data"),
             "Data (TSV)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           )
         ),
-        taxa_full_matrix_ui(ns)
+        if (!shotgun) taxa_full_matrix_ui(ns)
       ),
       mainPanel(
         width = 10,
-        h4("Taxa Comparison"),
+        h4(profile_plot_spec("compare", shotgun, functional)$title),
+        if (shotgun) uiOutput(ns("shotgun_info")),
         div(
           class = "taxa-comparison-result",
           div(
@@ -295,7 +292,7 @@ mod_taxa_comparison_ui <- function(id) {
             class = "taxa-plot-stage taxa-comparison-stage",
             `data-plot-area` = NA,
             uiOutput(ns("taxa_comparison_container"), class = "taxa-plot-container"),
-            taxa_plot_loading("taxa comparison plot")
+            taxa_plot_loading(if (functional) "functional comparison plot" else "taxa comparison plot")
           ),
           conditionalPanel(
             "output.taxa_comparison_plot_ready === 'ready'", ns = ns,
@@ -389,8 +386,10 @@ taxa_pairwise_results <- function(request) {
 }
 
 mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_order = function() NULL,
-                                       preview = NULL) {
+                                       preview = NULL, shotgun = FALSE, functional = FALSE) {
   moduleServer(id, function(input, output, session) {
+    plot_tab <- profile_plot_spec("compare", shotgun, functional)$tab
+    if (shotgun) ps_obj <- shotgun_plot_input(ps_obj, input, output, session, "tax_level", functional)
     is_preview <- !is.null(preview)
     if (is_preview) input <- preview$input
     if (!is_preview) observeEvent(input$enable_longitudinal, {
@@ -401,7 +400,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       method <- if (paired) "Friedman" else "Kruskal-Wallis"
       updateCheckboxInput(session, "show_overall", label = paste("Show", method, "p-value (3+ groups)"))
     })
-    tax_level <- reactive(if (is_preview) preview$selection()$rank else input$tax_level)
+    tax_level <- reactive(if (is_preview) preview$selection()$rank else if (functional) functional_feature_name(ps_obj()) else input$tax_level)
     primary_group <- reactive(if (is_preview) preview$selection()$primary_group else input$group_var)
     secondary_group <- reactive({
       if (is_preview) return(preview$selection()$secondary_group)
@@ -461,7 +460,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         return(TRUE)
       }
       current_tab <- tryCatch(active_tab(), error = function(e) NULL)
-      identical(current_tab, "Taxa Comparison")
+      identical(current_tab, plot_tab)
     })
     # Keep processing queued prerequisites after the user leaves the tab.
     opened <- reactiveVal(FALSE)
@@ -526,7 +525,10 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
     }, ignoreInit = TRUE)
 
-    taxa_abundance_matrix <- queued_analysis("Taxa Comparison / Abundance transformation", function() {
+    taxa_abundance_matrix <- if (shotgun) reactive({
+      req(opened())
+      shotgun_comparison_data(ps_obj(), req(input$abundance_mode))
+    }) else queued_analysis("Taxa Comparison / Abundance transformation", function() {
       req(opened())
       list(ps = tax_level_ps_raw(), settings = list(tax_level = tax_level(), abundance_mode = input$abundance_mode))
     }, function(request) {
@@ -744,7 +746,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     helpers = list(resolve_meta_colname = resolve_meta_colname, build_taxa_long_data = build_taxa_long_data,
                    taxa_detection_counts = taxa_detection_counts, taxa_overall_p = taxa_overall_p))
     
-    tax_level_ps_raw <- queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
+    tax_level_ps_raw <- if (!shotgun) queued_analysis("Taxa Comparison / Taxonomic aggregation", function() {
       req(opened())
       list(ps = req(ps_obj()), settings = list(tax_level = req(tax_level())))
     }, aggregate_full_matrix_rank,
@@ -824,7 +826,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         if (isTRUE(input$show_p_lt_0_05_only) && identical(last_taxa_choices(), character(0))) {
           "No taxa meet the q-value < 0.05 filter."
         } else {
-          "Select at least one taxon to display the comparison."
+          if (functional) "Select at least one feature." else "Select at least one taxon to display the comparison."
         }
       ))
       
@@ -1039,7 +1041,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       if (length(dot_size) != 1L || !is.finite(dot_size) || dot_size < 0.5 || dot_size > 10) {
         dot_size <- 4
       }
-      plot_title <- paste0(tax_level(), "-Level Taxa Comparison")
+      plot_title <- if (functional) paste(tax_level(), "comparison") else paste0(tax_level(), "-Level Taxa Comparison")
       n_groups <- max(1, length(group_levels))
       fill_values <- group_plot_colors(n_groups, input$color_palette)
       names(fill_values) <- group_levels
@@ -1649,7 +1651,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     outputOptions(output, "taxa_comparison_plot_ready", suspendWhenHidden = FALSE)
 
     output$taxa_comparison_container <- renderUI({
-      validate_taxa_plot_data(ps_obj(), "taxa comparison plot")
+      if (shotgun) req(ps_obj()) else validate_taxa_plot_data(ps_obj(), "taxa comparison plot")
       plotOutput(session$ns("taxa_comparison_plot"), height = "auto")
     })
 
@@ -1682,7 +1684,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
         tags$h5(icon("circle-info"), " Statistical Test Notice"),
         tags$div(class = "table-responsive", style = "max-height: 180px;",
           tags$table(class = "table table-sm mb-0",
-            tags$thead(tags$tr(tags$th("Taxon / Panel"), tags$th("Comparison"), tags$th("Reason"))),
+            tags$thead(tags$tr(tags$th(if (functional) "Feature / Panel" else "Taxon / Panel"), tags$th("Comparison"), tags$th("Reason"))),
             tags$tbody(lapply(seq_len(nrow(notes)), function(i) {
               tags$tr(tags$td(notes$panel[i]), tags$td(notes$comparison[i]), tags$td(notes$reason[i]))
             }))
@@ -1706,11 +1708,11 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       })
       tags$div(
         class = "app-result-card",
-        tags$h5("Detection Summary", style = "font-size: inherit; line-height: inherit; font-weight: 600;"),
+        tags$h5("Detection Summary"),
         tags$div(class = "table-responsive", style = "max-height: 120px; overflow-y: auto;",
           tabindex = "0", role = "region", `aria-label` = "Detection Summary table",
           tags$table(class = "table table-sm mb-0", style = "font-size: inherit; line-height: inherit;",
-            tags$thead(tags$tr(lapply(c("Taxon", "Detected / Samples", "Prevalence Status"),
+            tags$thead(tags$tr(lapply(c(if (functional) tax_level() else "Taxon", "Detected / Samples", "Prevalence Status"),
                                      function(label) tags$th(scope = "col", label)))),
             tags$tbody(rows)
           )
@@ -1777,7 +1779,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           paste0("Plot type: ", names(taxa_comparison_plot_types)[match(plot_type, taxa_comparison_plot_types)]),
           paste0("ggpattern: ", pattern_status),
           paste0("Pairing condition axis: ", if (is_secondary) "Secondary group" else "Primary group"),
-          paste0("Selected taxa count: ", dplyr::n_distinct(df$Taxa)),
+          paste0(if (functional) "Selected features: " else "Selected taxa count: ", dplyr::n_distinct(df$Taxa)),
           paste0("Group levels compared: ", paste(group_levels, collapse = ", ")),
           paste0("Within-subject pairing: ", if (isTRUE(input$enable_longitudinal)) "On" else "Off"),
           paste0("Subject ID variable: ", if (has_subject) input$subject_id_var else "Not applied"),
@@ -1807,7 +1809,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
     
     output$download_taxa_plot <- downloadHandler(
-      filename = function() paste0("taxa_plot_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".png"),
+      filename = function() paste0(if (functional) paste0(tolower(tax_level()), "_plot_") else "taxa_plot_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".png"),
       content = function(file) {
         dimensions <- plot_dimensions()
         ggplot2::ggsave(file, plot = taxa_plot_reactive(), device = "png",
@@ -1817,7 +1819,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     )
     
     output$download_taxa_data <- downloadHandler(
-      filename = function() paste0("taxa_data_", Sys.Date(), ".tsv"),
+      filename = function() paste0(if (functional) paste0(tolower(tax_level()), "_data_") else "taxa_data_", Sys.Date(), ".tsv"),
       content = function(file) {
         plot_df <- taxa_plot_data()
         secondary_col <- input$secondary_group_var
@@ -1849,17 +1851,18 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
           out_df <- plot_df[, c("Sample", "Group", "Taxa", "AbundancePlot")]
           colnames(out_df) <- c("SampleID", input$group_var, "Taxa", abundance_col)
         }
+        if (functional) names(out_df)[if (is_secondary) 4L else 3L] <- tax_level()
         readr::write_tsv(out_df, file)
       }
     )
     
-    register_taxa_full_matrix_downloads(output, ps_obj, tax_level)
+    if (!shotgun) register_taxa_full_matrix_downloads(output, ps_obj, tax_level)
 
     output$taxa_legend_box <- renderUI({
-      req_plot_legend_tab(session, "Taxa Comparison")
+      req_plot_legend_tab(session, plot_tab)
       tags$div(
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           taxa_figure_legend()
         )
       )
@@ -1871,6 +1874,9 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
     })
 
     taxa_figure_legend <- function() {
+      if (functional) return(paste("Group comparisons use",
+        if (identical(input$abundance_mode, "log_tss")) "log10(feature share in percent + 1)." else "feature share in percent.",
+        "Detection means positive abundance."))
       req(input$tax_level, input$plot_type, input$abundance_mode)
       tax_level_label <- tolower(input$tax_level)
       figure_title <- paste0(input$tax_level, "-Level Taxa Comparison")
@@ -1963,7 +1969,7 @@ mod_taxa_comparison_server <- function(id, ps_obj, meta_cols, active_tab = NULL,
       }
       tags$div(
         tags$div(
-          style = "font-weight: 600; margin-bottom: 4px;",
+          class = "app-legend-title",
           figure_title
         ),
         tags$div(

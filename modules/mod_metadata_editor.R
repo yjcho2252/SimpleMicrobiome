@@ -36,7 +36,8 @@ metadata_value <- function(x, rows, value) {
   x
 }
 
-metadata_editor_server <- function(input, output, session, initial, current, commit, screening, result) {
+metadata_editor_server <- function(input, output, session, initial, current, commit,
+                                   screening = function() NULL, result = function() NULL) {
   ns <- session$ns
   draft <- reactiveVal(NULL)
   baseline <- reactiveVal(NULL)
@@ -57,7 +58,8 @@ metadata_editor_server <- function(input, output, session, initial, current, com
   observeEvent(input$cancel_metadata, close_editor())
   observeEvent(input$reset_metadata, {
     req(draft())
-    draft(as(phyloseq::sample_data(initial()), "data.frame"))
+    original <- initial()
+    draft(if (is.data.frame(original)) original else as(phyloseq::sample_data(original), "data.frame"))
     showNotification("Draft restored to uploaded metadata, including removal of added columns. Apply to confirm.")
   })
   editable <- function(d) setdiff(names(d), "SampleID")
@@ -65,8 +67,9 @@ metadata_editor_server <- function(input, output, session, initial, current, com
     d <- req(draft())
     cols <- editable(d)
     ids <- rownames(d)
-    table_data <- data.frame(SampleID = ids, 'Read Count' = phyloseq::sample_sums(initial())[ids],
-                             d[cols], check.names = FALSE)
+    locked <- data.frame(SampleID = ids)
+    if (!is.data.frame(initial())) locked[["Read Count"]] <- phyloseq::sample_sums(initial())[ids]
+    table_data <- data.frame(locked, d[cols], check.names = FALSE)
     before <- baseline()
     changed <- lapply(cols, function(nm) {
       if (!nm %in% names(before)) return(jsonlite::unbox(TRUE))
@@ -85,15 +88,15 @@ metadata_editor_server <- function(input, output, session, initial, current, com
           row.dataset.sourceRow = sourceRow;
           var changes = %s;
           changes.forEach(function(rows,j){
-            if(rows === true || rows.includes(sourceRow)) $('td',row).eq(j+2).css({'background-color':'#fff1ae','color':'#302800'});
+            if(rows === true || rows.includes(sourceRow)) $('td',row).eq(j+%d).css({'background-color':'#fff1ae','color':'#302800'});
           });
-        }", jsonlite::toJSON(changed)))),
+        }", jsonlite::toJSON(changed), ncol(locked)))),
       callback = JS(sprintf("table.on('dblclick','tbody td',function(){
         var pos=table.cell(this).index();
         var sourceRow=Number(this.parentNode.dataset.sourceRow);
-        if(pos && pos.column>=2 && sourceRow>0) Shiny.setInputValue('%s',
-          {row:sourceRow,col:pos.column-1},{priority:'event'});
-      });", ns("metadata_cell"))))
+        if(pos && pos.column>=%d && sourceRow>0) Shiny.setInputValue('%s',
+          {row:sourceRow,col:pos.column-%d},{priority:'event'});
+      });", ncol(locked), ns("metadata_cell"), ncol(locked) - 1L)))
   })
 
   dialog <- function(title, ...) {

@@ -1,5 +1,5 @@
 ## UI
-mod_top_ui <- function(id) {
+mod_top_ui <- function(id, shotgun = FALSE) {
   ns <- NS(id)
   converter_url <- Sys.getenv("CONVERTER_APP_URL", "https://simplemicrobiome.mglab.org/convert/ui")
 
@@ -69,15 +69,10 @@ mod_top_ui <- function(id) {
         "  display: block;",
         "}",
         "#", ns("top_wrap"), " .top-title-name {",
-        "  font-size: 28px;",
-        "  font-weight: 700;",
-        "  color: #2c3e50;",
         "  letter-spacing: 0.01em;",
         "  line-height: 1;",
         "}",
         "#", ns("top_wrap"), " .top-subtitle {",
-        "  font-size: 14px;",
-        "  color: #355074;",
         "  margin-bottom: 6px;",
         "}",
         "#", ns("top_wrap"), " .top-grid { margin: 0 -6px; }",
@@ -98,8 +93,6 @@ mod_top_ui <- function(id) {
         "#", ns("top_wrap"), " .top-card h4 {",
         "  margin-top: 0;",
         "  margin-bottom: 8px;",
-        "  font-size: 16px;",
-        "  color: #123b70;",
         "}",
         "#", ns("top_wrap"), " .top-workflow-img {",
         "  width: 100%;",
@@ -118,7 +111,6 @@ mod_top_ui <- function(id) {
         "  padding: 10px 12px;",
         "  color: #0f3568;",
         "  margin-top: 10px;",
-        "  font-size: 13px;",
         "}",
         "#", ns("top_wrap"), " .top-note {",
         "  background: #fff8ea;",
@@ -128,7 +120,7 @@ mod_top_ui <- function(id) {
         "  color: #6b4f00;",
         "}",
         "#", ns("top_wrap"), " details summary { cursor: pointer; color: #0f3568; }",
-        "#", ns("top_wrap"), " a { color: #0f4c92; font-weight: 600; text-decoration: none; }",
+        "#", ns("top_wrap"), " a { color: #0f4c92; font-weight: var(--sm-semibold); text-decoration: none; }",
         "#", ns("top_wrap"), " a:hover { color: #0a3a70; text-decoration: underline; }",
         "#", ns("top_wrap"), " .top-footer {",
         "  display: flex;",
@@ -138,8 +130,6 @@ mod_top_ui <- function(id) {
         "  margin-top: 4px;",
         "  max-width: 920px;",
         "  width: 100%;",
-        "  color: #355074;",
-        "  font-size: 13px;",
         "}",
         "#", ns("top_wrap"), " .top-footer img {",
         "  height: 18px;",
@@ -222,7 +212,15 @@ mod_top_ui <- function(id) {
           div(
             class = "top-card top-card-readable",
             h4(icon("route"), " Quick Workflow"),
-            tags$ol(
+            if (shotgun) tagList(
+              tags$ol(class = "top-list",
+                tags$li("Choose Amplicon or Shotgun Metagenomics in Data Loading."),
+                tags$li("For shotgun, load metadata with taxonomic or functional profiles, or both."),
+                tags$li("Select samples in Preprocessing, then explore the available profile and diversity views.")
+              ),
+              tags$a(href = "/manual/shotgun.html", target = "_blank", rel = "noopener",
+                     "Shotgun guide and example files")
+            ) else tags$ol(
               class = "top-list",
               tags$li("Data Loading: Upload feature table, taxonomy, and metadata."),
               tags$li("Preprocessing: Filter data by read counts and user-selected options."),

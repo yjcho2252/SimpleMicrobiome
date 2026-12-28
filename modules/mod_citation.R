@@ -83,7 +83,6 @@ mod_citation_ui <- function(id) {
         .citation-section-title {
           margin-top: 16px;
           margin-bottom: 6px;
-          font-weight: 700;
         }
         .citation-list {
           margin-top: 4px;

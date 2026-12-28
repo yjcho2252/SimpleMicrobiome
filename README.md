@@ -18,6 +18,17 @@ Current version **v1.4.3**. See the [release notes](docs/releases/2026-12-27-v1.
 
 SimpleMicrobiome is developed and maintained by the Microbial Genomics Laboratory at Kangwon National University, Korea.
 
+## Optional shotgun preview
+
+Run `source("run_shotgun.R")` in R from the project root. In **Data Loading**,
+choose **Shotgun Metagenomics** and **Load Example**. Select samples in
+**Preprocessing**, then explore **Taxa Profiles**, **Diversity**, **Association**, **Random Forest**,
+**Differential Abundance** (MaAsLin3 for taxa or functions) or **Functional Profiles**.
+Regular startup keeps the 16S interface.
+
+See the [upload guide and sample files](docs/shotgun-preview.md) and
+[preview verification notes](docs/releases/shotgun-preview.md).
+
 ## Cite SimpleMicrobiome
 
 If you use SimpleMicrobiome in your research, please cite the following article.

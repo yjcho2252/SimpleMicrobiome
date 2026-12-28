@@ -1,6 +1,6 @@
 (() => {
   const storeName = "sessions";
-  const sessionKey = location.pathname.replace(/\/+$/, "") || "/";
+  const appPath = location.pathname.replace(/\/+$/, "") || "/";
 
   function openStore() {
     return new Promise((resolve, reject) => {
@@ -32,6 +32,8 @@
     const actions = button.closest(".fileload-session-actions");
     if (actions.getAttribute("aria-busy") === "true") return;
 
+    // Preserve the existing Amplicon key and isolate the Shotgun snapshot.
+    const sessionKey = actions.dataset.mode === "shotgun" ? [appPath, "shotgun"] : appPath;
     const status = actions.querySelector(".fileload-session-status");
     const saving = button.classList.contains("fileload-session-save");
     actions.setAttribute("aria-busy", "true");
@@ -47,6 +49,10 @@
           throw new Error("Session data is unavailable.");
         }
         const data = await response.blob();
+        if (data.size > Number(actions.dataset.maxBytes)) {
+          status.textContent = "Session exceeds the upload limit. The previous save was kept.";
+          return;
+        }
         await useStore("readwrite", (store) => store.put(data, sessionKey));
         status.textContent = "Session saved in this browser.";
       } else {

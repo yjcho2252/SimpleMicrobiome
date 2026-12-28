@@ -3,16 +3,6 @@ mod_spieceasi_ui <- function(id) {
   ns <- NS(id)
   tagList(
     tags$style(HTML("
-      .tabbable > .nav-tabs {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        overflow-y: hidden;
-      }
-      .tabbable > .nav-tabs .nav-link {
-        font-size: 12px;
-        padding: 5px 8px;
-        white-space: nowrap;
-      }
       .spieceasi-dt-panel {
         margin-top: 10px;
         margin-bottom: 36px;
@@ -26,12 +16,6 @@ mod_spieceasi_ui <- function(id) {
       .spieceasi-dt-panel .dataTables_wrapper {
         padding-bottom: 20px;
       }
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
       .spieceasi-run-btn .spieceasi-run-icon {
         display: none;
         margin-right: 6px;
@@ -105,11 +89,10 @@ mod_spieceasi_ui <- function(id) {
             type = "button",
             class = "action-button btn btn-danger spieceasi-run-btn",
             `data-val` = 0,
-            style = "font-size: 12px;",
             tags$span(class = "spieceasi-run-icon", icon("spinner", class = "fa-spin")),
             tags$span(class = "spieceasi-run-label", "Run SPIEC-EASI")
           ),
-          tags$span("May take a long time.", style = "font-size: 11px; color: #b94a48;")
+          tags$span("May take a long time.", class = "app-caption", style = "color: #b94a48;")
         ),
         tags$script(HTML(
           "function setSpiecEasiRunButton(btn, msg) {
@@ -138,7 +121,7 @@ mod_spieceasi_ui <- function(id) {
               id = ns("spieceasi_active_tab"),
               tabPanel(
                 "All",
-                downloadButton(ns("download_network_plot_all"), "Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_network_plot_all"), "Plot (PNG)", style = "width: 200px; height: 34px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   style = "margin-top: 8px;",
                   uiOutput(ns("network_plot_all_ui"))
@@ -146,7 +129,7 @@ mod_spieceasi_ui <- function(id) {
               ),
               tabPanel(
                 "Connected",
-                downloadButton(ns("download_network_plot_connected"), "Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_network_plot_connected"), "Plot (PNG)", style = "width: 200px; height: 34px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   style = "margin-top: 8px;",
                   uiOutput(ns("network_plot_connected_ui"))
@@ -154,7 +137,7 @@ mod_spieceasi_ui <- function(id) {
               ),
               tabPanel(
                 "Table",
-                downloadButton(ns("download_edge_table_all"), "Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_edge_table_all"), "Table (TSV)", style = "width: 200px; height: 34px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   class = "spieceasi-dt-panel",
                   DTOutput(ns("edge_table_all"))
@@ -163,7 +146,7 @@ mod_spieceasi_ui <- function(id) {
               tabPanel("Summary", verbatimTextOutput(ns("network_summary"))),
               tabPanel(
                 "Comparison Network",
-                downloadButton(ns("download_comparison_network_plot"), "Plot (PNG)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_comparison_network_plot"), "Plot (PNG)", style = "width: 200px; height: 34px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   style = "margin-top: 8px;",
                   uiOutput(ns("comparison_network_plot_ui"))
@@ -171,7 +154,7 @@ mod_spieceasi_ui <- function(id) {
               ),
               tabPanel(
                 "Differential Edges",
-                downloadButton(ns("download_comparison_edge_table"), "Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_comparison_edge_table"), "Table (TSV)", style = "width: 200px; height: 34px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   class = "spieceasi-dt-panel",
                   DTOutput(ns("comparison_edge_table"))
@@ -180,7 +163,7 @@ mod_spieceasi_ui <- function(id) {
               tabPanel("Comparison Summary", verbatimTextOutput(ns("comparison_summary"))),
               tabPanel(
                 "Hub Table",
-                downloadButton(ns("download_hub_table"), "Table (TSV)", style = "width: 200px; height: 34px; font-size: 11px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
+                downloadButton(ns("download_hub_table"), "Table (TSV)", style = "width: 200px; height: 34px; display: flex; align-items: center; justify-content: center; margin: 10px 0 12px 0;"),
                 tags$div(
                   class = "spieceasi-dt-panel",
                   DTOutput(ns("hub_table"))
@@ -1638,7 +1621,7 @@ mod_spieceasi_server <- function(id, ps_obj) {
       req_plot_legend_tab(session, "SPIEC-EASI")
       tags$div(
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           spieceasi_figure_legend()
         )
       )
@@ -1678,7 +1661,7 @@ mod_spieceasi_server <- function(id, ps_obj) {
       }
       tags$div(
         tags$div(
-          style = "font-weight: 600; margin-bottom: 4px;",
+          class = "app-legend-title",
           title_text
         ),
         tags$div(

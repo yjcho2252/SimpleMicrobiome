@@ -88,7 +88,7 @@ print_tree_svg <- function(draw, family) {
   print_taxonomic_tree(draw(family))
 }
 
-mod_taxonomic_tree_ui <- function(id) {
+mod_taxonomic_tree_ui <- function(id, shotgun = FALSE) {
   ns <- NS(id)
   plot_scroll_layout(
     sidebarPanel(
@@ -97,7 +97,7 @@ mod_taxonomic_tree_ui <- function(id) {
       hr(),
       conditionalPanel("input.mode != 'all'", ns = ns,
         selectInput(ns("source"), "Significance Source",
-                    c("Wilcoxon rank-sum test" = "internal", "ANCOM-BC2", "MaAsLin2", "MaAsLin3")),
+                    c("Wilcoxon rank-sum test" = "internal", if (!shotgun) c("ANCOM-BC2", "MaAsLin2"), "MaAsLin3")),
         conditionalPanel("input.source != 'internal'", ns = ns,
           selectInput(ns("contrast"), "Comparison", NULL),
           conditionalPanel("input.source == 'MaAsLin3'", ns = ns,
@@ -126,7 +126,7 @@ mod_taxonomic_tree_ui <- function(id) {
         "Paired bars and difference" = "both")),
       display_options_grid(
         conditionalPanel("input.mode == 'all' || input.source == 'internal'", ns = ns,
-          selectInput(ns("rank"), "Tree Depth", "ASV")),
+          selectInput(ns("rank"), "Tree Depth", if (!shotgun) "ASV")),
         numericInput(ns("top"), "Top N Taxa", 200, 1, 1000),
         numericInput(ns("min_ra"), "Minimum Mean Abundance (%)", 0.01, 0, 100, 0.01),
         numericInput(ns("prev"), "Minimum Prevalence (%)", 0, 0, 100),
@@ -201,13 +201,14 @@ mod_taxonomic_tree_ui <- function(id) {
       div(style = "display:flex; flex-wrap:wrap; gap:4px;",
         lapply(c("png", "pdf", "csv"), function(format) {
           downloadButton(ns(format), toupper(format),
-                         style = "flex:1 0 auto; font-size:11px; padding:3px 6px;")
+                         style = "flex:1 0 auto; padding:3px 6px;")
         })
       )
     ),
     mainPanel(
       width = 10,
-      h4("Taxonomic Tree"),
+      h4(if (shotgun) "Shotgun Taxonomic Tree" else "Taxonomic Tree"),
+      if (shotgun) uiOutput(ns("shotgun_info")),
       div(class = "tree-font-scope", style = "overflow:auto;",
           diversity_plot_stage(ns, "tree_stage", "tree_frame", "taxonomic tree", 800, 672)),
       tags$style("
@@ -218,34 +219,37 @@ mod_taxonomic_tree_ui <- function(id) {
         }
       "),
       plot_legend_output(ns, "tree_legend_box", "tree"),
-      tags$style(sprintf("#%s table.dataTable th, #%s table.dataTable td { font-size: 11px; }",
-                         ns("table"), ns("table"))),
       div(style = "width: 800px; max-width: 100%;", DT::DTOutput(ns("table")))
     )
   )
 }
 
-tree_ranks <- function(ps) {
+# A shotgun profile already ends at its reported rank and has no ASV level.
+tree_ranks <- function(ps, profile = FALSE) {
   ranks <- colnames(phyloseq::tax_table(ps, errorIfNULL = FALSE))
+  if (profile) return(ranks)
   c(setdiff(ranks, "ASV"), "ASV")
 }
 
 # Compute statistics for all detected taxa before applying any display filters.
-tree_summary <- function(ps, rank, groups, selected, external) {
+tree_summary <- function(ps, rank, groups, selected, external, profile = FALSE) {
   counts <- as(phyloseq::otu_table(ps), "matrix")
   if (!phyloseq::taxa_are_rows(ps)) counts <- t(counts)
   totals <- colSums(counts)
   keep <- totals > 0 & groups %in% selected
   groups <- groups[keep]
   sizes <- tabulate(match(groups, selected), length(selected))
-  validate(need(all(sizes > 0), "Each selected group needs a sample with positive counts."))
-  ra <- sweep(counts[, keep, drop = FALSE], 2, totals[keep] / 100, "/")
+  validate(need(all(sizes > 0), "Each selected group needs a sample with positive abundance."))
+  # Profiles are fractions of the denominator selected in Preprocessing.
+  ra <- if (profile) 100 * counts[, keep, drop = FALSE] else
+    sweep(counts[, keep, drop = FALSE], 2, totals[keep] / 100, "/")
   taxonomy <- phyloseq::tax_table(ps, errorIfNULL = FALSE)
   validate(need(!is.null(taxonomy), "Load a taxonomy table to display the tree."))
   paths <- as.data.frame(as(taxonomy, "matrix")[rownames(counts), , drop = FALSE],
                          stringsAsFactors = FALSE)
-  paths$ASV <- rownames(counts)
-  paths <- paths[tree_ranks(ps)[seq_len(match(rank, tree_ranks(ps)))]]
+  if (!profile) paths$ASV <- rownames(counts)
+  ranks <- tree_ranks(ps, profile)
+  paths <- paths[ranks[seq_len(match(rank, ranks))]]
   paths[] <- lapply(paths, function(x) {
     x <- trimws(x)
     x[is.na(x) | !nzchar(x)] <- "Unclassified"
@@ -846,8 +850,18 @@ draw_taxonomic_tree <- function(d, mode, scale, gap, labels, layout = "fan",
   p
 }
 
-mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_sources = list()) {
+mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_sources = list(),
+                                      shotgun = FALSE) {
   moduleServer(id, function(input, output, session) {
+    if (shotgun) {
+      # Metadata stays separate so that a new rank keeps the selected variables.
+      source <- ps_obj
+      ps_obj <- shotgun_model_samples(source)
+      model_data <- shotgun_model_input(source, input, output, session, "rank", drop_empty = TRUE,
+                                        note = "Classified taxa only.")
+    } else {
+      model_data <- ps_obj
+    }
     external <- reactive(!identical(input$mode, "all") && isTRUE(input$source %in% names(da_sources)))
     imported <- reactive({
       if (!external()) return(NULL)
@@ -888,12 +902,12 @@ mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_s
     register_profile_group_selectors(input, output, session,
       reactive(names(metadata())[tolower(names(metadata())) != "sampleid"]),
       "primary", "secondary", secondary_none = c("None" = ""))
-    observeEvent(ps_obj(), {
+    if (!shotgun) observeEvent(ps_obj(), {
       updateSelectInput(session, "rank", choices = tree_ranks(ps_obj()), selected = "ASV")
     })
     observe({
-      ps <- if (external()) req(imported())$ps else req(ps_obj())
-      ranks <- tree_ranks(ps)
+      ps <- if (external()) req(imported())$ps else req(model_data())
+      ranks <- tree_ranks(ps, shotgun)
       req(depth() %in% ranks)
       ranks <- ranks[seq_len(match(depth(), ranks))]
       updateSelectInput(session, "outer", choices = ranks,
@@ -928,9 +942,13 @@ mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_s
       if (!isolate(active())) req(active())
       run <- imported()
       req(is.null(da_prompt()))
-      ps <- if (external()) run$ps else ps_obj()
+      ps <- if (external()) run$ps else if (!is.null(ps_obj())) model_data()
       validate_taxa_plot_data(ps, "taxonomic tree")
       g <- if (external()) run$groups else groups()
+      if (shotgun && !external()) {
+        # Samples without classified abundance are absent from the profile.
+        g <- g[match(phyloseq::sample_names(ps), phyloseq::sample_names(ps_obj()))]
+      }
       selected <- "All samples"
       if (external()) {
         req(input$contrast %in% run$choices)
@@ -944,8 +962,9 @@ mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_s
         validate(need(length(unique(selected)) == 2 && all(selected %in% g),
                       "Select two distinct groups."))
       }
-      req(depth() %in% tree_ranks(ps))
-      list(ps = ps, rank = depth(), groups = g, selected = selected, external = external())
+      req(depth() %in% tree_ranks(ps, shotgun))
+      list(ps = ps, rank = depth(), groups = g, selected = selected, external = external(),
+           profile = shotgun)
     }, function(args) do.call(tree_summary, args))
     comparison <- reactive({
       if (!external()) return(NULL)
@@ -976,13 +995,14 @@ mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_s
     })
     marker_style <- reactive(if (is.null(input$sig_style)) "dots" else input$sig_style)
     output$tree_legend_box <- renderUI({
-      req_plot_legend_tab(session, "Taxonomic Tree")
+      req_plot_legend_tab(session, if (shotgun) "Shotgun Taxonomic Tree" else "Taxonomic Tree")
       d <- display_data()
       groups <- colnames(d$values)
       n <- nrow(d$paths)
       rectangular <- input$layout == "rectangular"
       details <- c(
-        "Samples with zero total counts are excluded.",
+        if (shotgun) "Samples with zero classified abundance are excluded." else
+          "Samples with zero total counts are excluded.",
         if (n == 1) "Only one taxon passes the filters. Bars show mean relative abundance."
         else c(
           "Branch lengths represent taxonomic levels, not evolutionary distances.",
@@ -1031,7 +1051,7 @@ mod_taxonomic_tree_server <- function(id, ps_obj, active = function() TRUE, da_s
         )
       )
       tagList(
-        tags$div(style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+        tags$div(class = "app-legend-text",
           tags$strong(sprintf("%s | %d %s", depth(), n, if (n == 1) "tip" else "tips")),
           " | ", paste(sprintf("%s (n = %d)", groups, d$sizes), collapse = " vs "),
           tags$div(paste(details, collapse = " "))),

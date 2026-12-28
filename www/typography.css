@@ -1,0 +1,88 @@
+/* Shared UI typography. Keep the theme's typeface and the root rem scale.
+   Chart text, exported figures and icon fonts retain their own settings. */
+:root {
+  --sm-page: 1.375rem;
+  --sm-section: 1rem;
+  --sm-body: .875rem;
+  --sm-control: .8125rem;
+  --sm-caption: .75rem;
+  --sm-heading: #1e293b;
+  --sm-text: #334155;
+  --sm-help: #475569;
+  --sm-muted: #64748b;
+  --sm-medium: 500;
+  --sm-semibold: 600;
+}
+
+body {
+  font-size: var(--sm-body);
+  color: var(--sm-text);
+}
+
+body :is(h3, h4, h5, .contaminant-screening-title, .citation-section-title) {
+  color: var(--sm-heading);
+  font-weight: var(--sm-semibold);
+}
+body h3, .top-title-name { font-size: var(--sm-page); }
+body h4, .citation-section-title { font-size: var(--sm-section); }
+body h5, .contaminant-screening-title { font-size: var(--sm-body); }
+.top-title-name { color: var(--sm-heading); font-weight: var(--sm-semibold); }
+
+/* Reserve distinct sizes for the compact logo and version in the navigation bar. */
+body .navbar-brand { font-size: .9375rem; }
+.navbar .navbar-app-version { font-size: .6875rem; }
+.navbar .navbar-brand-name { font-size: 1.125rem; font-weight: 700; }
+
+body .nav-link, body .dropdown-menu, body .dropdown-item, body .control-label,
+body .btn, body .form-control, body .form-select,
+body .shiny-input-container label, body .file-input-label,
+body .form-label, body .form-check-label {
+  font-size: var(--sm-control);
+}
+body .navbar .navbar-nav .nav-link, body .nav-link, body .dropdown-item, body .btn, body .control-label,
+body .shiny-input-container label, body .file-input-label,
+body .form-label, body .form-check-label {
+  font-weight: var(--sm-medium);
+}
+body .file-input-label, body .control-label {
+  color: var(--sm-text);
+}
+body .selectize-input, body .selectize-input > input,
+body .selectize-dropdown, body .selectize-dropdown .option,
+body .selectize-dropdown .optgroup-header {
+  font-size: var(--sm-control);
+}
+
+body details > summary, body details > summary strong {
+  font-size: var(--sm-control);
+  font-weight: var(--sm-semibold);
+}
+body .help-block, body .form-text, .input-requirements, .sg-info,
+.fileload-session-status, .top-subtitle, .top-footer, .top-start {
+  font-size: var(--sm-control);
+  color: var(--sm-help);
+}
+body .app-result-card, body .app-plot-legend > div, .app-legend-text {
+  font-size: var(--sm-control);
+  color: var(--sm-text);
+  line-height: 1.55;
+}
+.app-legend-title { font-weight: var(--sm-semibold); margin-bottom: 4px; }
+
+body small, body .small, .negative-control-count, .app-caption {
+  font-size: var(--sm-caption);
+  color: var(--sm-muted);
+}
+body .irs-grid-text, body table.dataTable, .sample-read-legend,
+.contaminant-review > :not(summary) {
+  font-size: var(--sm-caption);
+}
+
+/* Keep long download labels readable in narrow sidebars. */
+body .btn.app-download-pair {
+  padding: 3px 6px;
+  width: calc(50% - 2px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}

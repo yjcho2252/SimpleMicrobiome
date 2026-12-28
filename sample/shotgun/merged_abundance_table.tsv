@@ -1,0 +1,21 @@
+#toy_SimpleMicrobiome
+clade_name	S01	S02	S03	S04	S05	S06
+UNCLASSIFIED	5	0	8.5	1.25	10	100
+k__Bacteria	95	100	91.5	98.75	90	0
+k__Bacteria|p__Firmicutes	37	33	16	27	40.5	0
+k__Bacteria|p__Bacteroidota	58	67	75.5	71.75	49.5	0
+k__Bacteria|p__Firmicutes|c__Clostridia	37	33	16	27	40.5	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia	58	67	75.5	71.75	49.5	0
+k__Bacteria|p__Firmicutes|c__Clostridia|o__Oscillospirales	37	33	16	27	40.5	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia|o__Bacteroidales	58	67	75.5	71.75	49.5	0
+k__Bacteria|p__Firmicutes|c__Clostridia|o__Oscillospirales|f__Ruminococcaceae	37	33	16	27	40.5	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia|o__Bacteroidales|f__Bacteroidaceae	58	67	75.5	71.75	49.5	0
+k__Bacteria|p__Firmicutes|c__Clostridia|o__Oscillospirales|f__Ruminococcaceae|g__Faecalibacterium	37	33	16	27	40.5	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia|o__Bacteroidales|f__Bacteroidaceae|g__Bacteroides	58	67	75.5	71.75	49.5	0
+k__Bacteria|p__Firmicutes|c__Clostridia|o__Oscillospirales|f__Ruminococcaceae|g__Faecalibacterium|s__Faecalibacterium_prausnitzii	37	33	16	27	40.5	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia|o__Bacteroidales|f__Bacteroidaceae|g__Bacteroides|s__Bacteroides_uniformis	45	47	65.5	66	19.5	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia|o__Bacteroidales|f__Bacteroidaceae|g__Bacteroides|s__Bacteroides_ovatus	13	20	10	5.75	30	0
+k__Bacteria|p__Firmicutes|c__Clostridia|o__Oscillospirales|f__Ruminococcaceae|g__Faecalibacterium|s__Faecalibacterium_prausnitzii|t__SGB001	25	28	13	18	40.5	0
+k__Bacteria|p__Firmicutes|c__Clostridia|o__Oscillospirales|f__Ruminococcaceae|g__Faecalibacterium|s__Faecalibacterium_prausnitzii|t__SGB002	12	5	3	9	0	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia|o__Bacteroidales|f__Bacteroidaceae|g__Bacteroides|s__Bacteroides_uniformis|t__SGB003	45	47	65.5	66	19.5	0
+k__Bacteria|p__Bacteroidota|c__Bacteroidia|o__Bacteroidales|f__Bacteroidaceae|g__Bacteroides|s__Bacteroides_ovatus|t__SGB004	13	20	10	5.75	30	0

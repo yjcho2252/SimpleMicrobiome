@@ -3,12 +3,6 @@ mod_maaslin2_ui <- function(id) {
   ns <- NS(id)
   tagList(
     tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
       .maaslin2-run-btn .maaslin2-run-icon {
         display: none;
         margin-right: 6px;
@@ -30,7 +24,6 @@ mod_maaslin2_ui <- function(id) {
     ")),
     tags$style(HTML(paste0(
       "#", ns("maaslin2_table"), " th, #", ns("maaslin2_table"), " td {",
-      "font-size: 11px !important;",
       "padding: 4px !important;",
       "}"
     ))),
@@ -119,7 +112,6 @@ mod_maaslin2_ui <- function(id) {
           type = "button",
           class = "action-button btn btn-danger maaslin2-run-btn",
           `data-val` = 0,
-          style = "font-size: 12px;",
           tags$span(class = "maaslin2-run-icon", icon("spinner", class = "fa-spin")),
           tags$span(class = "maaslin2-run-label", "Run MaAsLin2")
         ),
@@ -1219,7 +1211,6 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
         DT::formatRound(columns = names(res)[vapply(res, is.numeric, logical(1))], digits = 2) %>%
         formatStyle(
           columns = colnames(res),
-          `font-size` = "11px",
           `padding` = "4px"
         )
     })
@@ -1729,7 +1720,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       tags$div(
         style = "clear: both; position: relative; z-index: 2;",
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           maaslin2_figure_legend()
         )
       )
@@ -1823,7 +1814,7 @@ mod_maaslin2_server <- function(id, ps_obj, plot_order = function() NULL) {
       }
       tags$div(
         tags$div(
-          style = "font-weight: 600; margin-bottom: 4px;",
+          class = "app-legend-title",
           legend_title
         ),
         tags$div(legend_body)

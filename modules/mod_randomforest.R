@@ -1,14 +1,8 @@
 ## UI
-mod_randomforest_ui <- function(id) {
+mod_randomforest_ui <- function(id, shotgun = FALSE) {
   ns <- NS(id)
   tagList(
     tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
       .rf-run-btn .rf-run-icon {
         display: none;
         margin-right: 6px;
@@ -61,13 +55,14 @@ mod_randomforest_ui <- function(id) {
         selectInput(
           ns("tax_level"),
           "5. Taxonomic Level",
-          choices = c("ASV", "Genus", "Species", "Strain"),
-          selected = "Genus"
+          choices = if (!shotgun) c("ASV", "Genus", "Species", "Strain"),
+          selected = if (!shotgun) "Genus"
         ),
         selectInput(
           ns("transform_method"),
           "6. Feature Transform",
-          choices = c("TSS", "CLR", "Presence/Absence", "log"),
+          choices = if (shotgun) c("Relative abundance" = "TSS", "CLR", "Presence/Absence", "Log (percent + 1)" = "log") else
+            c("TSS", "CLR", "Presence/Absence", "log"),
           selected = "TSS"
         ),
         numericInput(ns("prevalence_filter_pct"), "7. Feature Prevalence Cutoff (0-20%)", value = 5, min = 0, max = 20, step = 1),
@@ -102,11 +97,10 @@ mod_randomforest_ui <- function(id) {
             type = "button",
             class = "action-button btn btn-danger rf-run-btn",
             `data-val` = 0,
-            style = "font-size: 12px;",
             tags$span(class = "rf-run-icon", icon("spinner", class = "fa-spin")),
             tags$span(class = "rf-run-label", "Run Random Forest")
           ),
-          tags$span("May take a long time.", style = "font-size: 11px; color: #b94a48;")
+          tags$span("May take a long time.", class = "app-caption", style = "color: #b94a48;")
         ),
         tags$script(HTML(
           "Shiny.addCustomMessageHandler('toggle-rf-run-btn', function(msg) {
@@ -129,7 +123,8 @@ mod_randomforest_ui <- function(id) {
       ),
       mainPanel(
         width = 10,
-        h4("Random Forest"),
+        h4(if (shotgun) "Shotgun Random Forest" else "Random Forest"),
+        if (shotgun) uiOutput(ns("shotgun_info")),
         analysis_run_view(ns, "run_rf", loading_label = "Random Forest results",
           tags$div(
             id = ns("rf_tab_container"),
@@ -183,12 +178,21 @@ mod_randomforest_ui <- function(id) {
 }
 
 ## Server
-mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
+mod_randomforest_server <- function(id, ps_obj_filtered_raw, shotgun = FALSE) {
   moduleServer(id, function(input, output, session) {
+    if (shotgun) {
+      # Metadata stays separate so that a new rank keeps the selected variables.
+      source <- ps_obj_filtered_raw
+      ps_obj_filtered_raw <- shotgun_model_samples(source)
+      model_data <- shotgun_model_input(source, input, output, session, "tax_level", drop_empty = TRUE,
+                                        note = "Classified taxa only. CLR replaces zeros with half the smallest positive share.")
+    } else {
+      model_data <- ps_obj_filtered_raw
+    }
     output$run_prompt <- analysis_run_prompt("Run Random Forest")
     supported_taxonomic_ranks <- c("Genus", "Species", "Strain")
 
-    observeEvent(ps_obj_filtered_raw(), {
+    if (!shotgun) observeEvent(ps_obj_filtered_raw(), {
       ps <- ps_obj_filtered_raw()
       available_ranks <- tryCatch(phyloseq::rank_names(ps), error = function(e) character(0))
       rank_choices <- c("ASV", supported_taxonomic_ranks[supported_taxonomic_ranks %in% available_ranks])
@@ -352,6 +356,9 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       out
     }
 
+    # Shotgun feature IDs already are unique labels at the selected rank.
+    if (shotgun) resolve_current_taxa_labels <- function(df, tax_level) as.character(df$FeatureID)
+
     model_result <- reactiveVal(NULL)
     status_text <- reactiveVal("Waiting for model run.")
     rf_running <- reactiveVal(FALSE)
@@ -389,7 +396,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     }, ignoreInit = TRUE)
     selected_sample_status <- reactive({
       req(ps_obj_filtered_raw(), input$group_var, input$primary_level, input$outcome_var)
-      ps <- ps_obj_filtered_raw()
+      ps <- model_data()
       md <- data.frame(phyloseq::sample_data(ps), stringsAsFactors = FALSE)
       otu_mat <- as.matrix(phyloseq::otu_table(ps))
       if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps))) {
@@ -597,7 +604,8 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     current_analysis_settings <- reactive({
       req(ps_obj_filtered_raw())
       list(
-        data = phyloseq_signature(ps_obj_filtered_raw()),
+        shotgun = shotgun,
+        data = phyloseq_signature(model_data()),
         group_var = input$group_var,
         use_subgroup = isTRUE(input$use_subgroup),
         primary_level = input$primary_level,
@@ -630,7 +638,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     }, ignoreInit = TRUE)
 
     rf_job <- queued_analysis("Random Forest", function() {
-      list(ps = req(ps_obj_filtered_raw()), settings = current_analysis_settings(),
+      list(ps = req(model_data()), settings = current_analysis_settings(),
            outcome_var = outcome_var_resolved(), primary_var = group_var_resolved())
     }, function(request) {
       config <- request$settings
@@ -647,7 +655,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
         taxonomy_info <- NULL
         feature_map <- NULL
 
-        if (!identical(config$tax_level, "ASV")) {
+        if (!config$shotgun && !identical(config$tax_level, "ASV")) {
           if (is.null(phyloseq::tax_table(ps, errorIfNULL = FALSE))) {
             stop("Taxonomy table is required for taxonomic aggregation.", call. = FALSE)
           }
@@ -676,6 +684,9 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
           FeatureID = feature_ids,
           stringsAsFactors = FALSE
         )
+
+        # The CLR reference covers the whole rank, independent of feature filters.
+        clr <- if (config$shotgun && identical(config$transform_method, "CLR")) t(compositional_clr(t(as.matrix(x))))
 
         common_samples <- intersect(rownames(md), rownames(x))
         validate(need(length(common_samples) >= 10, "At least 10 samples are required."))
@@ -712,7 +723,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
         x_counts <- x
         prevalence_cutoff <- as.numeric(config$prevalence_filter_pct) / 100
         prevalence <- colMeans(x_counts > 0, na.rm = TRUE)
-        keep_features <- prevalence >= prevalence_cutoff
+        keep_features <- prevalence >= prevalence_cutoff & (is.null(clr) | prevalence > 0)
         x_counts <- x_counts[, keep_features, drop = FALSE]
         validate(need(ncol(x_counts) >= 2, "Not enough features after prevalence filtering."))
 
@@ -722,7 +733,16 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
         x_counts <- x_counts[, top_features, drop = FALSE]
 
         transform_method <- config$transform_method
-        x <- switch(
+        x <- if (config$shotgun) {
+          # Shares keep the denominator selected in Preprocessing.
+          switch(
+            transform_method,
+            "CLR" = clr[rownames(x_counts), colnames(x_counts), drop = FALSE],
+            "Presence/Absence" = (x_counts > 0) * 1,
+            "log" = log10(100 * x_counts + 1),
+            x_counts
+          )
+        } else switch(
           transform_method,
           "TSS" = {
             rs <- rowSums(x_counts, na.rm = TRUE)
@@ -1606,7 +1626,6 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
       ) %>%
         formatStyle(
           columns = colnames(res$importance),
-          `font-size` = "11px",
           `padding` = "4px"
         )
     })
@@ -1774,7 +1793,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
         class = "compact stripe hover cell-border",
         style = "bootstrap"
       ) %>%
-        formatStyle(columns = colnames(display), `font-size` = "11px", `padding` = "4px")
+        formatStyle(columns = colnames(display), `padding` = "4px")
     })
 
     compute_plot_geom <- function(plot_w, plot_h, n_rows) {
@@ -2321,10 +2340,10 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
     )
 
     output$rf_legend_box <- renderUI({
-      req_plot_legend_tab(session, "Random Forest")
+      req_plot_legend_tab(session, if (shotgun) "Shotgun Random Forest" else "Random Forest")
       tags$div(
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           rf_figure_legend()
         )
       )
@@ -2390,7 +2409,7 @@ mod_randomforest_server <- function(id, ps_obj_filtered_raw) {
 
       tags$div(
         tags$div(
-          style = "font-weight: 600; margin-bottom: 4px;",
+          class = "app-legend-title",
           legend_title
         ),
         tags$div(

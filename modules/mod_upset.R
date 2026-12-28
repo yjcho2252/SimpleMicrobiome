@@ -1,12 +1,11 @@
-mod_upset_ui <- function(id) {
+mod_upset_ui <- function(id, shotgun = FALSE) {
   ns <- NS(id)
-  table_style <- "max-width: 100%; overflow-x: auto; font-size: 0.8em;"
+  table_style <- "max-width: 100%; overflow-x: auto; font-size: var(--sm-caption);"
   download_row <- function(plot_id, table_id, label) {
-    button_style <- "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
     div(
       style = "display: flex; gap: 4px; align-items: center; flex-wrap: nowrap;",
-      downloadButton(ns(plot_id), paste(label, "PNG"), style = button_style),
-      downloadButton(ns(table_id), paste(label, "TSV"), style = button_style)
+      downloadButton(ns(plot_id), paste(label, "PNG"), class = "app-download-pair"),
+      downloadButton(ns(table_id), paste(label, "TSV"), class = "app-download-pair")
     )
   }
   plot_scroll_layout(
@@ -21,7 +20,7 @@ mod_upset_ui <- function(id) {
       h4(icon("sliders"), "Module Settings"),
       selectInput(ns("analysis_mode"), "Analysis Mode",
                   choices = c("Core Taxa" = "core", "Indicator Taxa (IndVal)" = "indval")),
-      selectInput(ns("rank"), "Taxonomic Level", choices = c("Genus", "ASV"), selected = "Genus"),
+      selectInput(ns("rank"), "Taxonomic Level", choices = if (!shotgun) c("Genus", "ASV"), selected = if (!shotgun) "Genus"),
       conditionalPanel("input.analysis_mode === 'indval'", ns = ns,
         selectInput(ns("indval_max_pattern_size"), "Maximum Groups per Pattern",
                     choices = c("1", "2", "3"), selected = "3"),
@@ -59,7 +58,8 @@ mod_upset_ui <- function(id) {
     ),
     mainPanel(
       width = 10,
-      h4("Core & Indicator Taxa"),
+      h4(if (shotgun) "Shotgun Core & Indicator Taxa" else "Core & Indicator Taxa"),
+      if (shotgun) uiOutput(ns("shotgun_info")),
       automatic_analysis_view(ns,
         conditionalPanel("input.analysis_mode === 'core'", ns = ns,
           tabsetPanel(
@@ -100,8 +100,19 @@ mod_upset_ui <- function(id) {
   )
 }
 
-mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = function() TRUE) {
+mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = function() TRUE,
+                             shotgun = FALSE) {
   moduleServer(id, function(input, output, session) {
+    tab_name <- if (shotgun) "Shotgun mod_upset" else "mod_upset"
+    if (shotgun) {
+      # Metadata stays separate so that a new rank keeps the selected variables.
+      source <- ps_obj
+      ps_obj <- shotgun_model_samples(source)
+      model_data <- shotgun_model_input(source, input, output, session, "rank", drop_empty = TRUE,
+                                        note = "Classified taxa only.")
+    } else {
+      model_data <- ps_obj
+    }
     metadata <- reactive({
       ps <- ps_obj()
       req(!is.null(ps))
@@ -115,6 +126,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       default_group <- if (length(columns)) columns[1L] else ""
       updateSelectInput(session, "group", choices = c("Choose a variable" = "", stats::setNames(columns, columns)),
                         selected = if (isTruthy(group) && group %in% columns) group else default_group)
+      if (shotgun) return()
       taxonomy <- phyloseq::tax_table(ps_obj(), errorIfNULL = FALSE)
       ranks <- unique(c("ASV", colnames(taxonomy)))
       rank <- isolate(input$rank)
@@ -157,7 +169,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
         length(groups) >= 2L && length(groups) <= 12L,
         "Select between 2 and 12 groups."
       ))
-      config <- list(group = input$group, groups = groups, rank = req(input$rank),
+      config <- list(fractions = shotgun, group = input$group, groups = groups, rank = req(input$rank),
                      mode = mode)
       if (identical(config$mode, "core")) {
         config$detection <- req(input$min_relative_abundance)
@@ -169,7 +181,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
     }
 
     analysis_inputs <- function(mode) {
-      ps <- ps_obj()
+      ps <- if (!is.null(ps_obj())) model_data()
       validate(need(!is.null(ps), "Load and preprocess data to analyze core and indicator taxa."))
       list(ps = ps, config = settings(mode), groups = group_values())
     }
@@ -179,14 +191,14 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
     compute_result <- function(request) {
       ps <- request$ps
       config <- request$config
-      ranked <- taxa_rank_counts(ps, config$rank)
+      ranked <- taxa_rank_counts(ps, config$rank, config$fractions)
       counts <- ranked$counts
       samples <- colnames(counts)
       values <- unname(request$groups[samples])
       totals <- unname(ranked$sample_totals[samples])
       keep <- is.finite(totals) & totals > 0 & values %in% config$groups
       sample_counts <- table(factor(values[keep], levels = config$groups))
-      validate(need(all(sample_counts > 0L), "Each selected group needs at least one sample with positive read counts."))
+      validate(need(all(sample_counts > 0L), "Each selected group needs at least one sample with positive abundance."))
 
       if (identical(config$mode, "indval")) {
         validate(need(requireNamespace("indicspecies", quietly = TRUE),
@@ -412,7 +424,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
       )
     })
     output$indval_figure_legend <- renderUI({
-      req_plot_legend_tab(session, "mod_upset")
+      req_plot_legend_tab(session, tab_name)
       plot_legend_box(
         "Indicator Taxa by Group Pattern",
         p("IndVal scores are based on relative abundance. Significance is assessed with 999 permutations and assumes independent samples."),
@@ -581,7 +593,7 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
     execOnResize = TRUE)
     outputOptions(output, "plot", suspendWhenHidden = FALSE)
     output$figure_legend <- renderUI({
-      req_plot_legend_tab(session, "mod_upset")
+      req_plot_legend_tab(session, tab_name)
       req(identical(input$analysis_mode, "core"))
       config <- displayed_result()$config
       plot_legend_box(
@@ -590,11 +602,12 @@ mod_upset_server <- function(id, ps_obj, plot_order = function() NULL, active = 
           paste0("Each row is a level of ", config$group, ". A taxon at the ", config$rank,
                  " level belongs to a group if detected in at least one sample and its prevalence reaches ",
                  format(config$cutoff), "% in that group."),
-          "Relative abundance is calculated using each sample's total read count after preprocessing filters.",
+          if (shotgun) "Relative abundance uses the denominator selected in Preprocessing." else
+            "Relative abundance is calculated using each sample's total read count after preprocessing filters.",
           if (config$detection > 0) {
             paste0("A taxon is detected in a sample when its relative abundance is at least ", format(config$detection), "%.")
           } else {
-            "At a 0% threshold, any positive read count counts as detection."
+            "At a 0% threshold, any positive abundance counts as detection."
           },
           "Side bars show the number of included taxa per group. Each top bar counts taxa that belong to exactly the groups marked by filled dots among the selected groups.",
           "Click a plot column to see its taxa in the Results Table."

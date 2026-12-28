@@ -43,26 +43,19 @@ mod_preprocessing_ui <- function(id) {
   tagList(
     singleton(tags$head(tags$script(src = "plot-order.js", defer = NA))),
     tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5, .well .contaminant-screening-title { font-size: 13px; }
-      .negative-control-count { font-size: 11px; margin-bottom: 6px; }
+      .negative-control-count { margin-bottom: 6px; }
       .sample-read-plot { overflow-x: auto; }
       [data-shiny-busy-spinners] .sample-selection-live .recalculating::after { content: none; }
       .sample-read-key { display: inline-block; width: 0.75em; height: 0.75em;
         margin-right: 0.35em; background: var(--read-color); }
-      .sample-read-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+      .sample-read-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
       .sample-read-threshold { display: inline-block; width: 1em; margin-right: 0.35em;
         vertical-align: middle; border-top: 1px dashed #4b5563; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
-      .contaminant-review > :not(summary) { font-size: 12px; }
       .contaminant-review table.dataTable th,
-      .contaminant-review table.dataTable td { font-size: 11px; padding: 3px 6px; }
+      .contaminant-review table.dataTable td { padding: 3px 6px; }
       .well .irs-grid-text { display: none !important; }
       .plot-order-settings { padding: 8px 12px; margin-bottom: 8px; }
-      .plot-order-settings > summary { cursor: pointer; font-weight: 600; }
+      .plot-order-settings > summary { cursor: pointer; }
       .plot-order-settings[open] > summary { margin-bottom: 12px; }
       .plot-order-items { max-height: 12rem; overflow-y: auto; padding-left: 2rem; margin: 6px 0; }
       .plot-order-items li { border: 1px solid var(--bs-border-color, #ced4da); border-radius: 4px;
@@ -152,19 +145,17 @@ mod_preprocessing_ui <- function(id) {
             "Toggle Selected Group Rows",
             icon = icon("exchange-alt"),
             class = "btn-secondary btn-sm",
-            style = "font-size: 12px;",
             width = "100%"
           ),
           hr(),
           actionButton(ns("reset_selection"), "Select All", 
-                       icon = icon("sync"), class = "btn-secondary btn-sm", style = "font-size: 12px;", width = "100%"),
+                       icon = icon("sync"), class = "btn-secondary btn-sm", width = "100%"),
           div(style = "height: 4px;"),
           actionButton(
             ns("unselect_all"),
             "Unselect All",
             icon = icon("ban"),
             class = "btn-secondary btn-sm",
-            style = "font-size: 12px;",
             width = "100%"
           )
         )
@@ -213,7 +204,7 @@ mod_preprocessing_ui <- function(id) {
           p("Click", tags$i(class = "fa fa-tag", style = "color: #075ba5;", role = "img", `aria-label` = "the tag icon"),
             "next to a column name to set sample labels for downstream plots.",
             "Drag metadata headers to reorder columns and variable lists across analyses.",
-            style = "margin: 0 0 8px 0; color: #4b5563; font-size: 12px;"),
+            class = "help-block", style = "margin: 0 0 8px 0;"),
           div(
             class = "sample-selection-live", style = "width: 100%; overflow-x: auto;",
             DTOutput(ns("sample_table"))
@@ -230,7 +221,7 @@ mod_preprocessing_ui <- function(id) {
 register_sample_table <- function(output, id, initial, height, build, small_server = FALSE) {
   observeEvent(initial(), {
     ps <- initial()
-    n <- if (is.null(ps)) 0L else phyloseq::nsamples(ps)
+    n <- if (is.null(ps)) 0L else if (is.data.frame(ps)) nrow(ps) else phyloseq::nsamples(ps)
     virtual <- n > 200L
     server <- n > 1000L || (!virtual && small_server)
     options <- list(dom = "fti", paging = virtual, scrollX = TRUE, scrollY = height)

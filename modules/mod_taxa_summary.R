@@ -1,16 +1,16 @@
-mod_taxa_summary_ui <- function(id) {
+mod_taxa_summary_ui <- function(id, shotgun = FALSE, functional = FALSE) {
   ns <- NS(id)
   plot_scroll_layout(
     sidebarPanel(
       width = 2,
-      h4(icon("circle"), "Taxa Bubble Plot"),
+      h4(icon("circle"), if (functional) "Functional Bubble Plot" else "Taxa Bubble Plot"),
       hr(),
       profile_group_selectors(ns, "primary", "Primary Variable",
                               "secondary", "Secondary Variable"),
       hr(),
       h4(icon("sliders"), "Module Settings"),
-      selectInput(ns("rank"), "Taxonomic Level", choices = c("Genus", "ASV"), selected = "Genus"),
-      numericInput(ns("top_n"), "Top Taxa by Mean Relative Abundance", 20, min = 1, max = 100, step = 1),
+      if (!functional) selectInput(ns("rank"), "Taxonomic Level", choices = if (shotgun) NULL else c("Genus", "ASV"), selected = "Genus"),
+      numericInput(ns("top_n"), if (functional) "Top Features by Mean Share" else "Top Taxa by Mean Relative Abundance", 20, min = 1, max = 100, step = 1),
       hr(),
       h4(icon("sliders"), "Display Options"),
       automatic_plot_size_inputs(
@@ -57,34 +57,37 @@ mod_taxa_summary_ui <- function(id) {
         downloadButton(
           ns("download_plot"),
           "Plot (PNG)",
-          style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+          class = "app-download-pair"
         ),
         downloadButton(
           ns("download_summary"),
           "Summary (TSV)",
-          style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+          class = "app-download-pair"
         )
       )
     ),
     mainPanel(
       width = 10,
-      h4("Taxa Bubble Plot"),
+      h4(profile_plot_spec("bubble", shotgun, functional)$title),
+      if (shotgun) uiOutput(ns("shotgun_info")),
       div(
         class = "taxa-plot-stage",
         uiOutput(ns("bubble_container"), class = "taxa-plot-container"),
-        taxa_plot_loading("taxa bubble plot")
+        taxa_plot_loading(if (functional) "functional bubble plot" else "taxa bubble plot")
       ),
       plot_legend_output(ns, "figure_legend", c("bubble"), class = "taxa-plot-details")
     )
   )
 }
 
-mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, active = function() TRUE) {
+mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, active = function() TRUE, shotgun = FALSE, functional = FALSE) {
   moduleServer(id, function(input, output, session) {
+    plot_tab <- profile_plot_spec("bubble", shotgun, functional)$tab
+    if (shotgun) ps_obj <- shotgun_plot_input(ps_obj, input, output, session, "rank", functional)
     metadata <- reactive({
       ps <- ps_obj()
       req(!is.null(ps))
-      as.data.frame(phyloseq::sample_data(ps))
+      if (shotgun) ps$metadata else as.data.frame(phyloseq::sample_data(ps))
     })
 
     grouping_columns <- reactive({
@@ -97,7 +100,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
       primary_extra = c("All samples" = ""), secondary_none = c("None" = "")
     )
 
-    observeEvent(ps_obj(), {
+    if (!shotgun) observeEvent(ps_obj(), {
       taxonomy <- phyloseq::tax_table(ps_obj(), errorIfNULL = FALSE)
       ranks <- unique(c("ASV", colnames(taxonomy)))
       selected <- isolate(input$rank)
@@ -106,7 +109,11 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
                         selected = if (isTruthy(selected) && selected %in% ranks) selected else default_rank)
     })
 
-    rank_counts <- queued_analysis("Taxa Bubble Plot / Taxonomic aggregation", function() {
+    rank_counts <- if (shotgun) reactive({
+      req(active())
+      x <- ps_obj()
+      list(counts = x$values, labels = x$labels, percent = TRUE)
+    }) else queued_analysis("Taxa Bubble Plot / Taxonomic aggregation", function() {
       require_analysis_queue_tab(session, "Taxa Bubble Plot")
       metadata()
       list(ps = ps_obj(), rank = req(input$rank))
@@ -131,11 +138,13 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
       has_secondary <- has_primary && isTruthy(secondary) && secondary %in% setdiff(names(meta), primary)
       primary_values <- if (has_primary) trimws(as.character(meta[[primary]])) else rep("All samples", nrow(meta))
       secondary_values <- if (has_secondary) trimws(as.character(meta[[secondary]])) else primary_values
-      totals <- unname(rank$sample_totals[sample_ids])
-      keep <- is.finite(totals) & totals > 0 &
-        !is.na(primary_values) & nzchar(primary_values) &
+      keep <- !is.na(primary_values) & nzchar(primary_values) &
         !is.na(secondary_values) & nzchar(secondary_values)
-      validate(need(any(keep), "No samples have positive read counts and complete group labels."))
+      if (!isTRUE(rank$percent)) {
+        totals <- unname(rank$sample_totals[sample_ids])
+        keep <- keep & is.finite(totals) & totals > 0
+      }
+      validate(need(any(keep), "No eligible samples have complete group labels."))
 
       order_config <- request$order
       primary_groups <- plot_order_factor(primary_values[keep], primary, order_config)
@@ -151,7 +160,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
       }
 
       counts <- rank$counts[, keep, drop = FALSE]
-      relative <- sweep(counts, 2, totals[keep], "/") * 100
+      relative <- if (isTRUE(rank$percent)) counts else sweep(counts, 2, totals[keep], "/") * 100
       top_n <- request$settings$top_n
       if (!isTruthy(top_n) || !is.finite(top_n)) top_n <- 20L
       selected <- head(order(rowMeans(relative), decreasing = TRUE), max(1L, min(100L, as.integer(top_n))))
@@ -213,8 +222,9 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
     bubble_legend_data <- reactiveVal(NULL)
 
     output$figure_legend <- renderUI({
-      req_plot_legend_tab(session, "Taxa Bubble Plot")
+      req_plot_legend_tab(session, plot_tab)
       info <- req(bubble_legend_data())
+      if (functional) return("Mean feature share includes zero values. Prevalence is the percentage of included samples with positive abundance in each group.")
       summary <- info$summary
       grouping <- if (summary$faceted) {
         paste0("Panels show ", info$primary, " groups. Columns show ", summary$x_label, " levels.")
@@ -234,7 +244,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
       )
       displayed_metrics <- c(metrics$size, metrics$color)
       tags$div(
-        tags$div(style = "font-weight: 600; margin-bottom: 4px;",
+        tags$div(class = "app-legend-title",
                  "Taxa Bubble Plot"),
         tags$div(paste0(summary$n_taxa, " taxa at the ", info$rank, " level. ",
                         grouping, " ", interpretation)),
@@ -422,7 +432,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
     }
 
     output$bubble_container <- renderUI({
-      validate_taxa_plot_data(ps_obj(), "taxa bubble plot")
+      if (shotgun) req(ps_obj()) else validate_taxa_plot_data(ps_obj(), "taxa bubble plot")
       plot_container("bubble")
     })
     interactive_plot <- function() {
@@ -546,7 +556,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
     output$bubble <- plotly::renderPlotly(interactive_plot())
 
     output$download_plot <- downloadHandler(
-      filename = function() "taxa_summary_bubble.png",
+      filename = function() if (functional) paste0(tolower(functional_feature_name(ps_obj())), "_bubble.png") else "taxa_summary_bubble.png",
       content = function(file) {
         dimensions <- plot_dimensions()
         width <- bubble_display_width()
@@ -558,7 +568,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
       }
     )
     output$download_summary <- downloadHandler(
-      filename = function() "taxa_summary.tsv",
+      filename = function() if (functional) paste0(tolower(functional_feature_name(ps_obj())), "_summary.tsv") else "taxa_summary.tsv",
       content = function(file) {
         summary <- taxa_summary()
         cells <- summary$cells
@@ -568,6 +578,7 @@ mod_taxa_summary_server <- function(id, ps_obj, plot_order = function() NULL, ac
           SampleCount = cells$samples, DetectedCount = cells$detected,
           MeanRelativeAbundancePct = cells$abundance, PrevalencePct = cells$prevalence
         )
+        if (functional) names(export)[1L] <- functional_feature_name(ps_obj())
         readr::write_tsv(export, file, na = "NA")
       }
     )

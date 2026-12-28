@@ -37,19 +37,13 @@ barplot_cluster_samples <- function(request) {
 }
 
 ## UI
-mod_barplot_ui <- function(id) {
+mod_barplot_ui <- function(id, shotgun = FALSE, functional = FALSE) {
   ns <- NS(id)
   tax_ranks <- c("Phylum", "Class", "Order", "Family", "Genus", "Species", "Strain")
   
   
   tagList(
     tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
       .taxa-barplot-view { width: max-content; max-width: 100%; }
       .taxa-barplot-stage { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; }
       .taxa-barplot-taxon-legend { min-width: 220px; }
@@ -85,14 +79,10 @@ mod_barplot_ui <- function(id) {
       }
       [data-shiny-busy-spinners] .taxa-barplot-stage .recalculating::after { content: none; }
     ")),
-    tags$style(HTML(sprintf(
-      "#%s .shiny-options-group label, #%s .shiny-options-group label { font-size: 12px; }",
-      ns("top_n_basis"), ns("abundance_threshold_basis")
-    ))),
     plot_scroll_layout(
       sidebarPanel(
         width = 2,
-        h4(icon("chart-bar"), "Taxa Bar Plot"),
+        h4(icon("chart-bar"), if (functional) "Functional Bar Plot" else "Taxa Bar Plot"),
         hr(),
         
         profile_group_selectors(ns, "group_var", "Primary Variable",
@@ -104,7 +94,7 @@ mod_barplot_ui <- function(id) {
 
           selectInput(ns("sort_method"), "Primary Sort",
                       choices = c(
-                        "Top Taxa Abundance" = "taxa_top1",
+                        setNames("taxa_top1", if (functional) "Top Feature Abundance" else "Top Taxa Abundance"),
                         "Sample Name" = "sample_name",
                         "Metadata Variable" = "metadata_var",
                         "Hierarchical Clustering" = "hierarchical"
@@ -118,7 +108,7 @@ mod_barplot_ui <- function(id) {
             selectInput(ns("secondary_sort"), "Secondary Sort",
                         choices = c(
                           "None" = "none",
-                          "Top Taxa Abundance" = "taxa_top1",
+                          setNames("taxa_top1", if (functional) "Top Feature Abundance" else "Top Taxa Abundance"),
                           "Sample Name" = "sample_name_asc"
                         ),
                         selected = "taxa_top1")
@@ -138,20 +128,20 @@ mod_barplot_ui <- function(id) {
                       selected = "facets")
         ),
 
-        selectInput(ns("tax_level"), "Taxonomic Level",
-                    choices = tax_ranks,
+        if (!functional) selectInput(ns("tax_level"), "Taxonomic Level",
+                    choices = if (shotgun) NULL else tax_ranks,
                     selected = "Genus"),        
-        selectInput(ns("taxa_display_mode"), "Taxa Display Mode",
+        selectInput(ns("taxa_display_mode"), if (functional) "Feature Display Mode" else "Taxa Display Mode",
                     choices = c(
-                      "Top N Taxa" = "top_n",
+                      setNames("top_n", if (functional) "Top N Features" else "Top N Taxa"),
                       "Abundance Threshold" = "abundance_threshold"
                     ),
                     selected = "top_n"),
         conditionalPanel(
           condition = paste0("input['", ns("taxa_display_mode"), "'] == 'top_n'"),
-          numericInput(ns("top_n_taxa"), "Taxa Numbers to Display",
+          numericInput(ns("top_n_taxa"), if (functional) "Number of Features" else "Taxa Numbers to Display",
                        value = 15, min = 1, max = 50, step = 1),
-          radioButtons(ns("top_n_basis"), "Select Top Taxa from",
+          radioButtons(ns("top_n_basis"), if (functional) "Select Top Features from" else "Select Top Taxa from",
                        choices = c("All selected samples" = "overall", "Each group" = "each_group"),
                        selected = "overall")
         ),
@@ -164,7 +154,7 @@ mod_barplot_ui <- function(id) {
                                    "Mean in at least one group" = "any_group"),
                        selected = "mean")
         ),
-        selectInput(ns("name_display_mode"), "Taxa Rank to Display",
+        if (!functional) selectInput(ns("name_display_mode"), "Taxa Rank to Display",
                     choices = c("Full Hierarchy" = "full",
                                 "Current Rank" = "current"),
                     selected = "current"),
@@ -191,19 +181,20 @@ mod_barplot_ui <- function(id) {
           downloadButton(
             ns("download_barplot"),
             "Plot (PNG)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           ),
           downloadButton(
             ns("download_barplot_matrix"),
             "Matrix (TSV)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           )
         ),
-        taxa_full_matrix_ui(ns)
+        if (!shotgun) taxa_full_matrix_ui(ns)
       ),
       mainPanel(
         width = 10,
-        h4("Taxa Bar Plot"),
+        h4(profile_plot_spec("bar", shotgun, functional)$title),
+        if (shotgun) uiOutput(ns("shotgun_info")),
         div(
           id = ns("barplot_view"),
           class = "taxa-barplot-view",
@@ -217,7 +208,7 @@ mod_barplot_ui <- function(id) {
               class = "taxa-barplot-taxon-legend",
               style = "flex: 0 0 auto; align-self: center; margin: 4px 0; white-space: nowrap;"
             ),
-            taxa_plot_loading("taxa bar plot")
+            taxa_plot_loading(if (functional) "functional bar plot" else "taxa bar plot")
           )
         ),
         plot_legend_output(ns, "barplot_legend_box", c("barplot_out"), class = "taxa-plot-details")
@@ -228,15 +219,19 @@ mod_barplot_ui <- function(id) {
 
 ## Server
 mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
-                               active = function() TRUE) {
+                               active = function() TRUE, shotgun = FALSE, functional = FALSE) {
   moduleServer(id, function(input, output, session) {
+    plot_tab <- profile_plot_spec("bar", shotgun, functional)$tab
+    if (shotgun) ps_obj <- shotgun_plot_input(ps_obj, input, output, session, "tax_level", functional)
+    bar_level <- reactive(if (functional) functional_feature_name(ps_obj()) else input$tax_level)
+    label_mode <- reactive(if (functional) "current" else input$name_display_mode)
     supported_taxonomic_ranks <- c("Phylum", "Class", "Order", "Family", "Genus", "Species", "Strain")
     output$shared_sort_notice <- renderUI({
       samples <- plot_order()$samples
       active <- identical(input$plot_mode, "Sample") && length(samples) > 0L
       if (active) helpText("Sample order is set in Preprocessing.")
     })
-    ps_barplot <- queued_analysis("Taxa Bar Plot / Rarefaction", function() {
+    ps_barplot <- if (!shotgun) queued_analysis("Taxa Bar Plot / Rarefaction", function() {
       require_analysis_queue_tab(session, "Taxa Bar Plot")
       req(ps_obj())
     }, function(ps) {
@@ -267,7 +262,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       phyloseq::prune_taxa(phyloseq::taxa_sums(ps) > 0, ps)
     }, report_errors = TRUE)
 
-    observeEvent(ps_obj(), {
+    if (!shotgun) observeEvent(ps_obj(), {
       ps <- ps_obj()
       available_ranks <- tryCatch(phyloseq::rank_names(ps), error = function(e) character(0))
       rank_choices <- supported_taxonomic_ranks[supported_taxonomic_ranks %in% available_ranks]
@@ -528,7 +523,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       taxa_ids[seq_len(min(top_n, length(taxa_ids)))]
     }
 
-    barplot_rank_data <- queued_analysis("Taxa Bar Plot / Taxonomic aggregation", function() {
+    barplot_rank_data <- if (shotgun) reactive({
+      req(active())
+      shotgun_bar_data(ps_obj())
+    }) else queued_analysis("Taxa Bar Plot / Taxonomic aggregation", function() {
       list(ps = req(ps_barplot()), rank = req(input$tax_level))
     }, function(request) {
       current_rank <- request$rank
@@ -583,17 +581,17 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     report_errors = TRUE)
 
     barplot_summary <- queued_analysis("Taxa Bar Plot / Abundance summary", function() {
-      req(ps_obj(), input$group_var, input$tax_level, input$name_display_mode,
+      req(ps_obj(), input$group_var, bar_level(), label_mode(),
           input$plot_mode, input$taxa_display_mode)
       list(
         ranked = barplot_rank_data(), primary = group_var(), secondary = secondary_var(), order = plot_order(),
         settings = list(
-          tax_level = input$tax_level,
+          tax_level = bar_level(),
           plot_mode = input$plot_mode,
           taxa_display_mode = input$taxa_display_mode,
           min_taxa_abundance_pct = input$min_taxa_abundance_pct,
           group_var = input$group_var,
-          name_display_mode = input$name_display_mode,
+          name_display_mode = label_mode(),
           top_n_taxa = input$top_n_taxa,
           abundance_threshold_basis = input$abundance_threshold_basis,
           top_n_basis = input$top_n_basis
@@ -635,6 +633,8 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       taxonomy <- ranked$taxonomy[rownames(abundance), , drop = FALSE]
       labels <- if (request$settings$name_display_mode == "full") {
         taxonomy$Full_Taxa_Name
+      } else if (!is.null(ranked$labels)) {
+        ranked$labels
       } else {
         build_disambiguated_rank_labels(
           df_taxa = taxonomy,
@@ -660,6 +660,10 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       if (any(!selected)) {
         display_matrix <- rbind(display_matrix, colSums(abundance[!selected, , drop = FALSE], na.rm = TRUE))
         display_labels <- c(display_labels, "Others")
+      }
+      if (!is.null(ranked$unknown) && any(ranked$unknown > 0)) {
+        display_matrix <- rbind(display_matrix, ranked$unknown)
+        display_labels <- c(display_labels, "UNCLASSIFIED")
       }
       sample_indices <- rep(seq_len(ncol(display_matrix)), each = nrow(display_matrix))
       df_sample <- data.frame(
@@ -784,13 +788,20 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       df_plot <- data$df_plot
       primary_var <- if (data$has_primary) data$primary_var
       secondary_var_val <- data$secondary_var
-      if (!is.null(secondary_var_val) && secondary_var_val %in% names(df_plot)) {
+      export <- if (!is.null(secondary_var_val) && secondary_var_val %in% names(df_plot)) {
         df_plot %>%
           dplyr::select(any_of(c("Sample", "Combined_Group", primary_var, secondary_var_val, "Taxa_Group", "Abundance")))
       } else {
         df_plot %>%
           dplyr::select(any_of(c("Sample", "Combined_Group", primary_var, "Taxa_Group", "Abundance")))
       }
+      if (functional) {
+        export <- dplyr::rename(export, Pathway = Taxa_Group, Pathway_share_percent = Abundance)
+        export$Pathway_share_percent <- 100 * export$Pathway_share_percent
+        names(export)[names(export) == "Pathway"] <- bar_level()
+        names(export)[names(export) == "Pathway_share_percent"] <- paste0(bar_level(), "_share_percent")
+      }
+      export
     })
 
     automatic_plot_width <- reactive({
@@ -804,7 +815,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
 
     size_overrides <- plot_size_overrides(
       input, session,
-      reactive(list(ps_obj(), input$tax_level, input$plot_mode, group_var(), secondary_var(),
+      reactive(list(ps_obj(), bar_level(), input$plot_mode, group_var(), secondary_var(),
                     input$taxa_display_mode, input$top_n_taxa, input$top_n_basis,
                     input$min_taxa_abundance_pct, input$abundance_threshold_basis)),
       function() {
@@ -818,7 +829,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     build_barplot <- function(interactive = FALSE) {
       data <- barplot_data()
       req(data, input$color_palette, input$base_size)
-      current_rank <- input$tax_level
+      current_rank <- bar_level()
       primary_var <- data$primary_var
       secondary_var_val <- data$secondary_var
       ordered_taxa_levels <- data$taxa_levels
@@ -832,7 +843,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       group_columns <- unique(c(if (data$has_primary) primary_var, secondary_var_val))
       show_group_bars <- identical(plot_mode, "Sample") && length(group_columns) > 0L &&
         identical(input$group_display, "color_bars")
-      fill_label <- if (input$name_display_mode == "full") {
+      fill_label <- if (label_mode() == "full") {
         paste(current_rank, "Taxa (Full Hierarchy)")
       } else {
         current_rank
@@ -1083,11 +1094,11 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
           dplyr::group_by(dplyr::across(dplyr::all_of(c(bar_columns, fill_var)))) %>%
           dplyr::summarise(Abundance = sum(Abundance, na.rm = TRUE), .groups = "drop") %>%
           dplyr::group_by(dplyr::across(dplyr::all_of(bar_columns))) %>%
-          dplyr::mutate(Displayed_Abundance = Abundance / sum(Abundance)) %>%
+          dplyr::mutate(Displayed_Abundance = if (.env$shotgun) Abundance else Abundance / sum(Abundance)) %>%
           dplyr::ungroup() %>%
           dplyr::filter(Abundance > 0)
         df_plot$Tooltip <- sprintf(
-          "%s: %s<br>Taxon: %s<br>Relative abundance: %.2f%%",
+          if (functional) "%s: %s<br>Feature: %s<br>Feature share: %.2f%%" else "%s: %s<br>Taxon: %s<br>Relative abundance: %.2f%%",
           if (plot_mode == "Sample") "Sample" else "Group",
           htmltools::htmlEscape(as.character(df_plot[[x_var]])),
           htmltools::htmlEscape(as.character(df_plot[[fill_var]])),
@@ -1098,6 +1109,11 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       
       p <- ggplot2::ggplot(df_plot, ggplot2::aes(x = .data[[x_var]], y = Abundance, fill = .data[[fill_var]]))
       
+      # Plotly uses text and key from the plot mapping, outside geom_bar's aesthetics.
+      if (shotgun && interactive) {
+        p <- p + bar_mapping
+        bar_mapping <- NULL
+      }
       if (show_tree || show_group_bars) {
         # Keep samples with no visible bars on the shared sample axis.
         p <- p + ggplot2::geom_blank(
@@ -1126,7 +1142,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       }
       p <- p +
         ggplot2::geom_bar(
-          mapping = bar_mapping, stat = "identity", position = "fill",
+          mapping = bar_mapping, stat = "identity", position = if (shotgun) "stack" else "fill",
           width = 0.9,
           key_glyph = if (interactive) ggplot2::draw_key_rect else draw_bar_key
         ) +
@@ -1215,6 +1231,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         ggplot2::theme_bw(base_size = base_size) +
         plot_legend_theme() +
         plot_axis_label_theme(base_size, 10) +
+        (if (shotgun) ggplot2::expand_limits(y = c(0, 1))) +
         ggplot2::scale_y_continuous(
           breaks = if (show_tree || show_group_bars) seq(0, 1, by = 0.25) else ggplot2::waiver(),
           expand = if (subgroup_headroom > 0) {
@@ -1251,7 +1268,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
         )
       if (interactive || identical(x_var, "Sample")) {
         p <- p + ggplot2::scale_x_discrete(
-          labels = if (identical(x_var, "Sample")) sample_plot_labels(session) else ggplot2::waiver(),
+          labels = if (!shotgun && identical(x_var, "Sample")) sample_plot_labels(session) else ggplot2::waiver(),
           expand = if (interactive) ggplot2::expansion(add = 0.5) else ggplot2::waiver()
         )
       }
@@ -1283,7 +1300,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     }
 
     barplot_reactive <- reactive(build_barplot())
-    barplot_title <- reactive(paste0(req(input$tax_level), "-Level Microbial Community Composition"))
+    barplot_title <- reactive(if (functional) paste(bar_level(), "composition") else paste0(req(input$tax_level), "-Level Microbial Community Composition"))
 
     output$barplot_title <- renderUI({
       req_barplot_ready()
@@ -1295,7 +1312,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     })
 
     output$barplot_container <- renderUI({
-      validate_taxa_plot_data(ps_obj(), "taxa bar plot")
+      if (shotgun) req(ps_obj()) else validate_taxa_plot_data(ps_obj(), "taxa bar plot")
       plotly::plotlyOutput(session$ns("barplot_out"), width = "auto", height = "auto")
     })
 
@@ -1538,7 +1555,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     })
     
     output$download_barplot <- downloadHandler(
-      filename = function() paste0("taxa_barplot_", input$tax_level, "_", input$plot_mode, ".png"),
+      filename = function() paste0(if (functional) paste0(tolower(bar_level()), "_barplot_") else paste0("taxa_barplot_", input$tax_level, "_"), input$plot_mode, ".png"),
       content = function(file) {
         plot_width_in <- effective_plot_width() / 72
         plot_height_in <- effective_plot_height() / 72
@@ -1577,21 +1594,21 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     )
 
     output$download_barplot_matrix <- downloadHandler(
-      filename = function() paste0("taxa_barplot_matrix_", input$tax_level, "_", input$plot_mode, ".tsv"),
+      filename = function() paste0(if (functional) paste0(tolower(bar_level()), "_barplot_matrix_") else paste0("taxa_barplot_matrix_", input$tax_level, "_"), input$plot_mode, ".tsv"),
       content = function(file) {
         req(barplot_matrix_reactive())
         readr::write_tsv(barplot_matrix_reactive(), file)
       }
     )
 
-    register_taxa_full_matrix_downloads(output, ps_obj, function() input$tax_level)
+    if (!shotgun) register_taxa_full_matrix_downloads(output, ps_obj, function() input$tax_level)
 
     output$barplot_legend_box <- renderUI({
-      req_plot_legend_tab(session, "Taxa Bar Plot")
+      req_plot_legend_tab(session, plot_tab)
       req_barplot_ready()
       tags$div(
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           barplot_figure_legend()
         )
       )
@@ -1599,6 +1616,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
     outputOptions(output, "barplot_legend_box", suspendWhenHidden = FALSE, priority = -10)
 
     barplot_figure_legend <- function() {
+      if (functional) return("Bars show feature shares per sample or their group means. Others combines features outside the display filter.")
       req(input$tax_level, input$plot_mode, input$name_display_mode, input$taxa_display_mode)
       secondary_group <- tryCatch(secondary_var(), error = function(e) NULL)
       secondary_label <- if (!is.null(secondary_group) && nzchar(secondary_group)) {
@@ -1648,7 +1666,7 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
       }
       tags$div(
         tags$div(
-          style = "font-weight: 600; margin-bottom: 4px;",
+          class = "app-legend-title",
           "Taxonomic composition bar plot"
         ),
         tags$div(
@@ -1656,9 +1674,13 @@ mod_barplot_server <- function(id, ps_obj, meta_cols, plot_order = function() NU
             first_sentence,
             " at ",
             tax_level_label,
-            " level. To visualize the relative abundance of major taxa, samples with more than 2,000 reads ",
-            "were rarefied to 2,000 reads before relative abundance was calculated. ",
-            "This caps the number of reads used per sample in the bar plot calculation. ",
+            if (shotgun) {
+              if (ps_obj()$renormalized) " level. Classified percentages were rescaled to 100%. " else
+                " level. Original MetaPhlAn proportions are shown with unclassified abundance separate from Others. "
+            } else paste0(
+              " level. To visualize the relative abundance of major taxa, samples with more than 2,000 reads ",
+              "were rarefied to 2,000 reads before relative abundance was calculated. ",
+              "This caps the number of reads used per sample in the bar plot calculation. "),
             "Each colored segment represents a taxon, and its height shows that taxon's share of the bar. ",
             if (identical(input$taxa_display_mode, "top_n")) {
               if (identical(input$top_n_basis, "each_group")) {

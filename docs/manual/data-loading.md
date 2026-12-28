@@ -65,7 +65,7 @@ The bundled example datasets are compact, app-ready subsets. They are intended f
 
 ## Results and Exports
 
-When you see **Data ready. Continue to Preprocessing.**, open **Preprocessing**. Use the example download or browser session controls to reuse data.
+When you see **Data loaded successfully.**, click **Continue to Preprocessing**. Use the example download or browser session controls to reuse data.
 
 ### Example data load/download
 

@@ -7,12 +7,12 @@ taxa_full_matrix_ui <- function(ns) {
       downloadButton(
         ns("download_raw_matrix"),
         "Raw Counts (TSV)",
-        style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+        class = "app-download-pair"
       ),
       downloadButton(
         ns("download_rel_matrix"),
         "Relative Abundance (TSV)",
-        style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+        class = "app-download-pair"
       )
     )
   )

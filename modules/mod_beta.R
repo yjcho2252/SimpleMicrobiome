@@ -14,18 +14,10 @@ beta_display_preset_1 <- list(
 )
 
 ## UI
-mod_beta_ui <- function(id) {
+mod_beta_ui <- function(id, shotgun = FALSE) {
   ns <- NS(id)
   defaults <- beta_display_defaults
   tagList(
-    tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
-    ")),
     plot_scroll_layout(
       sidebarPanel(
         width = 2,
@@ -59,18 +51,13 @@ mod_beta_ui <- function(id) {
         selectInput(
           ns("distance_metric"),
           "Distance Metric",
-          choices = c(
-            "Bray-Curtis" = "bray",
-            "Jaccard" = "jaccard",
-            "Jensen-Shannon" = "jsd",
-            "Aitchison" = "aitchison"
-          ),
+          choices = profile_diversity_methods(shotgun)$beta,
           selected = "bray"
         ),
         selectInput(
           ns("beta_tax_level"),
           "Taxonomic Level",
-          choices = c("ASV" = "ASV", "Species" = "Species", "Genus" = "Genus"),
+          choices = if (shotgun) NULL else c("ASV" = "ASV", "Species" = "Species", "Genus" = "Genus"),
           selected = "ASV"
         ),
         uiOutput(ns("subject_id_selector")),
@@ -118,7 +105,7 @@ mod_beta_ui <- function(id) {
           checkboxInput(ns("envfit_only_sig"), "Show Only Significant Vectors", value = TRUE),
           numericInput(ns("envfit_p_cutoff"), "p-value Cutoff", value = 0.05, min = 0.001, max = 1, step = 0.01),
           checkboxInput(ns("show_envfit_vectors"), "Overlay EnvFit Vectors on Plots", value = TRUE),
-          actionButton(ns("run_envfit"), "Run EnvFit", class = "btn-secondary btn-sm", style = "font-size: 12px;"),
+          actionButton(ns("run_envfit"), "Run EnvFit", class = "btn-secondary btn-sm"),
           tags$script(HTML(
             "Shiny.addCustomMessageHandler('toggle-envfit-run-btn', function(msg) {
                var btn = document.getElementById(msg.id);
@@ -147,8 +134,7 @@ mod_beta_ui <- function(id) {
           ),
           numericInput(ns("bioenv_max_size"), "Maximum Variables per Combination",
                        value = 4, min = 1, max = 10, step = 1),
-          actionButton(ns("run_bioenv"), "Run BIOENV", class = "btn-secondary btn-sm",
-                       style = "font-size: 12px;")
+          actionButton(ns("run_bioenv"), "Run BIOENV", class = "btn-secondary btn-sm")
         ),
         tags$details(style = "margin-top: 8px; margin-bottom: 8px;",
           tags$summary(strong("Clustering")),
@@ -175,11 +161,11 @@ mod_beta_ui <- function(id) {
           ),
           tags$div(
             style = "display: flex; gap: 8px; align-items: center; flex-wrap: wrap;",
-            actionButton(ns("run_clustering"), "Run Clustering", class = "btn-secondary btn-sm", style = "font-size: 12px;"),
+            actionButton(ns("run_clustering"), "Run Clustering", class = "btn-secondary btn-sm"),
             actionButton(ns("apply_cluster_metadata"), "Add Clusters Metadata",
-                         class = "btn-secondary btn-sm", style = "font-size: 12px;"),
+                         class = "btn-secondary btn-sm"),
             downloadButton(ns("download_updated_metadata"), "Download Metadata",
-                           class = "btn-secondary btn-sm", style = "font-size: 12px;")
+                           class = "btn-secondary btn-sm")
           ),
           tags$script(HTML(
             "Shiny.addCustomMessageHandler('toggle-cluster-run-btn', function(msg) {
@@ -254,7 +240,7 @@ mod_beta_ui <- function(id) {
                 condition = sprintf("input['%s'] == 'alpha'", ns("sample_color_by")),
                 selectInput(
                   ns("sample_alpha_metric"), "Alpha Metric",
-                  choices = c("Shannon", "Observed", "Chao1", "Simpson (1-D)" = "Simpson"),
+                  choices = c("Shannon", "Observed", if (!shotgun) "Chao1", "Simpson (1-D)" = "Simpson"),
                   selected = defaults$sample_alpha_metric
                 )
               ),
@@ -289,14 +275,15 @@ mod_beta_ui <- function(id) {
           downloadButton(
             ns("download_beta_plot"),
             "Plot (PNG)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           )
         )
       ),
       
       mainPanel(
         width = 10,
-        h4("Beta Diversity"),
+        h4(if (shotgun) "Shotgun Beta Diversity" else "Beta Diversity"),
+        if (shotgun) uiOutput(ns("shotgun_info")),
         plot_data_wait_view(ns,
           tags$div(
             id = ns("beta_tab_container"),
@@ -317,7 +304,7 @@ mod_beta_ui <- function(id) {
                 actionButton(
                   ns("redraw_nmds"),
                   "Re-run NMDS",
-                  style = "width: 150px; height: 32px; font-size: 11px; padding: 3px 8px;"
+                  style = "width: 150px; height: 32px; padding: 3px 8px;"
                 )
               )
             )
@@ -423,8 +410,10 @@ beta_mean_plot <- function(means, colors, metric, level, base_size, dot_size, fa
 
 ## Server
 mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
-                            full_metadata, apply_metadata_column) {
+                            full_metadata, apply_metadata_column, shotgun = FALSE) {
   moduleServer(id, function(input, output, session) {
+    tab <- if (shotgun) "Shotgun Beta Diversity" else "Beta Diversity"
+    if (shotgun) ps_obj <- shotgun_diversity_input(ps_obj, input, output, session, "beta_tax_level")
     register_plot_data_wait(output, ps_obj, "beta diversity plot")
     group_color_revision <- reactiveVal(0L)
     pending_display_preset <- reactiveVal(NULL)
@@ -444,7 +433,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
         }
       }
       if (identical(input$display_preset, "default")) {
-        updateSelectInput(session, "sample_color_tax_rank", selected = "ASV")
+        if (!shotgun) updateSelectInput(session, "sample_color_tax_rank", selected = "ASV")
         updateSelectizeInput(session, "sample_color_taxon", selected = character(0))
         group_color_revision(group_color_revision() + 1L)
       }
@@ -894,14 +883,15 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
     output$sample_color_tax_rank_ui <- renderUI({
       req(sample_color_mode() == "taxon", ps_obj())
       taxonomy <- phyloseq::tax_table(ps_obj(), errorIfNULL = FALSE)
-      ranks <- c("ASV", intersect(c("Species", "Genus"), colnames(taxonomy)))
+      ranks <- if (shotgun) input$beta_tax_level else c("ASV", intersect(c("Species", "Genus"), colnames(taxonomy)))
       selectInput(session$ns("sample_color_tax_rank"), "Taxonomic Level", choices = ranks)
     })
 
     sample_color_tax_counts <- queued_analysis("Beta Diversity / Taxon abundance", function() {
-      require_analysis_queue_tab(session, "Beta Diversity")
+      require_analysis_queue_tab(session, tab)
       req(sample_color_mode() == "taxon", ps_obj(), input$sample_color_tax_rank)
-      list(ps = ps_obj(), rank = input$sample_color_tax_rank)
+      if (shotgun) req(input$sample_color_tax_rank == input$beta_tax_level)
+      list(ps = ps_obj(), rank = input$sample_color_tax_rank, shotgun = shotgun)
     }, function(request) {
       ps <- request$ps
       counts <- as(phyloseq::otu_table(ps), "matrix")
@@ -909,6 +899,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
         counts <- t(counts)
       }
       rank <- request$rank
+      if (isTRUE(request$shotgun)) {
+        names_at_rank <- as(phyloseq::tax_table(ps), "matrix")[rownames(counts), rank]
+        repeated <- duplicated(names_at_rank) | duplicated(names_at_rank, fromLast = TRUE)
+        names_at_rank[repeated] <- rownames(counts)[repeated]
+        rownames(counts) <- names_at_rank
+        return(counts)
+      }
       if (rank == "ASV") {
         return(counts)
       }
@@ -930,7 +927,9 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
     })
 
     # Every metric is computed once, so switching the Alpha Metric does not rerun rarefaction.
-    sample_color_richness <- queued_analysis("Beta Diversity / Sample richness", function() {
+    sample_color_richness <- if (shotgun) reactive({
+      shotgun_alpha_metrics(ps_obj())
+    }) else queued_analysis("Beta Diversity / Sample richness", function() {
       require_analysis_queue_tab(session, "Beta Diversity")
       list(ps = req(ps_obj()))
     }, function(request) {
@@ -983,8 +982,10 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
 
     beta_normalization_request <- reactive({
       req(ps_obj(), input$distance_metric, input$beta_tax_level)
+      if (shotgun) req(input$distance_metric %in% profile_diversity_methods(shotgun)$beta)
       list(ps = ps_obj(), metric = input$distance_metric, tax_level = input$beta_tax_level,
-           rarefaction = if (identical(input$distance_metric, "jaccard")) jaccard_rarefaction())
+           shotgun = shotgun,
+           rarefaction = if (!shotgun && identical(input$distance_metric, "jaccard")) jaccard_rarefaction())
     })
 
     normalize_beta <- function(request) {
@@ -993,6 +994,18 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
         need(phyloseq::nsamples(ps_data) > 0, "No samples available for beta diversity."),
         need(phyloseq::ntaxa(ps_data) > 0, "No taxa available for beta diversity.")
       )
+
+      if (isTRUE(request$shotgun)) {
+        validate(need(phyloseq::nsamples(ps_data) >= 2L, "Choose at least two samples with classified taxa."))
+        if (request$metric == "jaccard") {
+          presence <- as(phyloseq::otu_table(ps_data), "matrix") > 0
+          phyloseq::otu_table(ps_data) <- phyloseq::otu_table(1 * presence, taxa_are_rows = TRUE)
+        } else if (request$metric == "aitchison") {
+          clr <- compositional_clr(as(phyloseq::otu_table(ps_data), "matrix"))
+          phyloseq::otu_table(ps_data) <- phyloseq::otu_table(clr, taxa_are_rows = TRUE)
+        }
+        return(ps_data)
+      }
 
       if (identical(request$metric, "jaccard")) {
         info <- request$rarefaction
@@ -1049,7 +1062,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
     }
 
     ps_normalized_local <- queued_analysis("Beta Diversity / Normalization", function() {
-      require_analysis_queue_tab(session, "Beta Diversity")
+      require_analysis_queue_tab(session, tab)
       beta_normalization_request()
     }, normalize_beta, helpers = list(apply_disambiguated_taxrank = apply_disambiguated_taxrank))
 
@@ -1354,6 +1367,12 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
 
     ordination_distance <- reactive({
       method <- dist_method()
+      if (shotgun) {
+        distance <- beta_distance()
+        validate(need(any(distance > 1e-12), "All sample distances are zero. Choose another rank or metric."),
+                 need(attr(distance, "Size") > nmds_dimensions, "Select more samples for NMDS."))
+        return(distance)
+      }
       if (identical(method, "jaccard")) beta_distance() else method
     })
 
@@ -1997,7 +2016,15 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
 
     # Keep coordinate extraction independent of palette and styling changes.
     pcoa_plot_data <- reactive({
-      phyloseq::plot_ordination(ps_plot_obj(), pcoa_ordination_reactive(), justDF = TRUE)
+      ord <- pcoa_ordination_reactive()
+      # Two classified taxa can give just one positive principal coordinate.
+      if (shotgun && NCOL(ord$vectors) == 1L) {
+        meta <- as(phyloseq::sample_data(ps_plot_obj()), "data.frame")
+        ids <- if (is.null(dim(ord$vectors))) names(ord$vectors) else rownames(ord$vectors)
+        return(data.frame(Axis.1 = as.numeric(ord$vectors), Axis.2 = 0,
+                          meta[ids, , drop = FALSE], check.names = FALSE))
+      }
+      phyloseq::plot_ordination(ps_plot_obj(), ord, justDF = TRUE)
     })
     nmds_plot_data <- reactive({
       phyloseq::plot_ordination(ps_plot_obj(), nmds_ordination_reactive(), justDF = TRUE)
@@ -2216,7 +2243,10 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
     
     
     pcoa_ordination_reactive <- cached_analysis(function() {
-      list(ps = req(ps_normalized_local()), distance = beta_distance())
+      distance <- beta_distance()
+      if (shotgun) validate(need(any(distance > 1e-12),
+                                 "All sample distances are zero. Choose another rank or metric."))
+      list(ps = req(ps_normalized_local()), distance = distance)
     }, function(request) {
       phyloseq::ordinate(request$ps, method = "PCoA", distance = request$distance)
     })
@@ -2246,10 +2276,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       
       group_var <- primary_group_var()
+      one_axis <- shotgun && NCOL(ord$vectors) == 1L
+      if (one_axis) y_axis_label <- "No second positive axis"
       p <- build_ordination_plot(pcoa_plot_data(), group_var, plot_shape_var())
       plot_data <- p$data
       
-      if (input$show_ellipses) {
+      if (one_axis) p <- p + ggplot2::scale_y_continuous(breaks = NULL)
+      if (!one_axis && input$show_ellipses) {
         p <- p + ggplot2::stat_ellipse(ggplot2::aes(group = .data[[group_var]], shape = NULL), level = 0.80)
       }
       
@@ -2359,7 +2392,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       
       if (input$show_sample_names) {
-        plot_data$.sample_label <- sample_plot_labels(session)(plot_data$SampleID)
+        plot_data$.sample_label <- if (shotgun) plot_data$SampleID else sample_plot_labels(session)(plot_data$SampleID)
         if (requireNamespace("ggrepel", quietly = TRUE)) {
           p <- p + ggrepel::geom_text_repel(
             data = plot_data,
@@ -2734,7 +2767,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       
       if (input$show_sample_names) {
-        plot_data$.sample_label <- sample_plot_labels(session)(plot_data$SampleID)
+        plot_data$.sample_label <- if (shotgun) plot_data$SampleID else sample_plot_labels(session)(plot_data$SampleID)
         if (requireNamespace("ggrepel", quietly = TRUE)) {
           p <- p + ggrepel::geom_text_repel(
             data = plot_data,
@@ -3034,6 +3067,12 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       subject <- if (isTRUE(input$enable_within_subject_pairing)) {
         resolve_meta_colname(input$subject_id_var, colnames(metadata))
+      }
+      if (shotgun) {
+        group <- metadata[[beta_test_group_var()]]
+        validate(need(!anyNA(group), "Remove missing group labels before PERMANOVA."),
+                 need(length(unique(group)) < length(group), "PERMANOVA requires replication within groups."),
+                 need(any(data$dist_mat > 1e-12), "PERMANOVA requires nonzero sample distances."))
       }
       list(dist = data$dist_mat, metadata = metadata, group = beta_test_group_var(),
            adjusted = adjusted, covariates = covariates, original = original,
@@ -3412,7 +3451,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
     })
 
     output$beta_legend_box <- renderUI({
-      req_plot_legend_tab(session, "Beta Diversity")
+      req_plot_legend_tab(session, tab)
       req(input$analysis_method)
       legend <- tryCatch({
         switch(input$analysis_method, Dissimilarity = distance_plot(),
@@ -3421,7 +3460,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }, `analysis-queue-pending` = function(e) req(FALSE, cancelOutput = TRUE))
       tags$div(
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           legend
         )
       )
@@ -3438,8 +3477,13 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       metric_label <- distance_label()
       metric_phrase <- if (grepl("Aitchison", metric_label, fixed = TRUE)) metric_label else paste0(metric_label, " distance")
       tax_level_label <- tolower(input$beta_tax_level)
-      rarefaction_sentence <- ""
-      if (identical(input$distance_metric, "jaccard")) {
+      rarefaction_sentence <- if (shotgun) {
+        if (input$distance_metric == "jaccard") " Presence was defined by positive classified abundance without rarefaction." else
+          if (input$distance_metric == "aitchison") {
+            " Zeros were replaced with half the smallest positive classified share before CLR transformation."
+          } else " Classified taxonomic proportions were normalized per sample without rarefaction."
+      } else ""
+      if (!shotgun && identical(input$distance_metric, "jaccard")) {
         info <- jaccard_rarefaction()
         rarefaction_sentence <- paste0(
           " Jaccard rarefaction depth: ", scales::comma(info$depth), " reads per sample.",
@@ -3502,7 +3546,7 @@ mod_beta_server <- function(id, ps_obj, meta_cols, plot_order = function() NULL,
       }
       tags$div(
         tags$div(
-          style = "font-weight: 600; margin-bottom: 4px;",
+          class = "app-legend-title",
           ord_label
         ),
         tags$div(

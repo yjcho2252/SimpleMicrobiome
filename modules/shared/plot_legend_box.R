@@ -14,7 +14,7 @@ plot_legend_output <- function(ns, id, result_ids, class = NULL) {
 plot_legend_box <- function(title, ...) {
   shiny::tags$div(
     class = "app-result-card",
-    shiny::tags$div(style = "font-weight: 600; margin-bottom: 4px;", title),
+    shiny::tags$div(class = "app-legend-title", title),
     shiny::tags$div(...)
   )
 }

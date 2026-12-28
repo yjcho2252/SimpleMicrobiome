@@ -3,7 +3,7 @@ maaslin3_test_counts <- function(run, metric = "q") {
   features <- names(run$filtered)
   tab <- run$table
   tab <- tab[tab$metadata %in% run$model$primary, , drop = FALSE]
-  lines <- c(paste("Taxa after model filtering:", length(features)),
+  lines <- c(paste(if (isTRUE(run$settings$functional)) "Functions" else "Taxa", "after model filtering:", length(features)),
              sprintf("Primary variable tests (individual %s-values)", metric))
   if (!nrow(tab)) return(c(lines, "No primary variable results available."))
   for (term in unique(tab$value)) {
@@ -22,38 +22,54 @@ maaslin3_test_counts <- function(run, metric = "q") {
   lines
 }
 
-mod_maaslin3_ui <- function(id) {
+# Shared by both shotgun profile families. The title also identifies the tab.
+maaslin3_title <- function(shotgun, functional) {
+  if (functional) "Functional MaAsLin3" else if (shotgun) "Shotgun MaAsLin3" else "MaAsLin3"
+}
+
+# Functional tables have no taxonomic level (4) and profiles have no read depth (12).
+# Later options move up accordingly.
+maaslin3_option_label <- function(number, label, shotgun, functional) {
+  paste0(number - (functional && number > 4) - (shotgun && number > 12), ". ", label)
+}
+
+mod_maaslin3_ui <- function(id, shotgun = FALSE, functional = FALSE) {
   ns <- NS(id)
+  numbered <- function(number, label) maaslin3_option_label(number, label, shotgun, functional)
   plot_scroll_layout(
     sidebarPanel(
       width = 2,
-      h4(icon("flask"), "MaAsLin3"),
+      h4(icon("flask"), if (functional) maaslin3_title(shotgun, functional) else "MaAsLin3"),
       hr(),
       differential_group_selectors_ui(ns, primary_id = "primary", show_primary_type = TRUE),
-      selectInput(ns("rank"), "4. Taxonomic Level", choices = NULL),
-      selectInput(ns("metric"), "5. Statistical Metric",
+      if (!functional) selectInput(ns("rank"), "4. Taxonomic Level", choices = NULL),
+      selectInput(ns("metric"), numbered(5, "Statistical Metric"),
                   choices = c("Adjusted p-value (q)" = "q", "p-value" = "p"), selected = "q"),
-      numericInput(ns("prevalence"), "6. Prevalence Filter (%)", 10, min = 0, max = 100, step = 1),
-      numericInput(ns("zero_threshold"), "7. Zero Threshold (%)", 0, min = 0, max = 99.999, step = 0.001),
-      numericInput(ns("q"), "8. Significance Threshold (q)", 0.1, min = 0.001, max = 1, step = 0.01),
+      numericInput(ns("prevalence"), numbered(6, "Prevalence Filter (%)"), 10, min = 0, max = 100, step = 1),
+      numericInput(ns("zero_threshold"), numbered(7, "Zero Threshold (%)"), 0, min = 0, max = 99.999, step = 0.001),
+      numericInput(ns("q"), numbered(8, "Significance Threshold (q)"), 0.1, min = 0.001, max = 1, step = 0.01),
       tags$details(
         class = "maaslin3-model-options",
         style = "margin-bottom: 12px;",
         tags$summary(strong("Advanced Options")),
         br(),
-        selectizeInput(ns("covariates"), "9. Additional Covariates (Optional)", choices = NULL,
+        selectizeInput(ns("covariates"), numbered(9, "Additional Covariates (Optional)"), choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectizeInput(ns("interactions"), "10. Interaction Terms (Optional)", choices = NULL,
+        selectizeInput(ns("interactions"), numbered(10, "Interaction Terms (Optional)"), choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectizeInput(ns("subject"), "11. Random Intercepts (Optional)", choices = NULL,
+        selectizeInput(ns("subject"), numbered(11, "Random Intercepts (Optional)"), choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        checkboxInput(ns("depth"), "12. Adjust for Input Read Depth", TRUE),
-        selectizeInput(ns("group"), "13. Group Tests (Optional)", choices = NULL,
+        if (shotgun) {
+          helpText("Profiles do not contain read depth. If metadata has a sequencing depth column, consider adding it as a covariate.")
+        } else {
+          checkboxInput(ns("depth"), "12. Adjust for Input Read Depth", TRUE)
+        },
+        selectizeInput(ns("group"), numbered(13, "Group Tests (Optional)"), choices = NULL,
                        multiple = TRUE, options = list(plugins = list("remove_button"))),
-        selectInput(ns("ordered"), "14. Ordered Contrasts (Optional)", choices = c("None" = "")),
+        selectInput(ns("ordered"), numbered(14, "Ordered Contrasts (Optional)"), choices = c("None" = "")),
         uiOutput(ns("ordered_levels_ui")),
-        selectInput(ns("strata"), "15. Matched Strata (Optional)", choices = c("None" = "")),
-        selectInput(ns("correction"), "16. Multiple Testing Correction",
+        selectInput(ns("strata"), numbered(15, "Matched Strata (Optional)"), choices = c("None" = "")),
+        selectInput(ns("correction"), numbered(16, "Multiple Testing Correction"),
                     c("BH", "BY", "Holm" = "holm", "Bonferroni" = "bonferroni")),
         checkboxInput(ns("median_abundance"), "Median Comparison for Abundance", TRUE),
         checkboxInput(ns("median_prevalence"), "Median Comparison for Prevalence", FALSE),
@@ -63,12 +79,11 @@ mod_maaslin3_ui <- function(id) {
       hr(),
       h4(icon("up-right-and-down-left-from-center"), "Display Options"),
       plot_size_controls(
-        numericInput(ns("summary_width"), "Plot Width (px)", 700, min = 400, max = 4000, step = 50),
+        numericInput(ns("summary_width"), "Plot Width (px)", if (functional) 1000 else 700, min = 400, max = 4000, step = 50),
         numericInput(ns("summary_height"), "Plot Height (px)", 1000, min = 400, max = 4000, step = 50)
       ),
       numericInput(ns("summary_font"), "Base Font Size (pt)", 10, min = 6, max = 30, step = 1),
-      actionButton(ns("run"), "Run MaAsLin3", class = "btn-danger maaslin3-run-btn",
-                   style = "font-size: 12px;"),
+      actionButton(ns("run"), "Run MaAsLin3", class = "btn-danger maaslin3-run-btn"),
       tags$script(HTML("
         (() => {
           function setDisabled(select, disabled) {
@@ -129,7 +144,8 @@ mod_maaslin3_ui <- function(id) {
     ),
     mainPanel(
       width = 10,
-      h4("MaAsLin3"),
+      h4(maaslin3_title(shotgun, functional)),
+      if (shotgun) uiOutput(ns("shotgun_info")),
       analysis_run_view(ns, "run", loading_label = "MaAsLin3 results",
         div(
           style = "width: var(--plot-area-width, 700px); max-width: 100%;",
@@ -179,11 +195,28 @@ mod_maaslin3_ui <- function(id) {
   )
 }
 
-mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
+mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL, shotgun = FALSE,
+                                functional = FALSE) {
   moduleServer(id, function(input, output, session) {
+    title <- maaslin3_title(shotgun, functional)
+    file_name <- function(suffix) paste0(if (functional) "functional-", "maaslin3-", suffix)
+    if (shotgun) {
+      # Sample metadata stays separate from abundance: changing the rank must
+      # not reset the model variables selected from ps_obj().
+      source <- ps_obj
+      ps_obj <- shotgun_model_samples(source)
+      model_data <- if (functional) {
+        functional_model_input(source, output)
+      } else {
+        shotgun_model_input(source, input, output, session, "rank")
+      }
+    } else {
+      model_data <- ps_obj
+    }
     metric <- reactive(if (identical(input$metric, "p")) "p" else "q")
     observeEvent(metric(), {
-      updateNumericInput(session, "q", label = sprintf("8. Significance Threshold (%s)", metric()))
+      updateNumericInput(session, "q", label = maaslin3_option_label(
+        8, sprintf("Significance Threshold (%s)", metric()), shotgun, functional))
     })
 
     result <- reactiveVal(NULL)
@@ -207,22 +240,23 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     })
 
     observeEvent(ps_obj(), {
-      taxonomy <- phyloseq::tax_table(ps_obj(), errorIfNULL = FALSE)
-      ranks <- if (!is.null(taxonomy)) colnames(taxonomy)
-      meta <- metadata()
-      variables <- setdiff(names(meta), "SampleID")
-      rank_choices <- c("Feature level" = "__feature_level__", stats::setNames(ranks, ranks))
-      current_rank <- isolate(input$rank)
-      selected_rank <- if (isTruthy(current_rank) && current_rank %in% unname(rank_choices)) {
-        current_rank
-      } else if ("Genus" %in% ranks) {
-        "Genus"
-      } else {
-        "__feature_level__"
+      variables <- setdiff(names(metadata()), "SampleID")
+      if (!shotgun) {
+        taxonomy <- phyloseq::tax_table(ps_obj(), errorIfNULL = FALSE)
+        ranks <- if (!is.null(taxonomy)) colnames(taxonomy)
+        rank_choices <- c("Feature level" = "__feature_level__", stats::setNames(ranks, ranks))
+        current_rank <- isolate(input$rank)
+        selected_rank <- if (isTruthy(current_rank) && current_rank %in% unname(rank_choices)) {
+          current_rank
+        } else if ("Genus" %in% ranks) {
+          "Genus"
+        } else {
+          "__feature_level__"
+        }
+        updateSelectInput(session, "rank",
+                          choices = rank_choices,
+                          selected = selected_rank)
       }
-      updateSelectInput(session, "rank",
-                        choices = rank_choices,
-                        selected = selected_rank)
       updateSelectizeInput(session, "covariates", choices = variables, server = TRUE)
       updateSelectizeInput(session, "subject", choices = variables, server = TRUE)
       updateSelectInput(session, "strata", choices = c("None" = "", variables))
@@ -311,13 +345,15 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
 
 
     settings <- reactive({
-      ps <- ps_obj()
+      ps <- if (!is.null(ps_obj())) model_data()
       primary <- analysis_primary()
       use_subgroup <- subgroup_active()
       categorical <- analysis_categorical()
       selection <- if (!is.null(ps) && isTruthy(primary) && categorical) groups$selection()
       list(
-        ps = ps, rank = input$rank, primary = primary,
+        ps = ps, shotgun = shotgun, functional = functional,
+        table = if (functional) functional_table_name(source$prep$data(), source$profile()),
+        rank = if (functional) "__feature_level__" else input$rank, primary = primary,
         use_subgroup = use_subgroup,
         secondary = if (use_subgroup) input$secondary else "",
         filter_variable = if (use_subgroup) selection$primary_var else "",
@@ -330,7 +366,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
           pairs <- interaction_pairs()
           unname(pairs[intersect(input$interactions, names(pairs))])
         },
-        subject = input$subject, depth = input$depth, q = input$q,
+        subject = input$subject, depth = !shotgun && isTRUE(input$depth), q = input$q,
         group = input$group, ordered = input$ordered, ordered_levels = input$ordered_levels,
         strata = input$strata,
         prevalence = if (is.null(input$prevalence)) 10 else input$prevalence,
@@ -379,7 +415,10 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         in_comparison <- ids %in% config$comparison_ids
       }
       keep <- in_comparison & stats::complete.cases(meta) & is.finite(depth) & depth > 0
-      if (sum(keep) < 3L) stop("At least three samples with complete metadata and positive read counts are required.")
+      if (sum(keep) < 3L) {
+        stop("At least three samples with complete metadata and positive ",
+             if (functional) "functional abundance" else if (shotgun) "classified abundance" else "read counts", " are required.")
+      }
       meta <- meta[keep, , drop = FALSE]
       for (name in variables) {
         if (!is.numeric(meta[[name]]) || name %in% c(subject, strata)) {
@@ -477,7 +516,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
                     paste(levels(spec$metadata[[spec$ordered]]), collapse = " → "))
           },
           if (length(spec$strata)) paste("Matched strata:", spec$strata),
-          paste("Read depth adjustment:", if (spec$adjusted_depth) "on" else "off"),
+          if (!shotgun) paste("Read depth adjustment:", if (spec$adjusted_depth) "on" else "off"),
           sprintf("Samples: %d (%d excluded)", nrow(spec$metadata), spec$excluded)
         )
       }, error = conditionMessage)
@@ -504,6 +543,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
         return(invisible(NULL))
       }
       tryCatch({
+        if (is.null(ps_obj())) stop("Load data and select samples first.")
         config <- settings()
         if (!isTruthy(config$rank)) stop("Select a taxonomic level.")
         spec <- model()
@@ -532,11 +572,13 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       })
     })
 
-    maaslin3_job <- queued_analysis("MaAsLin3", run_request, function(request) {
+    maaslin3_job <- queued_analysis(if (functional) title else "MaAsLin3", run_request, function(request) {
       config <- request$settings
       spec <- request$model
       ps <- phyloseq::prune_samples(rownames(spec$metadata), config$ps)
-      if (!identical(config$rank, "__feature_level__")) {
+      # Shotgun ranks are reported independently and already carry unique labels.
+      aggregate <- !config$shotgun && !identical(config$rank, "__feature_level__")
+      if (aggregate) {
         ps <- phyloseq::tax_glom(ps, taxrank = config$rank, NArm = FALSE)
       }
       counts <- as(phyloseq::otu_table(ps), "matrix")
@@ -546,8 +588,8 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       if (!is.null(model_taxonomy)) {
         model_taxonomy <- as(model_taxonomy, "matrix")[colnames(counts), , drop = FALSE]
       }
-      if (!ncol(counts) || any(rowSums(counts) <= 0)) stop("No usable count table at this rank.")
-      if (!identical(config$rank, "__feature_level__")) {
+      if (!ncol(counts) || any(rowSums(counts) <= 0)) stop(if (config$functional) "No usable functional abundance." else "No usable count table at this rank.")
+      if (aggregate) {
         labels <- model_taxonomy[, config$rank]
         missing <- is.na(labels) | !nzchar(labels)
         labels[missing] <- colnames(counts)[missing]
@@ -557,13 +599,15 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       # TSSnorm checks the input against zero_threshold before scaling.
       # Supply fractions so both this check and prevalence filtering use the same units.
       zero_threshold <- config$zero_threshold / 100
-      if (zero_threshold > 0) counts <- sweep(counts, 1, rowSums(counts), "/")
+      if (!config$shotgun && zero_threshold > 0) counts <- sweep(counts, 1, rowSums(counts), "/")
       out <- tempfile("maaslin3-")
       on.exit(unlink(out, recursive = TRUE), add = TRUE)
       maaslin3::maaslin3(
         input_data = as.data.frame(counts, check.names = FALSE),
         input_metadata = spec$metadata, output = out, formula = spec$formula,
-        normalization = "TSS", transform = "LOG", standardize = TRUE,
+        # Shotgun input is already a fraction of the denominator chosen in Preprocessing.
+        # TSS would silently drop the reported unclassified share from it.
+        normalization = if (config$shotgun) "NONE" else "TSS", transform = "LOG", standardize = TRUE,
         median_comparison_abundance = config$median_abundance,
         median_comparison_prevalence = config$median_prevalence,
         correction = config$correction, augment = config$augment,
@@ -636,7 +680,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
                 paste(run$settings$comparison_groups, collapse = ", "))
         },
         paste("Samples used:", nrow(run$model$metadata)),
-        paste("Taxonomic level:", rank),
+        if (functional) paste("Functional table:", run$settings$table) else paste("Taxonomic level:", rank),
         sprintf("Prevalence filter: > %g%% | Zero threshold: %g%%", run$settings$prevalence, run$settings$zero_threshold),
         paste("Multiple testing correction:", run$settings$correction),
         paste("Median comparison | Abundance:", run$settings$median_abundance,
@@ -649,7 +693,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
     })
 
     output$figure_legend <- renderUI({
-      req_plot_legend_tab(session, "MaAsLin3")
+      req_plot_legend_tab(session, title)
       run <- current()
       tab <- if (is.null(input$result_tab)) "Summary Plot" else input$result_tab
       if (identical(tab, "Summary Plot")) {
@@ -788,16 +832,16 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       writeBin(png, file)
       list(src = file, contentType = "image/png", alt = "MaAsLin3 summary plot")
     }, deleteFile = TRUE)
-    output$summary_download <- downloadHandler("maaslin3-summary.png", function(file) {
+    output$summary_download <- downloadHandler(file_name("summary.png"), function(file) {
       writeBin(render_summary_png(export_dpi), file)
     }, contentType = "image/png")
-    output$summary_pdf <- downloadHandler("maaslin3-summary.pdf", function(file) {
+    output$summary_pdf <- downloadHandler(file_name("summary.pdf"), function(file) {
       summary <- styled_summary()
       ggplot2::ggsave(file, plot = summary$plot, device = "pdf", units = "in",
                       width = summary$width / display_dpi, height = summary$height / display_dpi,
                       bg = "white")
     }, contentType = "application/pdf")
-    output$tsv <- downloadHandler("maaslin3-all-results.tsv", function(file) {
+    output$tsv <- downloadHandler(file_name("all-results.tsv"), function(file) {
       writeBin(current()$tsv, file)
     }, contentType = "text/tab-separated-values")
 
@@ -862,7 +906,7 @@ mod_maaslin3_server <- function(id, ps_obj, plot_order = function() NULL) {
       volcano_plot()
     }, width = function() volcano_dimensions()$width,
     height = function() if (is.null(result())) 200 else volcano_dimensions()$height)
-    output$volcano_download <- downloadHandler("maaslin3-volcano.png", function(file) {
+    output$volcano_download <- downloadHandler(file_name("volcano.png"), function(file) {
       size <- volcano_dimensions()
       ggplot2::ggsave(file, plot = volcano_plot(), device = ragg::agg_png, units = "in",
                       width = size$width / display_dpi, height = size$height / display_dpi,

@@ -1,0 +1,316 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shotgun guide | SimpleMicrobiome</title>
+<style>body{max-width:52rem;margin:auto;padding:2rem 5%;font:1rem/1.65 system-ui;color:#213448;overflow-wrap:anywhere}h1,h2,h3{line-height:1.25;color:#115e50}h2{margin-top:2em}a{color:#09617b}code{background:#edf6f5}th,td{border-bottom:1px solid #cad9dc;text-align:left;padding:.5rem}table{border-collapse:collapse;display:block;overflow:auto}</style>
+</head><body><main><a href="README.html">Guide index</a>
+<h1>Shotgun preview for MetaPhlAn 4, HUMAnN 3 and Meteor2</h1>
+<p>Start R in the SimpleMicrobiome-Shotgun project root and run <code>source(&quot;run_shotgun.R&quot;)</code>.
+The launcher enables the integrated preview for this run. For a development server, set
+<code>SIMPLEMICROBIOME_ENABLE_SHOTGUN=true</code> before starting Shiny. A normal launch keeps the existing 16S interface.</p>
+<h2>Load a single or combined dataset</h2>
+<ol>
+<li>In <strong>Data Loading</strong>, switch from <strong>Amplicon</strong> to <strong>Shotgun Metagenomics</strong>.</li>
+<li>Keep both profiles checked or clear the one you do not need. Select an analysis
+tool for each checked profile. Use <strong>Load Example</strong> to try that combination.
+<strong>Download Example</strong> saves a ZIP with metadata and the selected tables,
+including any applicable Meteor2 taxonomy or module definitions.
+Extract the ZIP before uploading individual files.
+<strong>Reset All</strong> restarts the session and clears unsaved work.</li>
+<li>For your own data, upload one metadata file and both checked abundance tables
+(or just one for a single profile). Choose <strong>Validate and load</strong>. All selected
+tables must have exactly the same sample IDs as metadata. Column order may differ.
+A validation error leaves no partially loaded dataset.</li>
+<li>In <strong>Preprocessing</strong>, edit metadata, select samples and set their order once.
+With both profiles loaded, use <strong>Taxonomic</strong> and <strong>Functional</strong> to switch the
+preview, settings and abundance download. Rank and module settings stay independent.
+Plot-specific zero-total exclusions may lead to different displayed sample counts.</li>
+</ol>
+<p><strong>Taxa Profiles</strong>, <strong>Diversity</strong>, <strong>Association</strong> and <strong>Random Forest</strong>
+appear with a taxonomic table. <strong>Differential Abundance</strong>
+offers MaAsLin3 for a taxonomic table and Functional MaAsLin3 for a functional table.
+<strong>Functional Profiles</strong> appears with a functional table, and <strong>Association</strong> then includes functional views. <strong>Functional Contribution</strong>
+requires stratified HUMAnN rows. ANCOM-BC2, MaAsLin2 and network analysis are not part of
+shotgun mode. Switching analysis type reloads the app and clears the current workspace.
+Save the session or export results first. The address ending in <code>?mode=shotgun</code> opens shotgun mode directly.
+Changing a shotgun file, tool or profile selection clears the shotgun workspace,
+including unsaved edits. Export data before replacing files or reloading the app.</p>
+<h2>Save and restore Shotgun input tables</h2>
+<p>After a successful upload or example load, choose <strong>Save Session</strong> beside
+<strong>Data Input</strong>. Choose <strong>Load Session</strong> in Shotgun mode at the same address
+in the same browser profile to resume. Each mode has one separate save.
+Resetting the app keeps these saves. Clearing site data removes them.</p>
+<p>The snapshot contains original input files, optional Meteor2 tables and tool
+choices. Loading validates the files again before replacing the current data.
+Export edited metadata separately and reapply filters, sample selections and
+plot settings after loading. Avoid saving sensitive inputs on shared devices.</p>
+<p>Browser storage limits apply. The encoded snapshot must also fit the server
+upload limit (100 MiB by default). Base64 encoding adds about one third to
+the original file size. A failed save keeps the previous snapshot.</p>
+<h2>Explore Meteor2 merged tables</h2>
+<p>Select <strong>Meteor2</strong> as the analysis source for either profile in <strong>Data Loading</strong>.
+Use <strong>Load Example</strong> to try the selected source or provide a wide merged TSV (plain
+or XZ-compressed) and metadata starting with <code>SampleID</code>. Each abundance column
+must match one metadata sample. Use the same catalogue and normalization across samples.
+Changing a file, source or table type clears that workspace and its unsaved edits.</p>
+<h3>Taxonomic profiles</h3>
+<p>In <strong>Data Loading → Taxonomic profile</strong>, upload <a href="/shotgun-examples/demo_msp.tsv">MSP abundance</a>
+(<code>*_msp.tsv</code>, first column <code>msp_name</code>). Optionally include
+<a href="/shotgun-examples/demo_msp_taxonomy.tsv">MSP taxonomy</a> (<code>*_msp_taxonomy.tsv</code>).
+The join uses MSP IDs, independent of row order. Recognized columns are superkingdom,
+phylum, class, order, family, genus and species. Missing labels and unmatched MSPs
+contribute to the unclassified share at that rank. Higher ranks group by lineage.</p>
+<p>In <strong>Preprocessing</strong>, MSP is the default rank. <strong>Original MSP TSV</strong> preserves
+the input units for selected samples. <strong>Abundance TSV</strong> reports percentages of the
+sample MSP total at the selected rank. Zero totals have undefined shares. The optional
+classified-only rescaling excludes unclassified values. Taxonomic plots, Alpha and
+Beta use the selected samples. Diversity uses classified features only.</p>
+<h3>Functional profiles</h3>
+<p>In <strong>Data Loading → Functional profile</strong>, select one of the following merged outputs.</p>
+<table>
+<thead>
+<tr>
+<th>Abundance file</th>
+<th>First column</th>
+<th>Interpretation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>*_modules.tsv</code></td>
+<td><code>mod_id</code></td>
+<td>Module abundance</td>
+</tr>
+<tr>
+<td><code>*_kegg_as_genes_sum.tsv</code> or <code>*_dbcan_as_genes_sum.tsv</code></td>
+<td><code>annotation</code></td>
+<td>Gene sum</td>
+</tr>
+<tr>
+<td><code>*_kegg_as_msp_sum.tsv</code> or <code>*_dbcan_as_msp_sum.tsv</code></td>
+<td><code>annotation</code></td>
+<td>MSP sum</td>
+</tr>
+</tbody>
+</table>
+<p>For <a href="/shotgun-examples/demo_modules.tsv">modules</a>, add
+<a href="/shotgun-examples/demo_modules_definition.tsv">definitions</a> from <code>*_modules_definition.tsv</code>
+with id, type and name to display labels and filter by type (e.g. GMM or GBM).
+Without definitions the app uses module IDs. With renamed annotation files, verify
+the selected method manually because both sum types share the same header.</p>
+<p>The functional preview exports original values or shares. Functional Bar Plot,
+Functional Bubble Plot and Functional Comparison use each sample's total across
+the selected table or module type before display filters. Functions may overlap.
+These percentages describe the selected feature sum, not a proportion of organisms.
+Gene-level tables, strain trees and BIOM files are outside this preview.</p>
+<h3>Why Functional Contribution is limited to HUMAnN</h3>
+<p>Merged annotation sums do not specify the contributing MSPs. A module completeness
+table is also not an abundance table. A separate module attribution analysis would
+need the matching MSP abundances, per-sample MSP/module completeness, the run's
+completeness threshold and consistent catalogue and filtering settings. Reconstructed
+totals would need verification against the module table. The app does not infer these
+contributions. See the <a href="https://github.com/metagenopolis/meteor/blob/218a907df77cd32745439f6db6bf721899cbe514/meteor/merging.py">Meteor merger</a>,
+<a href="https://github.com/metagenopolis/meteor/blob/218a907df77cd32745439f6db6bf721899cbe514/meteor/profiler.py">profiler</a>
+and <a href="https://github.com/metagenopolis/meteor/tree/218a907df77cd32745439f6db6bf721899cbe514/meteor/tests/test_merging/expected_output">official test tables</a>.
+The bundled examples are synthetic. Run <code>Rscript --vanilla tests/meteor.R</code> from the project root.</p>
+<h2>Explore HUMAnN 3 pathways</h2>
+<ol>
+<li>Select <strong>HUMAnN 3</strong> for <strong>Functional profile</strong>. Clear <strong>Taxonomic profile</strong> to load functions alone. Choose <strong>Load Example</strong> or upload a
+<a href="/shotgun-examples/merged_pathabundance.tsv">merged pathway abundance TSV</a>
+and <a href="/shotgun-examples/metadata.tsv">metadata</a>. MetaPhlAn is optional.</li>
+<li>Choose <strong>Continue to Preprocessing</strong>. Edit metadata, filter groups or select rows,
+and set plot order. Selections and edits also apply to any loaded taxonomic profile.</li>
+<li>Preview and export the original community abundances or switch to pathway shares.
+Export metadata separately to retain edits. The first 10 pathways and 8 samples
+are shown in the preview. Downloads include all selected samples.</li>
+<li>Open <strong>Functional Bar Plot</strong> for sample profiles or group means, <strong>Functional Bubble Plot</strong>
+for mean share and prevalence, or <strong>Functional Comparison</strong> for group tests using
+percentages or log10(percent + 1).</li>
+</ol>
+<p>Start the TSV with <code># Pathway</code> and one column per sample, all in the same unit.
+Use unique pathway IDs and finite nonnegative abundances. Metadata must start with
+<code>SampleID</code> and match all samples. Exact names take priority. The loader also accepts
+HUMAnN suffixes such as <code>_Abundance</code> and <code>_Abundance-CPM</code>.
+Only upload abundance tables. Coverage files with renamed headers can look identical
+to abundance tables. Gene family tables are unsupported.</p>
+<p>Only community rows enter the three pathway plots and preprocessing exports. Species contributions (rows with a pipe)
+and special rows such as UNMAPPED and UNINTEGRATED are stored separately in memory.
+Plots always divide each value by the sample's community pathway sum and multiply
+by 100 before applying display filters. This is a share of reported pathway abundance,
+not a fraction of sequencing reads. A zero total gives NA in the percentage preview.
+Such samples remain in original exports and are omitted from plots and tests.
+In the example, S01 has a 60% share for DEMO-01 and S06 has a zero total.</p>
+<h2>Explore functional contributions</h2>
+<p>Open <strong>Functional Profiles → Functional Contribution</strong> with the same HUMAnN file. This view
+requires rows such as <code>DEMO-01: Carbohydrate metabolism|g__Example.s__Example_A</code>.
+The community views remain available if the file lacks stratified rows.
+The functional sample selection, metadata edits and ordering apply here too.</p>
+<ul>
+<li><strong>Pathway → Species</strong> stacks the top contributors per sample or their group means.
+Others combines the remaining strata after ranking by mean across samples.</li>
+<li><strong>Species → Pathway</strong> shows separate panels for the selected species. Each
+percentage uses its own pathway denominator. These percentages do not sum to 100
+across pathways.</li>
+<li><strong>Heatmap</strong> shows sample means overall or by group. Filter either axis and swap
+axes as needed. Top N ranks each axis by the strongest mean pair. Clustering
+uses pooled means, Euclidean distance and average linkage. Grey cells are missing
+or undefined. Missing values count as zero only when ordering the axes.</li>
+<li><strong>Comparison</strong> shows individual samples and performs pairwise Wilcoxon or t-tests
+within a pathway. Choose a group variable and up to 12 species. In paired mode,
+select a subject ID. The test uses the median per subject and group, matched for
+each pair. Sample counts show valid observations before matching. At least two
+subjects must match, or two samples per group for unpaired tests. The table reports
+skipped tests and adjusts across species and pairs together (BH by default).</li>
+</ul>
+<p>For each pathway and sample the percentage denominator is the sum of included
+stratified values. With the example, DEMO-01 in S01 has a community estimate of 30.
+The four strata sum to 25, so Example_A contributes 10 / 25 = 40%. Excluding
+unclassified changes this to 10 / 17. Display filters never change the denominator.
+Zero totals give undefined shares. Means and tests omit those values and missing
+group labels. Original abundance retains zero observations. Gene content reflects
+functional potential and does not measure metabolic activity.</p>
+<p>Use <strong>PNG</strong> or <strong>Data TSV</strong> for the current view and <strong>Tests TSV</strong> for comparisons.
+Run <code>Rscript --vanilla tests/contribution.R</code> to check the four tabs.</p>
+<h2>Load a MetaPhlAn profile</h2>
+<ol>
+<li>In <strong>Data Loading</strong>, select <strong>MetaPhlAn 4</strong> for <strong>Taxonomic profile</strong>. Clear <strong>Functional profile</strong> to load taxonomy alone.</li>
+<li>Choose <strong>Load Example</strong> for six synthetic samples or select your two files and click <strong>Validate and load</strong>.</li>
+<li>Expand <strong>Loaded profile details</strong> to check the database, sample count, rank counts and unclassified range, then choose <strong>Continue to Preprocessing</strong>.</li>
+</ol>
+<p>The <a href="/shotgun-examples/merged_abundance_table.tsv">example profile</a> and
+<a href="/shotgun-examples/metadata.tsv">example metadata</a> are also available from the loading page.</p>
+<ul>
+<li>Use a tab-separated <code>.tsv</code> or <code>.txt</code> table from <code>merge_metaphlan_tables.py</code> with a <code>clade_name</code>
+column and one relative abundance column per sample in percent. Keep the database comment,
+full taxonomic paths and any <code>UNCLASSIFIED</code> row. Each rank is read independently.
+The terminal prefix <code>s__</code> identifies species and <code>t__</code> identifies SGBs.</li>
+<li>Metadata must have a unique <code>SampleID</code> in the first column and exactly the same samples as the profile,
+in any order. Use TSV, TXT, CSV or the first worksheet of XLSX or XLS. Store IDs with leading zeros as text.
+If only IDs are supplied, all samples belong to a single group.</li>
+<li>Choosing a replacement file clears the previous Shotgun workspace, including unsaved edits.
+The Amplicon dataset and saved browser session stay separate.</li>
+</ul>
+<h2>Prepare and export</h2>
+<p>Choose a rank, select table rows or use <strong>Include</strong> and <strong>Exclude</strong> for group values.
+<strong>Edit Metadata</strong> changes a draft until you choose <strong>Apply Changes</strong>. Use <strong>Order samples by</strong>
+to set the column order of the abundance export and row order of the metadata export.
+To customize a group order, choose the same field under <strong>Group by</strong> and <strong>Order samples by</strong>,
+then expand <strong>Group order</strong> and move the levels.</p>
+<p>Original percentages are preserved by default. Missing unclassified information is not inferred.
+<strong>Rescale classified taxa to 100%</strong> divides each classified value by the reported classified sum
+at the selected rank, multiplies by 100 and omits the unclassified row. A zero sum produces
+<code>NA</code> for that sample. The preview is limited to 10 rows and 8 samples.
+<strong>Abundance TSV</strong> and <strong>Metadata TSV</strong> include the complete selection.</p>
+<h2>Plot the selected samples</h2>
+<p>Use the three plots under <strong>Taxa Profiles</strong>. They share the sample selection, edited metadata, ordering
+and rescaling settings from preprocessing. Each plot starts at the preprocessing rank.
+Choose another reported rank within a plot to explore it independently.</p>
+<ul>
+<li><strong>Taxa Bar Plot</strong> shows sample compositions or group means. The Top N and threshold
+settings apply to classified taxa. The reported unclassified share is displayed separately
+from Others. A partially reported profile can sum to less than 100%.</li>
+<li><strong>Taxa Bubble Plot</strong> summarizes classified taxa by mean percentage and prevalence.</li>
+<li><strong>Taxa Comparison</strong> compares classified taxa using percentages, log10(percent + 1) or CLR.</li>
+</ul>
+<p>Rescaling excludes samples with no classified abundance at the chosen rank. The plot reports
+the number excluded. Without rescaling, fully unclassified samples remain in the denominator.
+No read-based rarefaction is performed. Use preprocessing for full abundance and metadata exports.</p>
+<p>Use <strong>Save Session</strong> to keep the original inputs. Download any edited tables before closing the app.</p>
+<h2>Explore diversity</h2>
+<p>Open <strong>Alpha Diversity</strong> or <strong>Beta Diversity</strong> after selecting samples.
+Each view starts at the preprocessing rank and allows a separate rank choice.
+Both use only classified taxa at that rank and normalize each sample to a sum of one,
+regardless of the percentage display setting. The sample summary reports exclusions
+for zero classified abundance. These profiles do not contain read counts.</p>
+<ul>
+<li>Alpha supports Observed (taxa with positive abundance), Shannon (natural log) and
+Simpson (1-D), with group comparisons and paired tests. Chao1 is unavailable.</li>
+<li>Beta supports Bray-Curtis, Jensen-Shannon, Aitchison (Euclidean distance after CLR)
+and binary Jaccard (positive abundance means present). Use PCoA or NMDS to explore distances. For group comparisons,
+select categorical metadata with replicated groups for PERMANOVA and PERMDISP.
+No rarefaction is applied.</li>
+</ul>
+<p>In the example, try Species with Bray-Curtis or SGB with Jaccard. Species presence
+is identical across the five classified samples, so Species Jaccard distances are
+all zero and cannot be ordinated. Genus Bray-Curtis yields a single PCoA axis.</p>
+
+<h2>Explore associations and lineages</h2>
+<p>Each view starts at the preprocessing rank and allows a separate rank choice.
+Changing the rank keeps the sample groups and model variables. Only classified taxa are shown.
+Samples with zero classified abundance are excluded and counted above the results.</p>
+<ul>
+<li><strong>Core &amp; Indicator Taxa</strong> and <strong>Taxonomic Tree</strong> use the percentages selected in
+Preprocessing, so unclassified abundance remains in the denominator unless you rescale.
+The tree can highlight taxa from its own Wilcoxon tests or from the MaAsLin3 results.</li>
+<li><strong>Constrained Ordination</strong> offers dbRDA with Bray-Curtis, Jaccard, Jensen-Shannon or
+Aitchison distances, and CCA. No rarefaction is applied.</li>
+<li><strong>Association Heatmap</strong>, <strong>Taxa Correlogram</strong> and <strong>Random Forest</strong> offer relative
+abundance and CLR, among other transformations.</li>
+</ul>
+<h3>Centered log-ratio (CLR)</h3>
+<p>CLR compares each taxon with the geometric mean of all classified taxa at the selected rank.
+It does not depend on the unclassified share or on the rescaling setting. Zeros have no logarithm, so each
+zero is replaced with half the smallest positive share of classified abundance in the selected samples.
+Taxa absent from every selected sample are left out of the reference. Prevalence and maximum taxa filters
+are applied afterwards and do not change CLR values. Changing the sample selection can change them.</p>
+<p>Results for rare taxa with many zeros depend on this replacement. Compare them with another
+transformation before drawing conclusions. The 16S workspace keeps its existing CLR for counts.</p>
+<h3>Functions</h3>
+<ul>
+<li><strong>Functional Association Heatmap</strong> compares functions with groups or continuous metadata.
+Set <strong>Column View</strong> to individual samples for a function by sample heatmap.</li>
+<li><strong>Functional Correlogram</strong> shows correlations between pairs of functions.</li>
+<li><strong>Function-Taxa Correlation</strong> appears when both profiles are loaded. It correlates each function
+with each taxon across the samples that have both, using Spearman or Pearson correlation. Click a cell to
+see its samples. The FDR adjustment covers all tested pairs.</li>
+</ul>
+<p>Group differences alone can produce function-taxa correlations. Select one group level to check whether
+a correlation also holds within that group. Both profiles come from the same DNA, so a correlation does not show
+that a taxon carries the function. With HUMAnN, compare the result with Functional Contribution.</p>
+<h3>Higher functional levels</h3>
+<p>Add a <strong>Functional hierarchy</strong> file in Data Loading, then choose a <strong>Functional level</strong> in Preprocessing.
+The level applies to all functional plots, tests, correlations and exports. Functional Contribution keeps the
+original pathways. The app includes no hierarchy database, so supply the one that matches your annotation version.</p>
+<ul>
+<li>Use a tab-separated file with a header row. Put feature IDs first, then one column per level from
+highest to lowest. HUMAnN IDs are the part before the colon. See the
+example file <code>sample/shotgun/demo_function_hierarchy.tsv</code>.</li>
+<li>Two columns with an ID and a lineage such as <code>Class|Subclass|Type</code> also work. The header is optional.</li>
+<li>A function listed in several groups is divided equally between them, so each sample still sums to 100%.</li>
+<li>Functions missing from the file are kept as Unassigned. A shorter lineage stays under its last known
+group, marked as unspecified.</li>
+</ul>
+<h2>Test differential abundance</h2>
+<h3>Taxonomic profiles</h3>
+<p>Open <strong>Differential Abundance → MaAsLin3</strong> after selecting samples in Preprocessing.
+The view starts at the preprocessing rank. Changing the rank keeps the model variables.
+Each reported rank is tested as is, without summing lower ranks.</p>
+<ul>
+<li>MaAsLin3 fits abundance among detected samples and prevalence of detection.
+Covariates, interactions, random intercepts and the other model options work as in 16S mode.</li>
+<li>The denominator follows Preprocessing. Original percentages keep the unclassified share.
+<strong>Rescale classified taxa to 100%</strong> tests shares of the classified total.
+No further normalization is applied before the log transform. Unclassified itself is not tested.</li>
+<li>The zero threshold is a percentage of the same denominator.</li>
+<li>Samples with zero classified abundance are excluded and counted above the results.</li>
+<li>Profiles contain no read depth, which can affect detection. If your metadata has a
+sequencing depth column, consider adding it under <strong>Additional Covariates</strong>.</li>
+</ul>
+<h3>Functional profiles</h3>
+<p>Open <strong>Differential Abundance → Functional MaAsLin3</strong> for HUMAnN pathways or the loaded
+Meteor2 function table. It appears next to the taxonomic view when both profiles are loaded.
+Sample selection, metadata edits and ordering are shared. Model settings, multiple testing
+correction and results are separate for each view.</p>
+<ul>
+<li>Each function is tested as a share of the sample's total across the selected table.
+With Meteor2 modules, the module type selected in Preprocessing sets both the tested
+modules and the denominator.</li>
+<li>For HUMAnN only community pathway rows are used. Species contributions, UNMAPPED and
+UNINTEGRATED are neither tested nor part of the denominator, so group differences in
+the unmapped share are not reflected in the results.</li>
+<li>Samples with zero functional abundance are excluded and counted above the results.</li>
+</ul>
+<h3>Availability</h3>
+<p>ANCOM-BC2 and MaAsLin2 are not part of shotgun mode. The bundled example has only six samples
+and a few taxa per rank, so use it to check the workflow rather than to interpret results.</p>
+
+</main></body></html>

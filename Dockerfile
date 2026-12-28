@@ -46,6 +46,7 @@ libxt-dev \
 make \
 pandoc \
 pkg-config \
+zip \
 zlib1g-dev \
 && rm -rf /var/lib/apt/lists/*
 

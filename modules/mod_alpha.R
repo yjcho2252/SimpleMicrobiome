@@ -8,17 +8,9 @@ alpha_stat_choices <- function(paired = FALSE) {
 }
 
 ## UI
-mod_alpha_ui <- function(id) {
+mod_alpha_ui <- function(id, shotgun = FALSE) {
   ns <- NS(id)
   tagList(
-    tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
-    ")),
     plot_scroll_layout(
       sidebarPanel(
         width = 2,
@@ -39,13 +31,8 @@ mod_alpha_ui <- function(id) {
           ))),
           checkboxGroupInput(
             ns("alpha_methods"), "",
-            choices = c(
-              "Observed" = "Observed",
-              "Chao1" = "Chao1",
-              "Shannon" = "Shannon",
-              "Simpson (1-D)" = "Simpson"
-            ),
-            selected = c("Observed", "Chao1", "Shannon", "Simpson")
+            choices = profile_diversity_methods(shotgun)$alpha,
+            selected = unname(profile_diversity_methods(shotgun)$alpha)
           )
         ),
         hr(),
@@ -61,7 +48,7 @@ mod_alpha_ui <- function(id) {
           ),
           selected = "violin"
         ),
-        selectInput(ns("tax_level"), "Taxonomic Level", choices = "ASV"),
+        selectInput(ns("tax_level"), "Taxonomic Level", choices = if (shotgun) NULL else "ASV"),
         checkboxInput(ns("enable_within_subject_pairing"), "Within-Subject Pairing", value = FALSE),
         uiOutput(ns("subject_id_selector")),
         
@@ -119,18 +106,19 @@ mod_alpha_ui <- function(id) {
           downloadButton(
             ns("download_alpha_plot"),
             "Plot (PNG)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           ),
           downloadButton(
             ns("download_alpha_data"),
             "Data (TSV)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           )
         )
       ),
       mainPanel(
         width = 10,
-        h4("Alpha Diversity"),
+        h4(if (shotgun) "Shotgun Alpha Diversity" else "Alpha Diversity"),
+        if (shotgun) uiOutput(ns("shotgun_info")),
         plot_data_wait_view(ns,
           diversity_plot_stage(ns, "alpha_plot_stage", "alpha_plot_ui", "alpha diversity plot", 500, 700),
           plot_legend_output(ns, "alpha_legend_box", c("alpha_plot_out"))
@@ -141,8 +129,11 @@ mod_alpha_ui <- function(id) {
 }
 
 ## Server
-mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_order = function() NULL) {
+mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_order = function() NULL,
+                             shotgun = FALSE) {
   moduleServer(id, function(input, output, session) {
+    tab <- if (shotgun) "Shotgun Alpha Diversity" else "Alpha Diversity"
+    if (shotgun) ps_obj <- shotgun_diversity_input(ps_obj, input, output, session, "tax_level")
     register_plot_data_wait(output, ps_obj, "alpha diversity plot")
 
     tax_level_choices <- reactive({
@@ -152,11 +143,12 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
     })
 
     tax_level <- reactive({
+      if (shotgun) return(req(input$tax_level))
       selected <- input$tax_level
       if (is.null(selected) || !selected %in% tax_level_choices()) "ASV" else selected
     })
 
-    observeEvent(tax_level_choices(), {
+    if (!shotgun) observeEvent(tax_level_choices(), {
       updateSelectInput(session, "tax_level", choices = tax_level_choices(), selected = tax_level())
     })
 
@@ -179,7 +171,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         return(TRUE)
       }
       current_tab <- tryCatch(active_tab(), error = function(e) NULL)
-      identical(current_tab, "Alpha Diversity")
+      identical(current_tab, tab)
     })
 
     observeEvent(input$enable_within_subject_pairing, {
@@ -316,7 +308,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
     
     # Every index is computed once; the Index Selection only filters what is shown,
     # so changing it does not rerun rarefaction or the statistical tests.
-    all_alpha_methods <- c("Observed", "Chao1", "Shannon", "Simpson")
+    all_alpha_methods <- unname(profile_diversity_methods(shotgun)$alpha)
     selected_alpha_indices <- reactive({
       req(input$alpha_methods)
       ifelse(input$alpha_methods == "Simpson", "Simpson (1-D)", input$alpha_methods)
@@ -329,7 +321,8 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       req_active_analysis(is_active_tab)
       req(ps_obj(), input$group_var)
       list(
-        ps = ps_obj(), depth = rarefaction_size(),
+        ps = ps_obj(), depth = if (!shotgun) rarefaction_size(),
+        indices = if (shotgun) shotgun_alpha_metrics(ps_obj()),
         settings = list(
           group_var = input$group_var,
           secondary_group_var = input$secondary_group_var,
@@ -340,7 +333,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
         )
       )
     }, function(request) {
-      physeq_rarefied <- phyloseq::rarefy_even_depth(
+      physeq_rarefied <- if (!is.null(request$indices)) request$ps else phyloseq::rarefy_even_depth(
         request$ps, sample.size = request$depth, rngseed = 42, replace = FALSE, verbose = FALSE
       )
       meta_data <- as(phyloseq::sample_data(physeq_rarefied), "data.frame")
@@ -358,9 +351,10 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       }
       valid_cols <- c(primary_col, if (is_secondary) secondary_col else NULL, if (has_subject) subject_col else NULL)
       valid_samples <- complete.cases(meta_data[, valid_cols, drop = FALSE])
-      physeq_filtered <- phyloseq::prune_samples(valid_samples, physeq_rarefied)
+      validate(need(any(valid_samples), "No samples have complete grouping information."))
+      if (is.null(request$indices)) physeq_filtered <- phyloseq::prune_samples(valid_samples, physeq_rarefied)
       meta_filtered <- meta_data[valid_samples, , drop = FALSE]
-      if (!identical(request$settings$tax_level, "ASV")) {
+      if (is.null(request$indices) && !identical(request$settings$tax_level, "ASV")) {
         taxonomy <- as(phyloseq::tax_table(physeq_filtered), "matrix")
         if (ncol(taxonomy) == 1L) {
           # phyloseq's merge drops dimensions on a single-column taxonomy table.
@@ -372,7 +366,11 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
           physeq_filtered, taxrank = request$settings$tax_level, NArm = FALSE
         )
       }
-      alpha_df <- phyloseq::estimate_richness(physeq_filtered, measures = request$settings$alpha_methods)
+      alpha_df <- if (!is.null(request$indices)) {
+        request$indices[rownames(meta_filtered), , drop = FALSE]
+      } else {
+        phyloseq::estimate_richness(physeq_filtered, measures = request$settings$alpha_methods)
+      }
       alpha_df[[primary_col]] <- factor(meta_filtered[[primary_col]])
       if (is_secondary) alpha_df[[secondary_col]] <- factor(meta_filtered[[secondary_col]])
       if (has_subject) alpha_df$SubjectID <- as.character(meta_filtered[[subject_col]])
@@ -911,10 +909,10 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
     )
 
     output$alpha_legend_box <- renderUI({
-      req_plot_legend_tab(session, "Alpha Diversity")
+      req_plot_legend_tab(session, tab)
       tags$div(
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           alpha_figure_legend()
         )
       )
@@ -925,7 +923,7 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       req(input$alpha_methods, input$plot_type)
       selected_indices <- input$alpha_methods
       if (is.null(selected_indices) || length(selected_indices) == 0) {
-        selected_indices <- c("Chao1", "Shannon")
+        selected_indices <- if (shotgun) all_alpha_methods else c("Chao1", "Shannon")
       }
       meta_data <- tryCatch(
         as(phyloseq::sample_data(ps_obj()), "data.frame"),
@@ -996,18 +994,19 @@ mod_alpha_server <- function(id, ps_obj, meta_cols, active_tab = NULL, plot_orde
       } else {
         "box plots summarize group distributions with overlaid sample points"
       }
-      depth <- rarefaction_size()
-      raw_depth <- rarefaction_size_raw()
-      rarefaction_sentence <- paste0("Samples were rarefied to ", scales::comma(depth), " reads per sample.")
-      if (raw_depth > depth) {
-        rarefaction_sentence <- paste0(
-          rarefaction_sentence, " The minimum sample depth before applying the cap was ",
-          scales::comma(raw_depth), " reads."
-        )
+      rarefaction_sentence <- if (shotgun) {
+        paste("Diversity was calculated from classified taxonomic proportions at the",
+              tax_level(), "level without rarefaction. Observed counts taxa with positive abundance.")
+      } else {
+        depth <- rarefaction_size()
+        raw_depth <- rarefaction_size_raw()
+        paste0("Samples were rarefied to ", scales::comma(depth), " reads per sample.",
+               if (raw_depth > depth) paste0(" The minimum sample depth before applying the cap was ",
+                                             scales::comma(raw_depth), " reads."))
       }
       tags$div(
         tags$div(
-          style = "font-weight: 600; margin-bottom: 4px;",
+          class = "app-legend-title",
           "Alpha diversity comparison plot"
         ),
         tags$div(

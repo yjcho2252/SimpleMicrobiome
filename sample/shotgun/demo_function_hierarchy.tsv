@@ -1,0 +1,16 @@
+ID	Class	Process
+DEMO-01	Metabolism	Energy
+DEMO-02	Metabolism	Nitrogen
+DEMO-03	Metabolism	Energy
+DEMO-04	Biosynthesis	Vitamins
+MF0001	Degradation	Carbohydrates
+MF0002	Degradation	Amino acids
+MGB001	Gut-brain	Synthesis
+MGB002	Gut-brain	Degradation
+K00001	Metabolism	Energy
+K00002	Metabolism	Energy
+K00002	Metabolism	Vitamins
+K00003	Metabolism	Amino acids
+GH1	Glycoside hydrolases	Beta-glucosidases
+GH2	Glycoside hydrolases	Beta-galactosidases
+GH3	Glycoside hydrolases	Beta-glucosidases

@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+- Add an opt-in shotgun workspace for MetaPhlAn 4, HUMAnN 3 and Meteor2 with shared sample selection, profile plots, taxonomic diversity and stratified pathway contributions.
+- Test shotgun taxonomic profiles with MaAsLin3 at any reported rank, using the denominator selected in Preprocessing.
+- Test HUMAnN pathways and Meteor2 functions with a separate Functional MaAsLin3 view in the same menu.
+- Open Core & Indicator Taxa, Constrained Ordination, Taxonomic Tree, Association Heatmap, Taxa Correlogram and Random Forest to shotgun taxonomic profiles.
+- Add a CLR for proportions to the shotgun views, including Taxa Comparison and Aitchison distance in Beta Diversity.
+- Add functional association heatmaps, including a function by sample view, functional correlograms and function-taxa correlations.
+- Group functions into higher levels with an optional hierarchy file.
+- Check sample IDs before parsing HUMAnN and Meteor2 values, limit preview copies and process contribution percentages in blocks.
+- Run only the selected analysis type on each page. Switching between amplicon and shotgun reloads the app after a confirmation.
+- Turn off JIT compilation in the app process to shorten the first session start.
+- Show the last completed analysis in the queue panel, including jobs too short to appear as running.
+- Include example tables, a [shotgun guide](docs/shotgun-preview.md) and [verification steps](docs/releases/shotgun-preview.md).
+
 All notable changes to this project are documented in this file.
 
 ## [2026-12-27] v1.4.3

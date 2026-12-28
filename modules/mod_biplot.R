@@ -1,14 +1,8 @@
 ## UI
-mod_biplot_ui <- function(id) {
+mod_biplot_ui <- function(id, shotgun = FALSE) {
   ns <- NS(id)
   tagList(
     tags$style(HTML("
-      .well h4 { font-size: 16px; }
-      .well h5 { font-size: 13px; }
-      .well .control-label { font-size: 12px; }
-      .well .checkbox label { font-size: 12px; }
-      .well .form-control { font-size: 12px; }
-      .well .btn { font-size: 11px; }
       .biplot-run-btn .biplot-run-icon {
         display: none;
         margin-right: 6px;
@@ -56,10 +50,10 @@ mod_biplot_ui <- function(id) {
         selectInput(
           ns("tax_level"),
           "Taxonomic Level",
-          choices = c("ASV", "Genus", "Species", "Strain"),
-          selected = "Genus"
+          choices = if (!shotgun) c("ASV", "Genus", "Species", "Strain"),
+          selected = if (!shotgun) "Genus"
         ),
-        conditionalPanel(
+        if (!shotgun) conditionalPanel(
           condition = sprintf("input['%s'] == 'jaccard'", ns("distance_metric")),
           textOutput(ns("jaccard_rarefaction_depth"))
         ),
@@ -175,7 +169,6 @@ mod_biplot_ui <- function(id) {
             type = "button",
             class = "action-button btn btn-danger biplot-run-btn",
             `data-val` = 0,
-            style = "font-size: 12px;",
             tags$span(class = "biplot-run-icon", icon("spinner", class = "fa-spin")),
             tags$span(class = "biplot-run-label", "Run Ordination")
           )
@@ -186,12 +179,12 @@ mod_biplot_ui <- function(id) {
           downloadButton(
             ns("download_biplot_png"),
             "Plot (PNG)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           ),
           downloadButton(
             ns("download_biplot_scores"),
             "Scores (TSV)",
-            style = "font-size: 11px; padding: 3px 6px; width: calc(50% - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            class = "app-download-pair"
           )
         ),
         tags$script(HTML(
@@ -218,7 +211,8 @@ mod_biplot_ui <- function(id) {
       ),
       mainPanel(
         width = 10,
-        h4("Constrained Ordination"),
+        h4(if (shotgun) "Shotgun Constrained Ordination" else "Constrained Ordination"),
+        if (shotgun) uiOutput(ns("shotgun_info")),
         analysis_run_view(ns, "run_biplot", loading_label = "constrained ordination results",
           uiOutput(ns("biplot_plot_ui")),
           plot_legend_output(ns, "biplot_legend_box", c("biplot_plot")),
@@ -237,8 +231,17 @@ mod_biplot_ui <- function(id) {
 }
 
 ## Server
-mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
+mod_biplot_server <- function(id, ps_obj, meta_vars = NULL, shotgun = FALSE) {
   moduleServer(id, function(input, output, session) {
+    if (shotgun) {
+      # Metadata stays separate so that a new rank keeps the selected variables.
+      source <- ps_obj
+      ps_obj <- shotgun_model_samples(source)
+      model_data <- shotgun_model_input(source, input, output, session, "tax_level", drop_empty = TRUE,
+                                        note = "Classified taxa only, without rarefaction.")
+    } else {
+      model_data <- ps_obj
+    }
     output$run_prompt <- analysis_run_prompt("Run Ordination")
     register_analysis_run_width("run_biplot", 700)
     output$subject_id_selector <- renderUI({
@@ -252,7 +255,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
     })
     supported_taxonomic_ranks <- c("Genus", "Species", "Strain")
 
-    observeEvent(ps_obj(), {
+    if (!shotgun) observeEvent(ps_obj(), {
       ps <- ps_obj()
       available_ranks <- tryCatch(phyloseq::rank_names(ps), error = function(e) character(0))
       rank_choices <- c("ASV", supported_taxonomic_ranks[supported_taxonomic_ranks %in% available_ranks])
@@ -458,7 +461,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
     current_analysis_settings <- reactive({
       req(ps_obj())
       list(
-        data = phyloseq_signature(ps_obj()),
+        data = phyloseq_signature(model_data()),
         group_var = input$group_var,
         additional_vars = sort(as.character(input$additional_vars)),
         conditioning_vars = sort(as.character(input$conditioning_vars)),
@@ -491,8 +494,8 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
     biplot_payload <- queued_analysis("Constrained Ordination", function() {
       req(ps_obj(), input$group_var, input$tax_level, input$analysis_method, input$distance_metric)
       list(
-        ps = ps_obj(), model_vars = selected_model_variables(), run_settings = current_analysis_settings(),
-        rarefaction = if (identical(input$analysis_method, "dbrda") &&
+        ps = model_data(), shotgun = shotgun, model_vars = selected_model_variables(), run_settings = current_analysis_settings(),
+        rarefaction = if (!shotgun && identical(input$analysis_method, "dbrda") &&
                             identical(input$distance_metric, "jaccard")) jaccard_rarefaction(),
         settings = list(
           analysis_method = input$analysis_method,
@@ -516,7 +519,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       )
 
       jaccard_info <- NULL
-      if (identical(request$settings$analysis_method, "dbrda") && identical(request$settings$distance_metric, "jaccard")) {
+      if (!request$shotgun && identical(request$settings$analysis_method, "dbrda") && identical(request$settings$distance_metric, "jaccard")) {
         jaccard_info <- request$rarefaction
         if (isTRUE(jaccard_info$subsample)) {
           ps_data <- withr::with_preserve_seed(
@@ -532,7 +535,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         }
       }
 
-      if (!identical(request$settings$tax_level, "ASV")) {
+      if (!request$shotgun && !identical(request$settings$tax_level, "ASV")) {
         validate(
           need(!is.null(phyloseq::tax_table(ps_data, errorIfNULL = FALSE)), "Taxonomy table is required for aggregation.")
         )
@@ -548,6 +551,8 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       if (!phyloseq::taxa_are_rows(phyloseq::otu_table(ps_data))) {
         otu <- t(otu)
       }
+      # Use every taxon at the rank as the CLR reference, regardless of display filters.
+      clr <- if (request$shotgun && identical(request$settings$distance_metric, "aitchison")) compositional_clr(otu)
       prev <- as.numeric(request$settings$prevalence_filter_pct)
       if (is.na(prev)) prev <- 10
       prev <- max(0, min(100, prev))
@@ -561,7 +566,12 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         otu <- otu[order(rowSums(otu, na.rm = TRUE), decreasing = TRUE)[seq_len(max_taxa)], , drop = FALSE]
       }
 
-      if (identical(request$settings$analysis_method, "dbrda") && identical(request$settings$distance_metric, "aitchison")) {
+      validate(need(!request$shotgun || all(colSums(otu) > 0),
+                    "Some samples contain none of the retained taxa. Lower the prevalence filter or raise Max Taxa."))
+
+      if (!is.null(clr) && identical(request$settings$analysis_method, "dbrda")) {
+        otu_model <- clr[rownames(otu), , drop = FALSE]
+      } else if (identical(request$settings$analysis_method, "dbrda") && identical(request$settings$distance_metric, "aitchison")) {
         log_mat <- log(otu + 1)
         otu_model <- apply(log_mat, 2, function(x) x - mean(x, na.rm = TRUE))
         if (!is.matrix(otu_model)) otu_model <- matrix(otu_model, nrow = nrow(log_mat))
@@ -657,8 +667,8 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
       transformation_label <- if (identical(model_type, "dbrda")) {
         switch(
           request$settings$distance_metric,
-          aitchison = "CLR (log(count + 1), centered within each sample)",
-          jaccard = paste0(
+          aitchison = if (request$shotgun) compositional_clr_label else "CLR (log(count + 1), centered within each sample)",
+          jaccard = if (request$shotgun) "Presence/absence (positive abundance)" else paste0(
             "Rarefaction to ", scales::comma(jaccard_info$depth),
             " reads per sample, followed by presence/absence"
           ),
@@ -1289,10 +1299,10 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
     }, striped = TRUE, bordered = TRUE, spacing = "s")
 
     output$biplot_legend_box <- renderUI({
-      req_plot_legend_tab(session, "Constrained Ordination")
+      req_plot_legend_tab(session, if (shotgun) "Shotgun Constrained Ordination" else "Constrained Ordination")
       tags$div(
         tags$div(
-          style = "color: #1f2937; font-size: 12.5px; line-height: 1.55;",
+          class = "app-legend-text",
           biplot_figure_legend()
         )
       )
@@ -1393,7 +1403,7 @@ mod_biplot_server <- function(id, ps_obj, meta_vars = NULL) {
         }
       }
       tags$div(
-        tags$div(style = "font-weight: 600; margin-bottom: 4px;", "Constrained ordination"),
+        tags$div(class = "app-legend-title", "Constrained ordination"),
         tags$div(body_text),
         if (!is.null(density_text)) tags$div(style = "margin-top: 6px;", density_text)
       )

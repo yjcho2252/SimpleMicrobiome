@@ -1,7 +1,6 @@
 ## UI
-mod_fileload_ui <- function(id) {
-  ns <- NS(id)
-  converter_url <- Sys.getenv("CONVERTER_APP_URL", "https://simplemicrobiome.mglab.org/convert/ui")
+# Both loaders use the same session controls and upload rows.
+fileload_assets <- function() {
   tagList(
     tags$script(src = "fileload-session.js", defer = NA),
     tags$style(HTML("
@@ -20,7 +19,6 @@ mod_fileload_ui <- function(id) {
         align-items: center;
         margin: 0;
         line-height: 1.25;
-        font-size: 12px;
         transform: translateY(-3px);
       }
       .file-input-control {
@@ -37,9 +35,6 @@ mod_fileload_ui <- function(id) {
       }
       .shiny-file-input-progress {
         display: none !important;
-      }
-      .file-input-control .btn-file {
-        font-size: 11px;
       }
       .file-input-control .input-group-btn .btn,
       .file-input-control .input-group .form-control {
@@ -110,22 +105,25 @@ mod_fileload_ui <- function(id) {
           transform: rotate(360deg);
         }
       }
-    ")),
+    "))
+  )
+}
+
+mod_fileload_ui <- function(id) {
+  ns <- NS(id)
+  converter_url <- Sys.getenv("CONVERTER_APP_URL", "https://simplemicrobiome.mglab.org/convert/ui")
+  tagList(
+    fileload_assets(),
     htmltools::tagAppendChild(
       uiOutput(ns("loading_controls"), class = "fileload-controls-output"),
       fileload_controls_ui(ns)
     ),
-    tags$div(
-      style = "font-size: 12px; color: #555; margin-top: 2px; margin-bottom: 8px;",
-      tags$p("Upload three input tables:", style = "margin: 0 0 4px 0;"),
-      tags$ul(
-        style = "margin: 0 0 0 18px; padding: 0;",
-        tags$li("ASV/OTU Abundance Matrix (.tsv, .csv, .txt, or table.qza)"),
-        tags$li("Taxonomy table (.tsv, .csv, .txt, or taxonomy.qza)"),
-        tags$li("Metadata table (.tsv, .csv, .txt, .xlsx, or .xls). For Excel, the first worksheet is used."),
-        tags$li("In the metadata table, use SampleID as the first column header. Store IDs with leading zeros as text in Excel.")
-      ),
-      tags$p(
+    fileload_requirements(
+      tags$li("ASV/OTU Abundance Matrix (.tsv, .csv, .txt, or table.qza)"),
+      tags$li("Taxonomy table (.tsv, .csv, .txt, or taxonomy.qza)"),
+      tags$li("Metadata table (.tsv, .csv, .txt, .xlsx, or .xls). For Excel, the first worksheet is used."),
+      tags$li("In the metadata table, use SampleID as the first column header. Store IDs with leading zeros as text in Excel."),
+      footer = tags$p(
         tagList(
           "Uploaded QZA files are sent to the configured Converter service. To convert them separately and upload TSV files instead, use the ",
           tags$a(
@@ -143,9 +141,105 @@ mod_fileload_ui <- function(id) {
   )
 }
 
+fileload_starting <- function() {
+  div(
+    class = "fileload-starting", role = "status",
+    span(
+      class = "fileload-waiting",
+      span(icon("circle-notch"), class = "fileload-spinner is-running", `aria-hidden` = "true"),
+      strong("Starting SimpleMicrobiome...")
+    ),
+    p("Please wait. Data loading will be available when the app is ready.")
+  )
+}
+
+fileload_status <- function(ns, busy, ready, error = NULL, waiting = NULL) {
+  if (is.null(waiting)) waiting <- "Waiting for input files..."
+  message <- if (busy || (!ready && is.null(error))) {
+    span(
+      class = "fileload-waiting",
+      span(icon("circle-notch"), class = if (busy) "fileload-spinner is-running" else "fileload-spinner",
+           `aria-hidden` = "true"),
+      span(if (busy) "Preparing your data..." else waiting, style = "color: orange;")
+    )
+  } else if (ready) {
+    return(div(
+      style = "display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0;",
+      h5(span(icon("circle-check"), "Data loaded successfully.", style = "color: green; font-weight: bold;"),
+         style = "margin: 0;"),
+      actionButton(ns("next_step"), tagList("Continue to Preprocessing", icon("arrow-right")),
+                   class = "btn-primary btn-sm")
+    ))
+  } else {
+    span(error, style = "color: red; font-weight: bold; white-space: pre-line;")
+  }
+  h5(message, style = "margin-top: 2px; margin-bottom: 0;")
+}
+
+fileload_heading <- function(...) {
+  div(class = "fileload-input-heading", style = "min-height: 30px;", h4(icon("upload"), "Data Input"), ...)
+}
+
+fileload_session_controls <- function(ns, ready = TRUE, mode = "amplicon") {
+  div(
+    class = "fileload-session-actions", `data-mode` = mode,
+    `data-max-bytes` = sprintf("%.0f", getOption("shiny.maxRequestSize", 100 * 1024^2)),
+    tags$button(type = "button", class = "btn btn-default btn-sm fileload-session-load",
+                disabled = if (!ready) NA, icon("folder-open"), "Load Session"),
+    uiOutput(ns("save_session_button"), inline = TRUE),
+    tags$span(class = "fileload-session-status", role = "status"),
+    tags$div(
+      hidden = NA,
+      downloadLink(ns("save_session"), "Session data", class = "fileload-session-data"),
+      fileInput(ns("session_file"), "Session data", accept = ".json")
+    )
+  )
+}
+
+fileload_save_button <- function(ready) {
+  tags$button(class = "btn btn-default btn-sm fileload-session-save", type = "button",
+              disabled = if (!ready) NA, icon("save"), "Save Session")
+}
+
+fileload_requirements <- function(..., footer = NULL) {
+  div(class = "input-requirements", style = "margin: 6px 0 8px;",
+      tags$strong("Input file requirements"),
+      tags$ul(style = "margin: 4px 0 0 18px; padding: 0;", ...), footer)
+}
+
+fileload_actions <- function(ns, ready, example_id = "load_example", ...) {
+  example_download_style <- "padding: 3px 8px; min-width: 145px; white-space: nowrap; flex: 0 0 auto;"
+  div(
+    style = "display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;",
+    actionButton(
+      ns(example_id),
+      "Load Example",
+      icon = icon("flask"),
+      class = "btn btn-info btn-sm",
+      disabled = !ready,
+      style = "padding: 3px 8px; min-width: 115px; white-space: nowrap; flex: 0 0 auto;"
+    ),
+    if (ready) {
+      downloadButton(ns("download_example"), "Download Example",
+                     class = "btn btn-secondary btn-sm", style = example_download_style)
+    } else {
+      tags$button(type = "button", disabled = NA, class = "btn btn-secondary btn-sm",
+                  style = example_download_style, icon("download"), "Download Example")
+    },
+    actionButton(
+      ns("reset_all_app"),
+      "Reset All",
+      icon = icon("rotate-left"),
+      class = "btn btn-warning btn-sm",
+      disabled = !ready,
+      title = "Restart the app and clear all unsaved work in this session.",
+      style = "padding: 3px 8px; min-width: 115px; white-space: nowrap; flex: 0 0 auto;"
+    ),
+    ...
+  )
+}
+
 fileload_controls_ui <- function(ns, ready = FALSE, selected_example = "HMPV3V5") {
-  disabled <- if (!ready) NA
-  example_download_style <- "font-size: 12px; padding: 3px 8px; width: 130px; white-space: nowrap; flex: 0 0 auto;"
   fileload_input <- function(id, label, accept) {
     input <- fileInput(ns(id), label, accept = accept)
     if (ready) return(input)
@@ -153,31 +247,8 @@ fileload_controls_ui <- function(ns, ready = FALSE, selected_example = "HMPV3V5"
   }
   div(
     class = "fileload-controls",
-    div(
-      class = "fileload-input-heading",
-      h4(icon("upload"), "Data Input"),
-      div(
-        class = "fileload-session-actions",
-        tags$button(type = "button", class = "btn btn-default btn-sm fileload-session-load", disabled = disabled,
-                    icon("folder-open"), "Load Session"),
-        uiOutput(ns("save_session_button"), inline = TRUE),
-        tags$span(class = "fileload-session-status", role = "status"),
-        tags$div(
-          hidden = NA,
-          downloadLink(ns("save_session"), "Session data", class = "fileload-session-data"),
-          fileload_input("session_file", "Session data", accept = ".json")
-        )
-      )
-    ),
-    if (!ready) div(
-      class = "fileload-starting", role = "status",
-      span(
-        class = "fileload-waiting",
-        span(icon("circle-notch"), class = "fileload-spinner is-running", `aria-hidden` = "true"),
-        strong("Starting SimpleMicrobiome...")
-      ),
-      p("Please wait. Data loading will be available when the app is ready.")
-    ),
+    fileload_heading(fileload_session_controls(ns, ready = ready)),
+    if (!ready) fileload_starting(),
     div(
       class = "file-input-row",
       tags$p("1. ASV/OTU Abundance Matrix", class = "file-input-label"),
@@ -220,32 +291,7 @@ fileload_controls_ui <- function(ns, ready = FALSE, selected_example = "HMPV3V5"
         )
       )
     ),
-    div(
-      style = "display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 4px;",
-      actionButton(
-        ns("load_example"),
-        "Load Example",
-        icon = icon("flask"),
-        class = "btn btn-info btn-sm",
-        disabled = !ready,
-        style = "font-size: 12px; padding: 3px 8px; width: 110px; white-space: nowrap; flex: 0 0 auto;"
-      ),
-      if (ready) {
-        downloadButton(ns("download_example"), "Download Example",
-                       class = "btn btn-secondary btn-sm", style = example_download_style)
-      } else {
-        tags$button(type = "button", disabled = NA, class = "btn btn-secondary btn-sm",
-                    style = example_download_style, icon("download"), "Download Example")
-      },
-      actionButton(
-        ns("reset_all_app"),
-        "Reset All",
-        icon = icon("rotate-left"),
-        class = "btn btn-warning btn-sm",
-        disabled = !ready,
-        style = "font-size: 12px; padding: 3px 8px; width: 110px; white-space: nowrap; flex: 0 0 auto;"
-      )
-    )
+    fileload_actions(ns, ready)
   )
 }
 
@@ -557,9 +603,7 @@ mod_fileload_server <- function(id, app_ready = function() TRUE) {
     }
 
     output$save_session_button <- renderUI({
-      tags$button(class = "btn btn-default btn-sm fileload-session-save", type = "button",
-                  disabled = if (!load_completed()) NA,
-                  icon("save"), "Save Session")
+      fileload_save_button(load_completed())
     })
 
     output$save_session <- downloadHandler(
@@ -713,35 +757,7 @@ mod_fileload_server <- function(id, app_ready = function() TRUE) {
     
     output$load_status <- renderUI({
       req(isTRUE(app_ready()))
-      if (isTRUE(load_in_progress())) {
-        h5(
-          span(
-            class = "fileload-waiting",
-            span(icon("circle-notch"), class = "fileload-spinner is-running", `aria-hidden` = "true"),
-            span("Preparing your data...", style = "color: orange;")
-          ),
-          style = "margin-top: 2px; margin-bottom: 0;"
-        )
-      } else if (load_completed()) {
-        h5(
-          span(icon("circle-check"), "Data ready. Continue to Preprocessing.", style = "color: green; font-weight: bold;"),
-          style = "margin-top: 2px; margin-bottom: 0;"
-        )
-      } else if (!is.null(load_error())) {
-        h5(
-          span(load_error(), style = "color: red; font-weight: bold;"),
-          style = "margin-top: 2px; margin-bottom: 0; white-space: pre-line;"
-        )
-      } else {
-        h5(
-          span(
-            class = "fileload-waiting",
-            span(icon("circle-notch"), class = "fileload-spinner"),
-            span("Waiting for 3 data files...", style = "color: orange;")
-          ),
-          style = "margin-top: 2px; margin-bottom: 0;"
-        )
-      }
+      fileload_status(session$ns, load_in_progress(), load_completed(), load_error())
     })
 
     list(

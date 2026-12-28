@@ -1,0 +1,5 @@
+msp_name	superkingdom	phylum	class	order	family	genus	species
+msp_0003	Bacteria	P2	C2	O2	F2	ExampleB	ExampleB gamma
+msp_0001	Bacteria	P1	C1	O1	F1	ExampleA	ExampleA alpha
+msp_0002	Bacteria	P1	C1	O1	F1	ExampleA	ExampleA beta
+msp_0004	Bacteria	P2	C2	O2	F2	unclassified	unclassified
